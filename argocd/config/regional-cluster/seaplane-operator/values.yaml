@@ -5,7 +5,8 @@ seaplane-operator:
   replicaCount: 2
 
   image:
-    repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-operator
+    registry: ""
+    repository: rosa-seaplane-operator
     tag: "0a1685b3d16af0fa8e12bb3191fcdf47f9b85c95@sha256:3fdceae2d0b36f5ce89316cc5bffefa9ebe69f0eeb093751d95b5d14c9fb0d60"
     pullPolicy: Always
 
