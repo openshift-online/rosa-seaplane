@@ -119,6 +119,24 @@ regional_cluster:
   # @doc regional_cluster.authz_dynamodb_deletion_protection Enable deletion protection, PITR, and janitor exclusion for the authz DynamoDB tables.
   # @used-by regional_cluster.authz_dynamodb_deletion_protection pipeline-regional-cluster-inputs/terraform.json.j2
   authz_dynamodb_deletion_protection: false
+  # @doc regional_cluster.account_access_environment_id Stable environment identifier shared by regional consumers. Defaults to the environment name; ephemeral deployments override it with their unique prefix.
+  # @used-by regional_cluster.account_access_environment_id pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_environment_id: "{{ environment }}"
+  # @doc regional_cluster.account_access_table_arn Existing association table ARN for consumers. Leave empty to provision the environment-owned table in separate Terraform state.
+  # @used-by regional_cluster.account_access_table_arn pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_table_arn: ""
+  # @doc regional_cluster.account_access_table_region Table hosting region, independent of the API/discovery region. Defaults to the deployment region.
+  # @used-by regional_cluster.account_access_table_region pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_table_region: "{{ aws_region }}"
+  # @doc regional_cluster.account_access_enable_pitr Enable point-in-time recovery for the environment-owned association table.
+  # @used-by regional_cluster.account_access_enable_pitr pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_enable_pitr: true
+  # @doc regional_cluster.account_access_deletion_protection Protect the association table from final cleanup until explicitly disabled.
+  # @used-by regional_cluster.account_access_deletion_protection pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_deletion_protection: true
+  # @doc regional_cluster.account_access_consumer_role_arns Exact workload-role allowlist for cross-account table consumers. Same-account consumers use only identity policies.
+  # @used-by regional_cluster.account_access_consumer_role_arns pipeline-regional-cluster-inputs/terraform.json.j2
+  account_access_consumer_role_arns: []
   # @doc regional_cluster.enable_bastion Enable bastion host for regional cluster access.
   # @used-by regional_cluster.enable_bastion pipeline-regional-cluster-inputs/terraform.json.j2
   enable_bastion: true

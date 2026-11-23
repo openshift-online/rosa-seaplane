@@ -2,6 +2,51 @@
 # Regional Cluster Infrastructure Variables
 # =============================================================================
 
+variable "account_access_environment_id" {
+  description = "Unique environment identifier shared by regional association-store consumers."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$", var.account_access_environment_id))
+    error_message = "account_access_environment_id must be 1-128 letters, digits, underscores or hyphens, starting with a letter or digit."
+  }
+}
+
+variable "account_access_table_arn" {
+  description = "Explicit ARN of the environment-owned table. This regional state never owns the table."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^arn:aws:dynamodb:${var.account_access_table_region}:[0-9]{12}:table/[A-Za-z0-9_.-]{3,255}$", var.account_access_table_arn))
+    error_message = "The installer-role PoC requires a commercial AWS table ARN matching account_access_table_region."
+  }
+}
+
+variable "account_access_table_region" {
+  description = "Explicit table hosting region, independent of this API's region."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[a-z]{2}(-[a-z]+)+-[0-9]+$", var.account_access_table_region))
+    error_message = "The installer-role PoC requires the table hosting region."
+  }
+}
+
+variable "platform_api_namespace" {
+  description = "Platform API namespace from its configured Helm values."
+  type        = string
+  default     = "platform-api"
+}
+
+variable "platform_api_service_account" {
+  description = "Platform API service-account name from its configured Helm values."
+  type        = string
+  default     = "platform-api-sa"
+}
+
 variable "regional_id" {
   description = "Deterministic regional cluster identifier for resource naming (e.g., 'regional' or 'xg4y-regional' in CI)"
   type        = string

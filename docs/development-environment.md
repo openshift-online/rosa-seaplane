@@ -172,6 +172,75 @@ Overrides are applied during `provision` and `resync`. To update a running envir
 make ephemeral-resync ID=<id>
 ```
 
+### Installer-role PoC infrastructure
+
+Installer-role infrastructure and API configuration are always provisioned on this
+PoC branch. No enablement override is needed.
+
+When `account_access_table_arn` is empty, the regional pipeline provisions the
+environment's on-demand DynamoDB association table before the regional cluster.
+Table state lives at `account-access-dynamodb/<environment-id>.tfstate` in the
+owning deployment's regional Terraform state bucket, separately from RC state.
+The table hosting region defaults to the deployment region and can be overridden
+with `account_access_table_region`.
+
+The unique `account_access_environment_id` defaults to `ephemeral-<eph_prefix>`
+for ephemeral environments and the environment name for standing environments.
+Additional regional consumers supply the owner's `account_access_table_arn`,
+`account_access_table_region`, and `account_access_environment_id`. An explicit
+ARN uses the existing table without provisioning another one. Keep the owner's
+configured ARN empty so subsequent runs continue managing its table state.
+
+Platform API receives a dedicated Pod Identity role for its configured service
+account (`platform-api/platform-api-sa` by default). That role can read/write
+association records and assume only this deployment's installer jump role. The
+jump role can assume customer roles tagged `seaplane-access=true`. Terraform
+disables EKS session tags for this association so they do not propagate through
+the jump and customer roles. The workload trust is restricted to its AWS account
+and EKS cluster; the association selects the namespace and service account.
+Terraform exports the workload/jump ARNs and table ARN/region, and bootstrap
+writes `account_access_environment_id`, `installer_jump_role_arn`,
+`account_access_table_arn`, and `account_access_table_region` on ArgoCD's cluster
+identity secret. The regional ApplicationSet passes these values to
+`platformApi.installerRole` in the API chart.
+
+The API chart creates the ConfigMap, read-only mount,
+`INSTALLER_ROLE_CONFIG_FILE` variable, and pod checksum that restarts pods on
+configuration changes. It defaults to format version `1`, trust-template version
+`"1"`, and `arn:aws:iam::aws:policy/service-role/ROSAInstallerPolicy`. Environment
+IDs must be 1–128 letters, digits, underscores, or hyphens and start with a letter
+or digit. Jump-role and table ARNs must use the commercial `aws` partition.
+
+The API chart revision and built image must both contain the PoC's required
+installer-role configuration support. Their pins are in
+`argocd/config/regional-cluster/platform-api/values.yaml`.
+
+Each deployment keeps its own workload and jump roles. Cross-account consumers
+also need their exact workload role ARNs added to the table owner's
+`account_access_consumer_role_arns`; same-account consumers need no table resource
+policy. Existing NAT routes and HTTPS egress support cross-region table access;
+the local DynamoDB gateway endpoint handles local traffic. No replicas are created.
+
+Regional teardown preserves this shared table, including when the owning RC is
+removed. After **all** consumers and tests finish, remove their test associations
+and explicitly destroy the table using its separate Terraform root. With
+credentials for the owning account, initialize that root against the state
+bucket/key above and run:
+
+```bash
+terraform -chdir=terraform/config/account-access-dynamodb-provisioning destroy \
+  -var-file=/path/to/account-access.tfvars
+```
+
+The variable file must retain the owner's environment ID, hosting region, and
+resource tags (`account_access_environment_id`, `region`, `environment`,
+`eph_prefix`, `app_code`, `service_phase`, `cost_center`). Ephemeral defaults disable
+PITR and deletion protection for disposable tests. If protection was enabled,
+first apply `account_access_deletion_protection=false` to this state. Preserve the
+owner's state bucket and state until final cleanup completes. Regional teardown
+does not delete customer installer roles created by ROSA; their cleanup belongs
+to the acceptance harness after every environment finishes using them.
+
 ## List Environments
 
 Lists environments you have provisioned from your local machine. State is cached in the `.ephemeral-envs` file in the repo root — you can clear it at any time by deleting the file.

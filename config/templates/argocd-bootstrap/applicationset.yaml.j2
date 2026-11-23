@@ -90,6 +90,14 @@ spec:
                   oidcIssuerBaseURL: 'https://{{ '{{ .metadata.annotations.oidc_cloudfront_domain }}' }}'
               rateLimit:
                 redisEndpoint: '{{ '{{ .metadata.annotations.redis_endpoint }}' }}'
+{% if cluster_type == 'regional-cluster' %}
+              installerRole:
+                environmentId: '{{ '{{ index .metadata.annotations "account_access_environment_id" | default "" }}' }}'
+                jumpRoleArn: '{{ '{{ index .metadata.annotations "installer_jump_role_arn" | default "" }}' }}'
+                accountAccess:
+                  tableArn: '{{ '{{ index .metadata.annotations "account_access_table_arn" | default "" }}' }}'
+                  tableRegion: '{{ '{{ index .metadata.annotations "account_access_table_region" | default "" }}' }}'
+{% endif %}
             # Values for the vendored seaplane-operator dependency.
             seaplane-operator:
 {% if cluster_type == 'regional-cluster' %}

@@ -52,6 +52,11 @@ dns:
 
 regional_cluster:
   authz_dynamodb_deletion_protection: false
+  # Each ephemeral environment owns a table in separate Terraform state.
+  account_access_environment_id: "ephemeral-{{ eph_prefix }}"
+  account_access_table_region: "{{ aws_region }}"
+  account_access_enable_pitr: false
+  account_access_deletion_protection: false
   enable_bastion: true
   # Opt in to SSO routes for ephemeral RCs. The allowlist SSM parameter is
   # provisioned separately in the target account; SSO requests fail closed until it exists.

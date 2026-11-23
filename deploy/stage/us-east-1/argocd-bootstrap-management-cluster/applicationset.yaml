@@ -89,6 +89,7 @@ spec:
                   oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
               rateLimit:
                 redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
+
             # Values for the vendored seaplane-operator dependency.
             seaplane-operator:
 

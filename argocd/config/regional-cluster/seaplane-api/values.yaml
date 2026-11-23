@@ -22,8 +22,8 @@ seaplane-api:
     name: platform-api
     image:
       registry: ""
-      repository: rosa-seaplane-api
-      tag: "f477293e8136388184ff0ea3ccbda7904c20907e@sha256:30e22062062dfda7580835290251413ee724c9136dac7c6f942b801ae5929a47"
+      repository: quay.io/willkutler/rosa-seaplane-api
+      tag: "dev-1815e670"
       pullPolicy: Always
 
     # Application arguments
@@ -80,6 +80,19 @@ seaplane-api:
   # Authz DynamoDB table names are injected from the regional config.
   authz:
     tables: {}
+
+  # The API chart always creates and mounts the installer-role ConfigMap.
+  # ApplicationSet supplies the runtime identity and table values.
+  installerRole:
+    enabled: true
+    formatVersion: 1
+    environmentId: ""
+    jumpRoleArn: ""
+    installerManagedPolicyArn: arn:aws:iam::aws:policy/service-role/ROSAInstallerPolicy
+    trustTemplateVersion: "1"
+    accountAccess:
+      tableArn: ""
+      tableRegion: ""
 
   # Rate Limiting configuration
   rateLimit:
