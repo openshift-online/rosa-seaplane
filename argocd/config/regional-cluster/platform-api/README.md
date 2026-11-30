@@ -5,7 +5,7 @@ directory. This chart renders the pinned `platform-api` dependency from
 [`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api)
 directly; it does not create a child Application.
 
-Component values are nested under `platform-api.platformApi`; shared Helm
+Component values are nested under `platform-api`; shared Helm
 `global` values are inherited by the dependency. The dependency revision and
 vendored archive checksum are recorded in `Chart.sources.yaml` and
 `Chart.sources.sha256`.

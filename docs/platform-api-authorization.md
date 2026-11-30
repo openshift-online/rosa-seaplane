@@ -2,9 +2,9 @@
 
 This repo provisions the authz DynamoDB tables and API IAM, delivers table names,
 and seeds the first grants directly into DynamoDB from CI. See the API
-repo's [runtime](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/README.md),
-[management](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/management.md),
-and [storage](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/storage-contract.md)
+repo's [runtime](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/README.md),
+[management](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/management.md),
+and [storage](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/storage-contract.md)
 contracts for permission and API behavior.
 
 ## Prepare the deployment
@@ -22,13 +22,14 @@ contracts for permission and API behavior.
    grants.
 4. Set these source values in `config/<environment>/defaults.yaml` or the region
    override. For ephemeral environments, use `.ephemeral-env/defaults.yaml`.
-   - `regional_cluster.authz_tables` only if the provisioned tables differ from the
-     default `<deployment_name>-authz-{policies,global,regional}`.
-   - `applications.regional-cluster.seaplane-api.app.image`, pointing to a built,
-     available API image that reads `AUTHZ_*_TABLE`, and
-     `seaplane.source.targetRevision` in the platform-api wrapper chart, pointing to
-     the API revision whose chart sets them.
-     Use a compatible operator image. Configured image pins remain unverified.
+    - `regional_cluster.authz_tables` only if the provisioned tables differ from the
+      default `<deployment_name>-authz-{policies,global,regional}`.
+    - `applications.regional-cluster.platform-api.app.image`, pointing to a built,
+      available API image that reads `AUTHZ_*_TABLE`.
+    - The platform-api dependency revision in
+      `argocd/config/regional-cluster/platform-api/Chart.sources.yaml`, pointing to
+      an API revision whose chart reads the authz table names.
+    - Use a compatible operator image. Configured image pins remain unverified.
 5. Render and inspect before deployment:
 
    ```sh
@@ -53,8 +54,9 @@ are `GetItem`, `BatchGetItem`, `Query`, `PutItem`, `DeleteItem`, and
 `ConditionCheckItem`. There is no scan, table administration, or operator role
 expansion. Runtime IAM does not grant management API authority.
 
-The wrapper forwards `regional_cluster.authz_tables` to the API chart
-(rosa-seaplane-api `seaplane-api/charts`), which sets `AUTHZ_{POLICY,GLOBAL,REGIONAL}_TABLE`. Env changes roll the Deployment. ServiceMonitor scrapes
+The regional-cluster `platform-api` chart passes `regional_cluster.authz_tables`
+to its vendored API chart dependency (`seaplane-api/charts` in
+`rosa-seaplane-api`), which sets `AUTHZ_{POLICY,GLOBAL,REGIONAL}_TABLE`. Env changes roll the Deployment. ServiceMonitor scrapes
 port 9090 at `/metrics`.
 
 ## Enroll AWS accounts

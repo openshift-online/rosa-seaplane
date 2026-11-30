@@ -124,10 +124,16 @@ def dig_previous(data: Any, source: dict[str, Any]) -> Any:
     try:
         return dig(data, source["key"])
     except KeyError:
-        previous_key = source.get("previous_key")
-        if previous_key is None:
-            raise
-        return dig(data, previous_key)
+        previous_keys = []
+        if source.get("previous_key"):
+            previous_keys.append(source["previous_key"])
+        previous_keys.extend(source.get("previous_keys", []))
+        for previous_key in previous_keys:
+            try:
+                return dig(data, previous_key)
+            except KeyError:
+                continue
+        raise
 
 
 def merged_overlay(base: dict, overlay: dict) -> dict:
@@ -483,6 +489,15 @@ def previous_pin_value(pin: dict, base: str, env_dir: Path | None = None) -> Any
         data = yaml.safe_load(content) or {}
         return dig_previous(data, source)
     except (KeyError, RuntimeError, yaml.YAMLError) as exc:
+        previous_file = source.get("previous_file")
+        previous_key = source.get("previous_key")
+        if previous_file is not None and previous_key is not None:
+            try:
+                content = run(["git", "show", f"{base}:{previous_file}"])
+                data = yaml.safe_load(content) or {}
+                return dig(data, previous_key)
+            except (KeyError, RuntimeError, yaml.YAMLError) as previous_exc:
+                exc = previous_exc
         warn(f"cannot resolve previous value for {pin.get('name', '?')}: {exc}")
         return None
 

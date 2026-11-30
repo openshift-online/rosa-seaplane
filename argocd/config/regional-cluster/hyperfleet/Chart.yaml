@@ -8,5 +8,5 @@ dependencies:
   - name: seaplane-operator
     version: 0.1.0
     repository: git+https://github.com/openshift-online/rosa-seaplane-api.git
-    revision: 1d713c2d1d9eca230a80fb2c0eb65202a63bd6a9
+    revision: bbe6b5ec32abc4402c5c69558bf0ea9925681978
     chartPath: seaplane-operator/charts

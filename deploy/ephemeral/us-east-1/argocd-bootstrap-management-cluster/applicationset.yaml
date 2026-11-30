@@ -27,8 +27,9 @@ spec:
           repoURL: '{{ .metadata.annotations.git_repo }}'
           revision: '{{ .metadata.annotations.git_revision }}'
   # Sync apps independently, as on MCs. Cross-app health gates deadlock fresh
-  # bootstrap: cert-manager needs monitoring CRDs, and external-secrets-config
-  # needs the operator's seaplane namespace. Missing dependencies retry below.
+  # bootstrap: cert-manager and monitoring consume each other's CRDs, and
+  # external-secrets-config needs the operator's seaplane namespace. Missing
+  # dependencies retry below.
   template:
     metadata:
       name: '{{ .path.basename }}'
@@ -81,16 +82,15 @@ spec:
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
               git_revision: '{{ .metadata.annotations.git_revision }}'
             platform-api:
-              platformApi:
-                targetGroup:
-                  arn: '{{ .metadata.annotations.api_target_group_arn }}'
-                app:
-                  args:
-                    dynamodbRegion: '{{ .metadata.annotations.dynamodb_region }}'
-                    dynamodbPrefix: '{{ .metadata.annotations.dynamodb_prefix }}'
-                    oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
-                rateLimit:
-                  redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
+              targetGroup:
+                arn: '{{ .metadata.annotations.api_target_group_arn }}'
+              app:
+                args:
+                  dynamodbRegion: '{{ .metadata.annotations.dynamodb_region }}'
+                  dynamodbPrefix: '{{ .metadata.annotations.dynamodb_prefix }}'
+                  oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
+              rateLimit:
+                redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
             # Values for the vendored seaplane-operator dependency.
             seaplane-operator:
 
@@ -171,13 +171,27 @@ spec:
         repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
       # A ref-only source with an empty path generates no resources.
-      # cert-manager and loki supply a path here to render the Kustomize
-      # operand; the Helm source above still renders the wrapper.
+      # cert-manager, loki, and Argo CD supply paths here to render Kustomize
+      # operands. Monitoring patches cert-manager hook metadata in both cluster types.
       - repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: operand
-        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") }}{{ .path.path }}{{ end }}'
+        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}'
         kustomize: {}
       - repoURL: '{{ .metadata.annotations.git_repo | replace "github.com" "github.com:443" }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: values
+  # cert-manager emits a ServiceMonitor, while monitoring emits cert-manager
+  # resources. Skip dry-run only for these two Applications so each can install
+  # its CRDs and retry resources once the other app catches up.
+  templatePatch: |
+    {{ if or (eq .path.basename "cert-manager") (eq .path.basename "monitoring") }}
+    spec:
+      syncPolicy:
+        syncOptions:
+        - ServerSideApply=true
+        - CreateNamespace=true
+        - SkipDryRunOnMissingResource=true
+    {{ else }}
+    {}
+    {{ end }}

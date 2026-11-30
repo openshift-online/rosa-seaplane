@@ -1,6 +1,6 @@
 # Cross-Component E2E Testing
 
-Component repositories (e.g., `rosa-seaplane-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment with their PR-built image deployed.
+Component repositories (e.g., `rosa-platform-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment with their PR-built image deployed.
 
 ## Overview
 
@@ -58,7 +58,7 @@ The deep merge works as follows:
 For a values file with this structure:
 
 ```yaml
-seaplane-api:
+platform-api:
   app:
     image:
       repository: quay.io/rrp/platform-api
@@ -69,7 +69,7 @@ The inline override YAML would be:
 
 ```yaml
 ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-  seaplane-api:
+  platform-api:
     app:
       image:
         repository: IMAGE_REPO
@@ -114,7 +114,7 @@ Create a **public** repository under `quay.io/rrp-dev-ci/` for the component. Gr
 
 ### Step 2: Add CI config in openshift/release to your repository's job config
 
-Edit `ci-operator/config/<repo>/<org>-<repo>-<branch>.yaml`, e.g. [here](https://github.com/openshift/release/pull/76818/changes#diff-e1f3e71b4382080dfc304ae3b05b7cc97e95f2bf6cf49d744c4901fdc55274e1) for [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api):
+Edit `ci-operator/config/<repo>/<org>-<repo>-<branch>.yaml`, e.g. [here](https://github.com/openshift/release/pull/76818/changes#diff-e1f3e71b4382080dfc304ae3b05b7cc97e95f2bf6cf49d744c4901fdc55274e1) for [rosa-platform-api](https://github.com/openshift-online/rosa-platform-api):
 
 ```yaml
 images:
@@ -164,7 +164,7 @@ On any PR in the component repo:
 
 Consumers of the `rosa-seaplane-ephemeral-e2e` workflow, from simplest to most involved:
 
-- **Single-image Helm component** — one image deep-merged into an ArgoCD values file. The canonical example is [`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api), covered step by step in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
+- **Single-image Helm component** — one image deep-merged into an ArgoCD values file. The canonical example is [`rosa-platform-api`](https://github.com/openshift-online/rosa-platform-api), covered step by step in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
 - **Multi-image / Terraform component (ZOA)** — multiple images injected into a Terraform defaults file.
 - **HyperShift (pre-merge + nightly)** — two images, plus an OCP payload matrix across presubmit and periodic flows.
 
