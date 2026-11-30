@@ -166,6 +166,7 @@ def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | No
 
     repository = github_repository(url)
     if repository:
+        root_listing = None
         request = urllib.request.Request(
             f"https://api.github.com/repos/{repository}/contents/",
             headers={"Accept": "application/vnd.github+json"},
@@ -173,11 +174,19 @@ def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | No
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 entries = json.load(response)
+            if isinstance(entries, list):
+                root_listing = entries
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
+            pass
+
+        if root_listing is not None:
             candidates = [
                 item
-                for item in entries
+                for item in root_listing
                 if item.get("type") == "file"
-                and re.fullmatch(r"(?i)notices?(?:[._-].*)?", item.get("name", ""))
+                and re.fullmatch(
+                    r"(?i)notices?(?:[._-].*)?", item.get("name", "")
+                )
             ]
             candidates.sort(
                 key=lambda item: (
@@ -193,8 +202,9 @@ def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | No
                             return metadata["name"], response.read()
                     except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
                         continue
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
-            pass
+            # A successful root listing is authoritative. Don't probe guessed
+            # raw URLs when no supported NOTICE filename exists there.
+            return None
 
         # Fall back to raw URLs when GitHub's API is blocked or rate limited.
         for filename in ("NOTICE", "NOTICE.txt", "NOTICE.md"):

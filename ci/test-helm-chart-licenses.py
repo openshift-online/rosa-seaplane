@@ -58,6 +58,33 @@ class HelmChartLicenseTests(unittest.TestCase):
                 ("LICENSE", b"Apache License Version 2.0\n"),
             )
 
+    def test_does_not_probe_guessed_notice_urls_after_empty_root_listing(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b"[]"
+
+        requests = []
+
+        def root_listing(request, timeout):
+            requests.append(request.full_url)
+            return Response()
+
+        with patch.object(helm_chart_licenses.urllib.request, "urlopen", root_listing):
+            self.assertIsNone(
+                helm_chart_licenses.fetch_notice(
+                    "https://github.com/example/no-notice", False
+                )
+            )
+        self.assertEqual(
+            requests, ["https://api.github.com/repos/example/no-notice/contents/"]
+        )
+
     def test_prefers_explicit_license_and_chart_source_links(self):
         chart = {
             "home": "https://example.test/home",
