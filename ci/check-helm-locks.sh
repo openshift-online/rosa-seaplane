@@ -53,8 +53,8 @@ report_chart() {
 	fi
 }
 
-# charts/ may only contain locked <name>-<version>.tgz. Helm also loads
-# unpacked directories, so leftover dirs are undeclared subcharts.
+# charts/ may contain locked archives and matching LICENSE sidecars. Helm also
+# loads unpacked directories, so leftover dirs are undeclared subcharts.
 reject_unexpected() {
 	local dir="$1"
 	local expected="$2"
@@ -70,8 +70,15 @@ reject_unexpected() {
 				echo "unexpected archive $path (not in Chart.lock)"
 				mark_failure
 			fi
+		elif [[ "$base" == *.LICENSE ]]; then
+			local archive_stem="${base%%--*}"
+			local archive_name="${archive_stem}.tgz"
+			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
+				echo "unexpected license sidecar $path (no matching archive in Chart.lock)"
+				mark_failure
+			fi
 		else
-			echo "unexpected file $path (charts/ may only contain locked tgz)"
+			echo "unexpected file $path (charts/ may only contain locked tgz and LICENSE sidecars)"
 			mark_failure
 		fi
 	done

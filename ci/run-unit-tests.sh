@@ -10,6 +10,10 @@ echo "=== Running render.py unit tests ==="
 uv run scripts/test_render.py
 
 echo ""
+echo "=== Running Helm chart license sidecar tests ==="
+uv run ci/test-helm-chart-licenses.py
+
+echo ""
 echo "=== Running promtool rule tests ==="
 ./ci/promtool-test.sh
 

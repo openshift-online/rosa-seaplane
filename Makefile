@@ -153,7 +153,8 @@ check-helm-locks: $(YQ) ## Verify Chart.lock matches Chart.yaml and vendored tgz
 # Git-sourced dependencies use Chart.sources.yaml and are packaged from their
 # pinned commit without a Helm binary; other dependencies use Helm's configured
 # chart repository.
-# Commit Chart.lock, Chart.sources.yaml, Chart.sources.sha256, and charts/*.tgz.
+# Commit Chart.lock, Chart.sources.yaml, Chart.sources.sha256, charts/*.tgz,
+# and matching charts/*.LICENSE sidecars.
 # MintMaker is not wired to this yet.
 helm-deps: ## Refresh Chart.lock and vendored tgz from Chart.yaml / Chart.sources.yaml
 	@YQ="$(YQ)" ./ci/update-helm-locks.sh
