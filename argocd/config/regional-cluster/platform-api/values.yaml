@@ -21,7 +21,7 @@ platformApi:
     name: platform-api
     image:
       repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-api
-      tag: "aa468081b3e0148fccfb173dbf94a973da572ecf@sha256:d91bb7ebe19f6a7eaf23a65106704670e771bb074d8ec46f719dcea789f7ede9"
+      tag: "312fbc950370cc70a73719489b3198982f612414@sha256:f7df84ce6dd075d282bf9c679f03e422ebf421bdcc03f699d4aa0579e7ac20a4"
       pullPolicy: Always
 
     # Application arguments
@@ -169,7 +169,7 @@ seaplane:
 
   source:
     repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: cc51c40da14cba95daf2f7ae64c01950a7a02a10
+    targetRevision: 312fbc950370cc70a73719489b3198982f612414
     path: seaplane-api/charts
 
   syncPolicy:
