@@ -76,10 +76,7 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
     if repository:
         request = urllib.request.Request(
             f"https://api.github.com/repos/{repository}/license",
-            headers={
-                "Accept": "application/vnd.github+json",
-                "User-Agent": "rosa-seaplane-helm-vendor",
-            },
+            headers={"Accept": "application/vnd.github+json"},
         )
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
@@ -96,9 +93,7 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
     if not explicit_license_link:
         return None
     try:
-        request = urllib.request.Request(
-            url, headers={"User-Agent": "rosa-seaplane-helm-vendor"}
-        )
+        request = urllib.request.Request(url)
         with urllib.request.urlopen(request, timeout=30) as response:
             if "text/html" in response.headers.get("Content-Type", ""):
                 return None
