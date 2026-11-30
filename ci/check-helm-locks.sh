@@ -73,6 +73,10 @@ reject_unexpected() {
 		elif [[ "$base" == *.LICENSE ]]; then
 			local archive_stem="${base%%--*}"
 			local archive_name="${archive_stem}.tgz"
+			if [[ ! -f "$dir/.helmignore" ]] || ! grep -Fxq 'charts/*.LICENSE' "$dir/.helmignore"; then
+				echo "license sidecar $path must be excluded from Helm loading in $dir/.helmignore"
+				mark_failure
+			fi
 			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
 				echo "unexpected license sidecar $path (no matching archive in Chart.lock)"
 				mark_failure

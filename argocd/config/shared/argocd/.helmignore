@@ -1,2 +1,3 @@
 kustomization.yaml
 patches/
+charts/*.LICENSE
