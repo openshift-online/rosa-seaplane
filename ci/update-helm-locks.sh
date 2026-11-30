@@ -43,6 +43,46 @@ ensure_yq() {
 	make "$root/bin/yq"
 }
 
+stage_chart_sidecars() {
+	local charts_dir="$1"
+	local backup_dir="$2"
+	local sidecar
+	local -a sidecars=()
+	shopt -s nullglob
+	sidecars=("$charts_dir"/*.LICENSE "$charts_dir"/*.NOTICE)
+	shopt -u nullglob
+	for sidecar in "${sidecars[@]}"; do
+		mv -- "$sidecar" "$backup_dir/" || return 1
+	done
+}
+
+restore_chart_sidecars() {
+	local charts_dir="$1"
+	local backup_dir="$2"
+	local sidecar
+	local -a sidecars=()
+	shopt -s nullglob
+	sidecars=("$backup_dir"/*)
+	shopt -u nullglob
+	for sidecar in "${sidecars[@]}"; do
+		mv -f -- "$sidecar" "$charts_dir/" || return 1
+	done
+	rmdir "$backup_dir"
+}
+
+discard_chart_sidecars() {
+	local backup_dir="$1"
+	local sidecar
+	local -a sidecars=()
+	shopt -s nullglob
+	sidecars=("$backup_dir"/*)
+	shopt -u nullglob
+	for sidecar in "${sidecars[@]}"; do
+		rm -f -- "$sidecar"
+	done
+	rmdir "$backup_dir"
+}
+
 update_one() {
 	local dir="$1"
 	local chart="$dir/Chart.yaml"
@@ -80,15 +120,28 @@ update_one() {
 	fi
 	echo "helm dependency update $dir"
 	rm -f "$dir"/charts/*.tgz
-	helm dependency update "$dir"
-	rm -f "$dir"/charts/*.LICENSE
-	rm -f "$dir"/charts/*.NOTICE
+	local sidecar_backup_dir
+	sidecar_backup_dir="$(mktemp -d)"
+	if ! stage_chart_sidecars "$dir/charts" "$sidecar_backup_dir"; then
+		restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
+		return 1
+	fi
+	if ! helm dependency update "$dir"; then
+		restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
+		return 1
+	fi
 	local archive
 	shopt -s nullglob
 	for archive in "$dir"/charts/*.tgz; do
-		uv run "$root/ci/helm_chart_licenses.py" "$archive"
+		if ! uv run "$root/ci/helm_chart_licenses.py" "$archive"; then
+			rm -f "$dir"/charts/*.LICENSE "$dir"/charts/*.NOTICE
+			restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
+			shopt -u nullglob
+			return 1
+		fi
 	done
 	shopt -u nullglob
+	discard_chart_sidecars "$sidecar_backup_dir"
 }
 
 if [[ -n "${CHART:-}" ]]; then

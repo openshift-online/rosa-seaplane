@@ -11,6 +11,7 @@ import io
 import tarfile
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -30,6 +31,33 @@ def chart_archive(name: str, chart_yaml: str, files: dict[str, bytes]) -> bytes:
 
 
 class HelmChartLicenseTests(unittest.TestCase):
+    def test_fetches_root_license_when_github_api_is_unavailable(self):
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def read(self):
+                return b"Apache License Version 2.0\n"
+
+        def fake_urlopen(request, timeout):
+            url = request.full_url if hasattr(request, "full_url") else request
+            if "api.github.com" in url or "/main/" in url:
+                raise urllib.error.URLError("blocked")
+            if url.endswith("/master/LICENSE"):
+                return Response()
+            raise urllib.error.URLError("not found")
+
+        with patch.object(helm_chart_licenses.urllib.request, "urlopen", fake_urlopen):
+            self.assertEqual(
+                helm_chart_licenses.fetch_license(
+                    "https://github.com/aws/eks-charts", False
+                ),
+                ("LICENSE", b"Apache License Version 2.0\n"),
+            )
+
     def test_prefers_explicit_license_and_chart_source_links(self):
         chart = {
             "home": "https://example.test/home",

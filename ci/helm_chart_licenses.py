@@ -115,7 +115,18 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
                 with urllib.request.urlopen(download_url, timeout=30) as response:
                     return metadata.get("name", "LICENSE"), response.read()
         except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
-            return None
+            pass
+
+        # The GitHub API may be unavailable in build environments. Try the
+        # common default branch names and root license filenames directly.
+        for branch in ("main", "master"):
+            for filename in ("LICENSE", "LICENSE.txt", "LICENSE.md"):
+                raw_url = f"https://raw.githubusercontent.com/{repository}/{branch}/{filename}"
+                try:
+                    with urllib.request.urlopen(raw_url, timeout=30) as response:
+                        return filename, response.read()
+                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                    continue
 
     # Only fetch non-GitHub URLs when metadata explicitly identifies them as a
     # license link; home pages and source URLs are not license documents.
@@ -165,16 +176,36 @@ def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | No
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
                     metadata = json.load(response)
-                download_url = metadata.get("download_url")
-                if download_url:
-                    with urllib.request.urlopen(download_url, timeout=30) as response:
-                        return metadata.get("name", filename), response.read()
             except urllib.error.HTTPError as error:
                 if error.code == 404:
                     continue
-                return None
+                break
             except (urllib.error.URLError, TimeoutError, ValueError):
-                return None
+                break
+            download_url = metadata.get("download_url")
+            if download_url:
+                try:
+                    with urllib.request.urlopen(download_url, timeout=30) as response:
+                        return metadata.get("name", filename), response.read()
+                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                    continue
+
+        # Fall back to raw URLs when GitHub's API is blocked or rate limited.
+        for branch in ("main", "master"):
+            for filename in (
+                "NOTICE",
+                "NOTICE.txt",
+                "NOTICE.md",
+                "NOTICES",
+                "NOTICES.txt",
+                "NOTICES.md",
+            ):
+                raw_url = f"https://raw.githubusercontent.com/{repository}/{branch}/{filename}"
+                try:
+                    with urllib.request.urlopen(raw_url, timeout=30) as response:
+                        return filename, response.read()
+                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                    continue
 
     if not explicit_notice_link:
         return None
