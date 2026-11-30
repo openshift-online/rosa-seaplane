@@ -1,11 +1,10 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: grafana-dashboard-rc-health
+  name: grafana-dashboards-rc
   namespace: {{ .Release.Namespace }}
   labels:
-    grafana_dashboard: "1"
-  annotations:
-    k8s-sidecar-target-directory: "rc"
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
 data:
   rc-health.json: {{ .Files.Get "dashboards/rc/rc-health.json" | quote }}

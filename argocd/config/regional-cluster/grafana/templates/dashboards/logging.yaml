@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-logging
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  log-explorer.json: {{ .Files.Get "dashboards/logging/log-explorer.json" | quote }}
+  loki-health.json: {{ .Files.Get "dashboards/logging/loki-health.json" | quote }}
+  vector-health.json: {{ .Files.Get "dashboards/logging/vector-health.json" | quote }}

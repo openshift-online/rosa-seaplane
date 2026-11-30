@@ -141,52 +141,150 @@ grafana:
 
   replicas: 1
 
-  # Dashboards fetched from grafana.com at startup
-  dashboards:
-    default:
-      node-exporter-full:
-        gnetId: 1860
-        revision: 37
-        datasource: Thanos
-      kubernetes-cluster-monitoring:
-        gnetId: 7249
-        revision: 1
-        datasource: Thanos
-      kubernetes-pods:
-        gnetId: 6417
-        revision: 1
-        datasource: Thanos
+  # ---------------------------------------------------------------------------
+  # Static dashboard provisioning
+  # ---------------------------------------------------------------------------
+  # Dashboards are stored as JSON files in dashboards/ and rendered into
+  # ConfigMaps by the wrapper chart templates. The upstream Grafana chart mounts
+  # each ConfigMap at /var/lib/grafana/dashboards/<provider>/ via
+  # dashboardsConfigMaps, and dashboardProviders tells Grafana to provision
+  # from those directories.
+  #
+  # Previously-external dashboards (grafana.com IDs 1860, 7249, 6417) are
+  # vendored as static JSON in dashboards/external/. See the comment in
+  # templates/dashboards/external.yaml for exact revisions.
+  #
+  # This replaces the curl init container (download-dashboards) and the
+  # k8s-sidecar dashboard watcher.
+  # ---------------------------------------------------------------------------
 
-  # Sidecar watches ConfigMaps labeled grafana_dashboard="1" and places them
-  # in subdirectories based on the k8s-sidecar-target-directory annotation.
-  # foldersFromFilesStructure creates Grafana folders from the subdirectory names.
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: argocd
+          orgId: 1
+          folder: ArgoCD
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/argocd
+        - name: infrastructure
+          orgId: 1
+          folder: Infrastructure
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/infrastructure
+        - name: logging
+          orgId: 1
+          folder: Logging
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/logging
+        - name: hcp
+          orgId: 1
+          folder: hcp
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/hcp
+        - name: mc
+          orgId: 1
+          folder: mc
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/mc
+        - name: rc
+          orgId: 1
+          folder: rc
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/rc
+        - name: zoa
+          orgId: 1
+          folder: ZOA
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/zoa
+        - name: external-node
+          orgId: 1
+          folder: External
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/external-node
+        - name: external-k8s
+          orgId: 1
+          folder: External
+          type: file
+          disableDeletion: true
+          allowUiUpdates: false
+          updateIntervalSeconds: 30
+          options:
+            path: /var/lib/grafana/dashboards/external-k8s
+
+  dashboardsConfigMaps:
+    argocd: grafana-dashboards-argocd
+    infrastructure: grafana-dashboards-infrastructure
+    logging: grafana-dashboards-logging
+    hcp: grafana-dashboards-hcp
+    mc: grafana-dashboards-mc
+    rc: grafana-dashboards-rc
+    zoa: grafana-dashboards-zoa
+    external-node: grafana-dashboards-external-node
+    external-k8s: grafana-dashboards-external-k8s
+
+  # Mount the per-MC CloudWatch datasource ConfigMap directly into the
+  # Grafana provisioning directory. This replaces the datasource sidecar
+  # init container that previously copied labeled ConfigMaps.
+  extraConfigmapMounts:
+    - name: mc-cw-datasources
+      configMap: grafana-mc-cw-datasources
+      mountPath: /etc/grafana/provisioning/datasources/mc-datasources.yaml
+      subPath: mc-datasources.yaml
+      readOnly: true
+
+  # Content-hash annotation for provisioning rollouts.
+  # The tpl function in the vendored chart's deployment template evaluates
+  # the template expression at render time, calling the helper defined in
+  # the wrapper chart's _helpers.tpl. The hash covers datasource config,
+  # dashboard provider structure, and management-cluster list (which drives
+  # per-MC CloudWatch datasource generation). Dashboard JSON content changes
+  # are picked up by Grafana's file provisioner without a restart.
+  podAnnotations:
+    checksum/provisioning: '{{ include "grafana-wrapper.provisioningChecksum" . }}'
+
+  # ---------------------------------------------------------------------------
+  # Sidecar — disabled for static provisioning
+  # ---------------------------------------------------------------------------
+  # All dashboards are mounted via dashboardsConfigMaps and all datasources
+  # are provisioned via the datasources value or extraConfigmapMounts.
+  # The sidecar containers (k8s-sidecar dashboard watcher, datasource init
+  # container) and curl download-dashboards init container are no longer
+  # needed.
   sidecar:
-    resources:
-      limits:
-        cpu: 250m
-        memory: 128Mi
-      requests:
-        cpu: 50m
-        memory: 64Mi
-    datasources:
-      enabled: true
-      label: grafana_datasource
-      labelValue: "1"
-      searchNamespace: grafana
-      skipReload: true
-      initDatasources: true
     dashboards:
-      enabled: true
-      label: grafana_dashboard
-      labelValue: "1"
-      searchNamespace: grafana
-      folderAnnotation: k8s-sidecar-target-directory
-      # k8s-sidecar 1.28.0 only supports basic auth for the reload call, which
-      # is disabled in this deployment. skipReload stops the sidecar from calling
-      # POST /api/admin/provisioning/dashboards/reload (which would 403).
-      # Grafana's built-in file provisioner polls the dashboard directory on its
-      # own interval and picks up changes without the explicit reload trigger.
-      skipReload: true
-      provider:
-        foldersFromFilesStructure: true
-        allowUiUpdates: false
+      enabled: false
+    datasources:
+      enabled: false
