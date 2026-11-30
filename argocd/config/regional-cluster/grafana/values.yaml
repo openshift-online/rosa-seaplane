@@ -234,15 +234,16 @@ grafana:
       mountPath: /etc/grafana/provisioning/datasources
       readOnly: true
 
-  # Content-hash annotation for provisioning rollouts.
-  # The tpl function in the vendored chart's deployment template evaluates
-  # the template expression at render time, calling the helper defined in
-  # the wrapper chart's _helpers.tpl. The hash covers datasource config,
-  # dashboard provider structure, and management-cluster list (which drives
-  # per-MC CloudWatch datasource generation). Dashboard JSON content changes
-  # are picked up by Grafana's file provisioner without a restart.
-  podAnnotations:
-    checksum/provisioning: '{{ include "grafana-wrapper.provisioningChecksum" . }}'
+  # Content-hash env var for provisioning rollouts.
+  # The upstream chart processes env values through tpl(), so the template
+  # expression is evaluated at render time without modifying the vendored
+  # chart. The hash covers the management-cluster list, AWS region,
+  # dashboard provider structure, and dashboardsConfigMaps mapping — all
+  # the provisioning inputs whose changes require a Grafana pod restart.
+  # Dashboard JSON content changes are picked up by Grafana's file
+  # provisioner without a restart.
+  env:
+    PROVISIONING_CHECKSUM: '{{ include "grafana-wrapper.provisioningChecksum" . }}'
 
   # ---------------------------------------------------------------------------
   # Sidecar — disabled for static provisioning
