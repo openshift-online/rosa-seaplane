@@ -39,17 +39,22 @@ def license_links(chart: dict) -> list[tuple[str, bool]]:
 
     annotations = chart.get("annotations") or {}
     artifacthub_links = annotations.get("artifacthub.io/links")
+    chart_sources = []
     if artifacthub_links:
         try:
             for link in yaml.safe_load(artifacthub_links) or []:
-                if "license" in str(link.get("name", "")).lower():
+                link_name = str(link.get("name", "")).lower()
+                if "license" in link_name:
                     links.append((str(link["url"]), True))
+                elif "chart source" in link_name:
+                    chart_sources.append((str(link["url"]), False))
         except (AttributeError, KeyError, TypeError, yaml.YAMLError):
             pass
 
     # Chart repositories commonly publish the chart source in home, while
     # sources may refer to the application itself (with a different license).
     home = chart.get("home")
+    links.extend(chart_sources)
     if home:
         links.append((str(home), False))
     links.extend((str(source), False) for source in chart.get("sources", []) if source)
@@ -107,6 +112,7 @@ def chart_license(
     archive_data: bytes,
     sidecar_stem: str,
     root_license: tuple[str, bytes] | None = None,
+    inherited_license: bytes | None = None,
     depth: int = 0,
 ) -> dict[str, bytes]:
     """Collect a chart's license and recursively its packaged subchart licenses."""
@@ -117,70 +123,143 @@ def chart_license(
 
     with tarfile.open(fileobj=io.BytesIO(archive_data), mode="r:gz") as archive:
         members = archive.getmembers()
-        chart_member = next(
-            (
-                member
-                for member in members
-                if PurePosixPath(member.name).name == "Chart.yaml"
-            ),
-            None,
-        )
-        if chart_member is None:
+        chart_members = [
+            member
+            for member in members
+            if PurePosixPath(member.name).name == "Chart.yaml"
+        ]
+        if not chart_members:
             raise RuntimeError(f"{sidecar_stem}: dependency archive has no Chart.yaml")
-        chart_root = PurePosixPath(chart_member.name).parent.as_posix()
-        chart_stream = archive.extractfile(chart_member)
-        chart = (yaml.safe_load(chart_stream.read()) if chart_stream else {}) or {}
-        chart_name = chart.get("name", sidecar_stem)
-        chart_version = chart.get("version", "unknown")
-        embedded_license = next(
-            (
-                member
-                for member in members
-                if PurePosixPath(member.name).parent.as_posix() == chart_root
-                and re.fullmatch(
-                    r"(?i)license(?:[._-].*)?", PurePosixPath(member.name).name
-                )
-                and member.isfile()
-            ),
-            None,
-        )
-        license_stream = archive.extractfile(embedded_license) if embedded_license else None
-        license_content = license_stream.read() if license_stream else None
-        child_archives = []
-        chart_prefix = "" if chart_root == "." else f"{chart_root}/"
-        children_prefix = f"{chart_prefix}charts/"
-        children_dir = PurePosixPath(children_prefix.rstrip("/"))
+        chart_members.sort(key=lambda member: len(PurePosixPath(member.name).parts))
+        root_chart_member = chart_members[0]
+        root_chart = PurePosixPath(root_chart_member.name).parent
+        root_chart_path = root_chart.as_posix()
+
+        # Helm packages often include unpacked charts/NAME directories rather
+        # than nested .tgz files. Parse those Chart.yaml files in the same
+        # archive and recurse through their own charts/ directories too.
+        chart_nodes = {}
+        for member in chart_members:
+            chart_root = PurePosixPath(member.name).parent
+            if chart_root != root_chart and not chart_root.is_relative_to(
+                root_chart / "charts"
+            ):
+                continue
+            stream = archive.extractfile(member)
+            if stream is not None:
+                chart_nodes[chart_root.as_posix()] = yaml.safe_load(stream.read()) or {}
+
+        embedded_licenses = {}
         for member in members:
             if (
                 member.isfile()
-                and member.name.startswith(children_prefix)
-                and PurePosixPath(member.name).parent == children_dir
-                and member.name.endswith(".tgz")
+                and PurePosixPath(member.name).parent.as_posix() in chart_nodes
+                and re.fullmatch(
+                    r"(?i)license(?:[._-].*)?", PurePosixPath(member.name).name
+                )
             ):
-                child_stream = archive.extractfile(member)
-                if child_stream is not None:
-                    child_archives.append((member.name, child_stream.read()))
+                embedded_licenses.setdefault(
+                    PurePosixPath(member.name).parent.as_posix(), member
+                )
 
-    if license_content is None:
-        license_content = root_license[1] if root_license else None
-    if license_content is None:
-        for link, explicit in license_links(chart or {}):
-            fetched = fetch_license(link, explicit)
-            if fetched:
-                _filename, license_content = fetched
-                break
-    if license_content is None:
-        raise RuntimeError(
-            f"no LICENSE found for {chart_name}@{chart_version} ({sidecar_stem}); "
-            "check the chart's home/sources or add an explicit license link"
-        )
+        nested_archives = {}
+        for chart_root in chart_nodes:
+            chart_path = PurePosixPath(chart_root)
+            charts_dir = chart_path / "charts"
+            for member in members:
+                member_path = PurePosixPath(member.name)
+                if (
+                    member.isfile()
+                    and member_path.parent == charts_dir
+                    and member.name.endswith(".tgz")
+                ):
+                    stream = archive.extractfile(member)
+                    if stream is not None:
+                        nested_archives.setdefault(chart_root, []).append(
+                            (member_path.name.removesuffix(".tgz"), stream.read())
+                        )
 
-    sidecars = {f"{sidecar_stem}.LICENSE": license_content}
-    for child_path, child_data in child_archives:
-        child_stem = PurePosixPath(child_path).name.removesuffix(".tgz")
-        child_stem = re.sub(r"[^A-Za-z0-9_.-]", "_", child_stem)
-        child_sidecar_stem = f"{sidecar_stem}--{child_stem}"
-        sidecars.update(chart_license(child_data, child_sidecar_stem, depth=depth + 1))
+        embedded_content = {}
+        for chart_root, member in embedded_licenses.items():
+            stream = archive.extractfile(member)
+            if stream is not None:
+                embedded_content[chart_root] = stream.read()
+
+    sidecars: dict[str, bytes] = {}
+
+    def visit(
+        chart_root: str,
+        chart_sidecar_stem: str,
+        pinned_license: tuple[str, bytes] | None = None,
+        inherited: bytes | None = None,
+        chart_depth: int = 0,
+    ) -> None:
+        if chart_depth > 10:
+            raise RuntimeError(
+                f"nested chart dependency depth exceeds 10 at {chart_sidecar_stem}"
+            )
+        chart = chart_nodes[chart_root]
+        chart_name = chart.get("name", chart_sidecar_stem)
+        chart_version = chart.get("version", "unknown")
+        license_content = embedded_content.get(chart_root)
+        if license_content is None and pinned_license is not None:
+            license_content = pinned_license[1]
+        if license_content is None:
+            for link, explicit in license_links(chart):
+                fetched = fetch_license(link, explicit)
+                if fetched:
+                    _filename, license_content = fetched
+                    break
+        if license_content is None:
+            license_content = inherited
+        if license_content is None:
+            raise RuntimeError(
+                f"no LICENSE found for {chart_name}@{chart_version} "
+                f"({chart_sidecar_stem}); check the chart's home/sources or add "
+                "an explicit license link"
+            )
+
+        sidecar_name = f"{chart_sidecar_stem}.LICENSE"
+        if sidecar_name in sidecars:
+            raise RuntimeError(f"duplicate license sidecar name {sidecar_name}")
+        sidecars[sidecar_name] = license_content
+
+        parent_path = PurePosixPath(chart_root)
+        child_roots = []
+        for candidate in chart_nodes:
+            candidate_path = PurePosixPath(candidate)
+            if (
+                candidate_path.parent.parent == parent_path
+                and candidate_path.parent.name == "charts"
+            ):
+                child_roots.append(candidate)
+        for child_root in sorted(child_roots):
+            child_chart = chart_nodes[child_root]
+            child_name = child_chart.get("name", PurePosixPath(child_root).name)
+            child_version = child_chart.get("version", "unknown")
+            child_label = re.sub(
+                r"[^A-Za-z0-9_.-]", "_", f"{child_name}-{child_version}"
+            )
+            visit(
+                child_root,
+                f"{chart_sidecar_stem}--{child_label}",
+                inherited=license_content,
+                chart_depth=chart_depth + 1,
+            )
+
+        for child_label, child_data in nested_archives.get(chart_root, []):
+            child_label = re.sub(r"[^A-Za-z0-9_.-]", "_", child_label)
+            for name, content in chart_license(
+                child_data,
+                f"{chart_sidecar_stem}--{child_label}",
+                inherited_license=license_content,
+                depth=chart_depth + 1,
+            ).items():
+                if name in sidecars:
+                    raise RuntimeError(f"duplicate license sidecar name {name}")
+                sidecars[name] = content
+
+    visit(root_chart_path, sidecar_stem, root_license, inherited_license)
     return sidecars
 
 

@@ -30,16 +30,44 @@ def chart_archive(name: str, chart_yaml: str, files: dict[str, bytes]) -> bytes:
 
 
 class HelmChartLicenseTests(unittest.TestCase):
-    def test_collects_root_and_nested_dependency_licenses(self):
-        child = chart_archive(
-            "child",
-            "apiVersion: v2\nname: child\nversion: 1.0.0\n",
-            {"LICENSE": b"child license\n"},
+    def test_prefers_explicit_license_and_chart_source_links(self):
+        chart = {
+            "home": "https://example.test/home",
+            "sources": ["https://github.com/example/application"],
+            "annotations": {
+                "artifacthub.io/links": (
+                    "- name: Chart Source\n"
+                    "  url: https://github.com/example/charts\n"
+                    "- name: License\n"
+                    "  url: https://github.com/example/charts/blob/main/LICENSE\n"
+                )
+            },
+        }
+        self.assertEqual(
+            helm_chart_licenses.license_links(chart),
+            [
+                ("https://github.com/example/charts/blob/main/LICENSE", True),
+                ("https://github.com/example/charts", False),
+                ("https://example.test/home", False),
+                ("https://github.com/example/application", False),
+            ],
         )
+
+    def test_collects_root_and_unpacked_nested_dependency_licenses(self):
         parent = chart_archive(
             "parent",
             "apiVersion: v2\nname: parent\nversion: 2.0.0\nhome: https://example.invalid\n",
-            {"charts/child-1.0.0.tgz": child},
+            {
+                "charts/child/Chart.yaml": b"apiVersion: v2\nname: child\nversion: 1.0.0\n",
+                "charts/child/LICENSE": b"child license\n",
+                "charts/child/charts/grandchild/Chart.yaml": (
+                    b"apiVersion: v2\nname: grandchild\nversion: 3.0.0\n"
+                ),
+                "charts/child/charts/grandchild/LICENSE": b"grandchild license\n",
+                "charts/child/charts/crds/Chart.yaml": (
+                    b"apiVersion: v2\nname: crds\nversion: 0.0.0\n"
+                ),
+            },
         )
 
         with tempfile.TemporaryDirectory() as temp:
@@ -58,6 +86,12 @@ class HelmChartLicenseTests(unittest.TestCase):
                 {
                     "parent-2.0.0.LICENSE": b"parent license\n",
                     "parent-2.0.0--child-1.0.0.LICENSE": b"child license\n",
+                    "parent-2.0.0--child-1.0.0--grandchild-3.0.0.LICENSE": (
+                        b"grandchild license\n"
+                    ),
+                    "parent-2.0.0--child-1.0.0--crds-0.0.0.LICENSE": (
+                        b"child license\n"
+                    ),
                 },
             )
             self.assertEqual(archive_path.read_bytes(), parent)
