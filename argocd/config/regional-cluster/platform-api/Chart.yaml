@@ -8,4 +8,3 @@ dependencies:
   - name: platform-api
     version: 0.1.0
     repository: git+https://github.com/openshift-online/rosa-seaplane-api.git
-    condition: platform-api.enabled

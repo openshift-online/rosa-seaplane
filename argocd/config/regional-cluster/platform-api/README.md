@@ -1,10 +1,11 @@
-# platform-api Argo CD wrapper chart
+# platform-api chart
 
-This chart creates the `seaplane-api` Argo CD Application. The application
-loads its deployment chart from `seaplane-api/charts` in
-[`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api),
-so the chart is maintained alongside the API it deploys.
+The root ApplicationSet creates an Argo CD Application for this chart
+directory. This chart renders the pinned `platform-api` dependency from
+[`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api)
+directly; it does not create a child Application.
 
-The component-chart values remain in this wrapper's `values.yaml` and are
-passed through to the child chart. Environment-specific overrides in
-`rosa-seaplane` continue to use the existing `platformApi` and `global` keys.
+Component values are nested under `platform-api.platformApi`; shared Helm
+`global` values are inherited by the dependency. The dependency revision and
+vendored archive checksum are recorded in `Chart.sources.yaml` and
+`Chart.sources.sha256`.

@@ -39,6 +39,7 @@ applications:
       replicas: 3
       replicationFactor: 1
     seaplane:
+    seaplane-operator:
       ecrMirror:
         # SSM parameters are provisioned for int in rosa-seaplane-internal.
         # ECR_MIRROR_* values are injected from SSM at bootstrap time — do not set them here.

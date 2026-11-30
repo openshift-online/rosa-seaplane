@@ -130,7 +130,7 @@ terraform-validate: terraform-init ## Check formatting and validate all Terrafor
 # Global values (aws_region, environment, cluster_type) are injected by the
 # ApplicationSet at deploy time, so we supply stubs here for linting, plus
 # the authz table names the platform-api chart requires.
-HELM_LINT_SET := --set global.aws_region=us-east-1 --set global.environment=lint --set global.cluster_type=lint --set global.cluster_name=lint --set platformApi.authz.tables.policies=lint-policies --set platformApi.authz.tables.global=lint-global --set platformApi.authz.tables.regional=lint-regional
+HELM_LINT_SET := --set global.aws_region=us-east-1 --set global.environment=lint --set global.cluster_type=lint --set global.cluster_name=lint --set platform-api.authz.tables.policies=lint-policies --set platform-api.authz.tables.global=lint-global --set platform-api.authz.tables.regional=lint-regional
 helm-lint: ## Lint all Helm charts
 	@echo "🔍 Linting Helm charts..."
 	@failed=false; \

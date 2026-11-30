@@ -76,8 +76,7 @@ regional_cluster:
 
 applications:
   regional-cluster:
-    seaplane:
-      oidcS3Bucket: "hypershift-{{ eph_prefix }}-regional-oidc-{{ account_id }}"
+    seaplane-operator:
       ecrMirror:
         # SSM parameters are provisioned for eph-ci and eph-dev in rosa-seaplane-internal.
         # ECR_MIRROR_* values are injected from SSM at bootstrap time — do not set them here.

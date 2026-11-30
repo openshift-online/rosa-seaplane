@@ -273,7 +273,7 @@ observability:
     enabled: true
 
 cluster_lifecycle:
-  # @doc cluster_lifecycle.default_expiration Auto-delete clusters this long after creation when the create request omits spec.expirationTimestamp. Go duration (e.g. "24h"). Empty disables it (flag omitted). Wired into platform-api via applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration.
+  # @doc cluster_lifecycle.default_expiration Auto-delete clusters this long after creation when the create request omits spec.expirationTimestamp. Go duration (e.g. "24h"). Empty disables it (flag omitted). Wired into platform-api via applications.regional-cluster.platform-api.app.args.defaultClusterExpiration.
   # @used-by cluster_lifecycle.default_expiration _context
   default_expiration: "24h"
 
@@ -336,42 +336,36 @@ applications:
       # @doc applications.regional-cluster.eksNodePool.rootVolumeSize Root volume size for the regional Karpenter EC2NodeClass when a custom AMI is pinned. Only applied on the custom-AMI path.
       # @used-by applications.regional-cluster.eksNodePool.rootVolumeSize _context
       rootVolumeSize: "{{ worker_node_root_volume_size }}Gi"
-    # @doc applications.regional-cluster.baseDomain DNS base domain for HostedClusters (deployment_name.dns.domain).
-    # @used-by applications.regional-cluster.baseDomain _context
-    baseDomain: "{% if dns.domain %}{{ deployment_name }}.{{ dns.domain }}{% endif %}"
-    seaplane-api:
+    platform-api:
       authz:
-        # @doc applications.regional-cluster.seaplane-api.authz.tables Maps regional_cluster.authz_tables into the platform-api AUTHZ_*_TABLE env vars, so table names have one source. Helm rejects null.
-        # @used-by applications.regional-cluster.seaplane-api.authz.tables _context
+        # @doc applications.regional-cluster.platform-api.authz.tables Maps regional_cluster.authz_tables into the platform-api AUTHZ_*_TABLE env vars, so table names have one source. Helm rejects null.
+        # @used-by applications.regional-cluster.platform-api.authz.tables _context
         tables: "{{ regional_cluster.authz_tables }}"
       app:
         args:
-          # @doc applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
-          # @used-by applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration _context
+          # @doc applications.regional-cluster.platform-api.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
+          # @used-by applications.regional-cluster.platform-api.app.args.defaultClusterExpiration _context
           defaultClusterExpiration: "{{ cluster_lifecycle.default_expiration }}"
       limits:
-        # @doc applications.regional-cluster.seaplane-api.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
-        # @used-by applications.regional-cluster.seaplane-api.limits _context
+        # @doc applications.regional-cluster.platform-api.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
+        # @used-by applications.regional-cluster.platform-api.limits _context
         maxRequestBodyBytes: 10485760    # 10 MiB — matches AWS API Gateway max payload
         maxRequestHeaderBytes: 16384     # 16 KiB
         readHeaderTimeoutSeconds: 10     # Slowloris protection; capped at readTimeoutSeconds
         readTimeoutSeconds: 30
         writeTimeoutSeconds: 30          # starts after headers are read; includes handler time
         idleTimeoutSeconds: 60
-    seaplane:
+    seaplane-operator:
+      # @doc applications.regional-cluster.seaplane-operator.baseDomain DNS base domain for HostedClusters (deployment_name.dns.domain).
+      # @used-by applications.regional-cluster.seaplane-operator.baseDomain _context
+      baseDomain: "{% if dns.domain %}{{ deployment_name }}.{{ dns.domain }}{% endif %}"
       ecrMirror:
-        # @doc applications.regional-cluster.seaplane.ecrMirror Seaplane Operator ECR mirror configuration. When enabled, the operator reads ECR_MIRROR_* env vars to populate imageContentSources on every HostedCluster and redirect the ESO pull-secret target. All five ECR_MIRROR_* values (account, region, repository, sources, base-secret-name) are sourced from SSM parameters (/infra/image-registry/*) provisioned by rosa-seaplane-internal and threaded in as ArgoCD cluster secret annotations at bootstrap time. Must be set explicitly per environment; intentionally decoupled from management_cluster_defaults.enable_ecr_creds_sync.
-        # @used-by applications.regional-cluster.seaplane.ecrMirror _context
+        # @doc applications.regional-cluster.seaplane-operator.ecrMirror Seaplane Operator ECR mirror configuration. When enabled, the operator reads ECR_MIRROR_* env vars to populate imageContentSources on every HostedCluster and redirect the ESO pull-secret target. All five ECR_MIRROR_* values (account, region, repository, sources, base-secret-name) are sourced from SSM parameters (/infra/image-registry/*) provisioned by rosa-seaplane-internal and threaded in as ArgoCD cluster secret annotations at bootstrap time. Must be set explicitly per environment; intentionally decoupled from management_cluster_defaults.enable_ecr_creds_sync.
+        # @used-by applications.regional-cluster.seaplane-operator.ecrMirror _context
         # SSM parameters are provisioned in rosa-seaplane-internal for eph and int
         # environments but the mirror is not yet active. Set enabled: true per
         # environment (e.g. config/integration/defaults.yaml) and re-bootstrap to activate.
         enabled: true
-      # @doc applications.regional-cluster.seaplane.oidcS3Bucket S3 bucket name the Seaplane Operator writes OIDC discovery documents to.
-      # @used-by applications.regional-cluster.seaplane.oidcS3Bucket _context
-      # NOTE: This value is overridden in the ApplicationSet valuesObject (config/templates/argocd-bootstrap/applicationset.yaml.j2)
-      # with the actual bucket name from terraform output (oidc_bucket_name), threaded through cluster secret annotations.
-      # The placeholder below is kept for documentation but is not used.
-      oidcS3Bucket: "PLACEHOLDER-overridden-by-terraform-output"
     pagerduty:
       # @doc applications.regional-cluster.pagerduty.enabled Enable PagerDuty alerting in the monitoring stack.
       # @used-by applications.regional-cluster.pagerduty.enabled _context

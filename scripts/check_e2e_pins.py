@@ -106,12 +106,15 @@ def load_yaml(path: Path) -> dict[str, Any]:
 
 
 def dig(data: Any, dotted_key: str) -> Any:
-    """Fetch a nested value by dotted key ('a.b.c')."""
+    """Fetch a nested value by dotted key ('a.b.c'), with numeric list indexes."""
     cur = data
     for part in dotted_key.split("."):
-        if not isinstance(cur, dict) or part not in cur:
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and part.isdecimal() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
             raise KeyError(dotted_key)
-        cur = cur[part]
     return cur
 
 

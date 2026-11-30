@@ -27,9 +27,8 @@ spec:
           repoURL: '{{ .metadata.annotations.git_repo }}'
           revision: '{{ .metadata.annotations.git_revision }}'
   # Sync apps independently, as on MCs. Cross-app health gates deadlock fresh
-  # bootstrap: cert-manager and monitoring consume each other's CRDs, and
-  # external-secrets-config needs the operator's seaplane namespace. Missing
-  # dependencies retry below.
+  # bootstrap: cert-manager needs monitoring CRDs, and external-secrets-config
+  # needs the operator's seaplane namespace. Missing dependencies retry below.
   template:
     metadata:
       name: '{{ .path.basename }}'
@@ -41,7 +40,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ .path.basename }}'
+        namespace: '{{ if eq .path.basename "hyperfleet" }}seaplane{{ else }}{{ .path.basename }}{{ end }}'
         server: '{{ .server }}'
       syncPolicy:
         automated:
@@ -60,6 +59,7 @@ spec:
       sources:
       - helm:
           ignoreMissingValueFiles: true
+          releaseName: '{{ if eq .path.basename "hyperfleet" }}seaplane-operator{{ else if eq .path.basename "platform-api" }}seaplane-api{{ else }}{{ .path.basename }}{{ end }}'
           valueFiles:
           - values.yaml
           - values-{{ .metadata.labels.cluster_type }}.yaml
@@ -78,34 +78,34 @@ spec:
               dns_zone_operator_role_arn: '{{ .metadata.annotations.dns_zone_operator_role_arn }}'
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
               git_revision: '{{ .metadata.annotations.git_revision }}'
-            seaplane-api:
-              targetGroup:
-                arn: '{{ .metadata.annotations.api_target_group_arn }}'
-              app:
-                args:
-                  oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
-              rateLimit:
-                redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
-            # Seaplane Operator values (keys must match chart's values.yaml structure)
-            seaplane:
-              oidcS3Bucket: '{{ .metadata.annotations.oidc_bucket_name }}'
-              oidcIssuerBaseUrl: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
-              helmValues:
+            platform-api:
+              platformApi:
+                targetGroup:
+                  arn: '{{ .metadata.annotations.api_target_group_arn }}'
+                app:
+                  args:
+                    dynamodbRegion: '{{ .metadata.annotations.dynamodb_region }}'
+                    dynamodbPrefix: '{{ .metadata.annotations.dynamodb_prefix }}'
+                    oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
+                rateLimit:
+                  redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
+            # Values for the vendored seaplane-operator dependency.
+            seaplane-operator:
 
-                awsRegion: '{{ .metadata.labels.aws_region }}'
-                baseDomain: 'us-east-1.int0.rosa.devshift.org'
+              awsRegion: '{{ .metadata.labels.aws_region }}'
+              baseDomain: 'us-east-1.int0.rosa.devshift.org'
 
-                ecrMirror:
-                  # enabled is set explicitly per environment in config — requires human opt-in.
-                  # All other fields come from SSM via cluster secret annotations so that
-                  # sensitive ECR config is not stored in git and cannot change via ArgoCD
-                  # auto-sync alone.
-                  enabled: True
-                  registryAccount: '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}'
-                  registryRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'
-                  repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
-                  sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
-                  baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
+              ecrMirror:
+                # enabled is set explicitly per environment in config — requires human opt-in.
+                # All other fields come from SSM via cluster secret annotations so that
+                # sensitive ECR config is not stored in git and cannot change via ArgoCD
+                # auto-sync alone.
+                enabled: True
+                registryAccount: '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}'
+                registryRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'
+                repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
+                sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
+                baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
 
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:
@@ -164,27 +164,13 @@ spec:
         repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
       # A ref-only source with an empty path generates no resources.
-      # cert-manager, loki, and Argo CD supply paths here to render Kustomize
-      # operands. Monitoring patches cert-manager hook metadata in both cluster types.
+      # cert-manager and loki supply a path here to render the Kustomize
+      # operand; the Helm source above still renders the wrapper.
       - repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: operand
-        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}'
+        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") }}{{ .path.path }}{{ end }}'
         kustomize: {}
       - repoURL: '{{ .metadata.annotations.git_repo | replace "github.com" "github.com:443" }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: values
-  # cert-manager emits a ServiceMonitor, while monitoring emits cert-manager
-  # resources. Skip dry-run only for these two Applications so each can install
-  # its CRDs and retry resources once the other app catches up.
-  templatePatch: |
-    {{ if or (eq .path.basename "cert-manager") (eq .path.basename "monitoring") }}
-    spec:
-      syncPolicy:
-        syncOptions:
-        - ServerSideApply=true
-        - CreateNamespace=true
-        - SkipDryRunOnMissingResource=true
-    {{ else }}
-    {}
-    {{ end }}

@@ -1,44 +1,33 @@
-# This chart is vendored for its pinned source/checksum, but the child Argo CD
-# Application is the sole owner of the operator workload in this release.
+global:
+  image_registry_account_id: ""
+
 seaplane-operator:
-  enabled: false
+  replicaCount: 2
 
-seaplane:
-  applicationName: seaplane-operator
+  image:
+    repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-operator
+    tag: "16d2568b8a553f333820b20a9325340d431dee0f@sha256:2d44e493f2c94df0f036c4fa1f6161b687a0180cb6767f1f1fd6a39fa99fb9f1"
+    pullPolicy: Always
 
-  namespace: argocd
+  awsRegion: ""
+  baseDomain: ""
 
-  targetNamespace: seaplane
+  alertmanager:
+    url: http://monitoring-alertmanager.monitoring.svc:9093
 
-  project: default
+  postgres:
+    secretName: seaplane-db-dsn
+    secretKey: dsn
 
-  source:
-    repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: 16d2568b8a553f333820b20a9325340d431dee0f
-    path: seaplane-operator/charts
+  serviceAccount:
+    create: true
+    name: seaplane-operator
+    annotations: {}
 
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
-
-  helmValues:
-    image:
-      repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-operator
-      tag: "16d2568b8a553f333820b20a9325340d431dee0f@sha256:2d44e493f2c94df0f036c4fa1f6161b687a0180cb6767f1f1fd6a39fa99fb9f1"
-      pullPolicy: Always
-
-    replicaCount: 2
-
-    serviceAccount:
-      create: true
-      name: seaplane-operator
-      annotations: {}
-
-    resources:
-      limits:
-        cpu: 500m
-        memory: 256Mi
-      requests:
-        cpu: 100m
-        memory: 128Mi
+  resources:
+    limits:
+      cpu: 500m
+      memory: 256Mi
+    requests:
+      cpu: 100m
+      memory: 128Mi
