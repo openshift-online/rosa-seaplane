@@ -1855,6 +1855,43 @@ class TestMainIntegration:
         assert "- SkipDryRunOnMissingResource=true" in content
         assert "{{ else }}" in content
 
+    def test_hyperfleet_values_are_regional_cluster_specific(self, tmp_path):
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={},
+            environments={
+                "staging": {
+                    "defaults": {
+                        "applications": {
+                            "regional-cluster": {
+                                "baseDomain": "us-east-1.staging.example.com",
+                            },
+                        },
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+
+        regional_appset = (
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-bootstrap-regional-cluster"
+            / "applicationset.yaml"
+        ).read_text()
+        management_appset = (
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-bootstrap-management-cluster"
+            / "applicationset.yaml"
+        ).read_text()
+
+        assert "awsRegion: '{{ .metadata.labels.aws_region }}'" in regional_appset
+        assert "baseDomain: 'us-east-1.staging.example.com'" in regional_appset
+        assert "baseDomain:" not in management_appset
+
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster
         annotations (SSM-backed) rather than from config YAML values."""

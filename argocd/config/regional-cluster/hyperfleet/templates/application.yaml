@@ -17,8 +17,6 @@ spec:
         {{- if index .Values "seaplane" "helmValues" }}
         {{- toYaml (index .Values "seaplane" "helmValues") | nindent 8 }}
         {{- end }}
-        awsRegion: {{ .Values.global.aws_region }}
-        baseDomain: {{ .Values.baseDomain }}
         oidcS3Bucket: {{ index .Values "seaplane" "oidcS3Bucket" }}
         oidcIssuerBaseUrl: {{ index .Values "seaplane" "oidcIssuerBaseUrl" }}
         alertmanager:

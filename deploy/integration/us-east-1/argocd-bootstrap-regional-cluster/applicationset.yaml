@@ -91,6 +91,10 @@ spec:
               oidcS3Bucket: '{{ .metadata.annotations.oidc_bucket_name }}'
               oidcIssuerBaseUrl: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
               helmValues:
+
+                awsRegion: '{{ .metadata.labels.aws_region }}'
+                baseDomain: 'us-east-1.int0.rosa.devshift.org'
+
                 ecrMirror:
                   # enabled is set explicitly per environment in config — requires human opt-in.
                   # All other fields come from SSM via cluster secret annotations so that

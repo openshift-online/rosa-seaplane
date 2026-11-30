@@ -93,6 +93,7 @@ spec:
               oidcS3Bucket: '{{ .metadata.annotations.oidc_bucket_name }}'
               oidcIssuerBaseUrl: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
               helmValues:
+
                 ecrMirror:
                   # enabled is set explicitly per environment in config — requires human opt-in.
                   # All other fields come from SSM via cluster secret annotations so that
