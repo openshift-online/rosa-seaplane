@@ -130,17 +130,15 @@ update_one() {
 		restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
 		return 1
 	fi
-	local archive
+	local -a archives=()
 	shopt -s nullglob
-	for archive in "$dir"/charts/*.tgz; do
-		if ! uv run "$root/ci/helm_chart_licenses.py" "$archive"; then
-			rm -f "$dir"/charts/*.LICENSE "$dir"/charts/*.NOTICE
-			restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
-			shopt -u nullglob
-			return 1
-		fi
-	done
+	archives=("$dir"/charts/*.tgz)
 	shopt -u nullglob
+	if ((${#archives[@]})) && ! uv run "$root/ci/helm_chart_licenses.py" "${archives[@]}"; then
+		rm -f "$dir"/charts/*.LICENSE "$dir"/charts/*.NOTICE
+		restore_chart_sidecars "$dir/charts" "$sidecar_backup_dir"
+		return 1
+	fi
 	discard_chart_sidecars "$sidecar_backup_dir"
 }
 

@@ -16,6 +16,7 @@ import tarfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -79,12 +80,15 @@ def notice_links(chart: dict) -> list[tuple[str, bool]]:
             pass
 
     links.extend(chart_sources)
+    if chart_sources:
+        return list(dict.fromkeys(links))
     if chart.get("home"):
         links.append((str(chart["home"]), False))
     links.extend((str(source), False) for source in chart.get("sources", []) if source)
     return list(dict.fromkeys(links))
 
 
+@lru_cache(maxsize=256)
 def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | None:
     """Fetch a linked license or a GitHub repository's root LICENSE file."""
     parsed_url = urllib.parse.urlparse(url)
@@ -119,8 +123,8 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
 
         # The GitHub API may be unavailable in build environments. Try the
         # common default branch names and root license filenames directly.
-        for branch in ("main", "master"):
-            for filename in ("LICENSE", "LICENSE.txt", "LICENSE.md"):
+        for filename in ("LICENSE", "LICENSE.txt", "LICENSE.md"):
+            for branch in ("main", "master"):
                 raw_url = f"https://raw.githubusercontent.com/{repository}/{branch}/{filename}"
                 try:
                     with urllib.request.urlopen(raw_url, timeout=30) as response:
@@ -143,6 +147,7 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
         return None
 
 
+@lru_cache(maxsize=256)
 def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | None:
     """Fetch a linked NOTICE or a GitHub repository's root NOTICE file."""
     parsed_url = urllib.parse.urlparse(url)
@@ -161,48 +166,42 @@ def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | No
 
     repository = github_repository(url)
     if repository:
-        for filename in (
-            "NOTICE",
-            "NOTICE.txt",
-            "NOTICE.md",
-            "NOTICES",
-            "NOTICES.txt",
-            "NOTICES.md",
-        ):
-            request = urllib.request.Request(
-                f"https://api.github.com/repos/{repository}/contents/{filename}",
-                headers={"Accept": "application/vnd.github+json"},
+        request = urllib.request.Request(
+            f"https://api.github.com/repos/{repository}/contents/",
+            headers={"Accept": "application/vnd.github+json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                entries = json.load(response)
+            candidates = [
+                item
+                for item in entries
+                if item.get("type") == "file"
+                and re.fullmatch(r"(?i)notices?(?:[._-].*)?", item.get("name", ""))
+            ]
+            candidates.sort(
+                key=lambda item: (
+                    item["name"].lower() not in {"notice", "notices"},
+                    item["name"].lower(),
+                )
             )
-            try:
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    metadata = json.load(response)
-            except urllib.error.HTTPError as error:
-                if error.code == 404:
-                    continue
-                break
-            except (urllib.error.URLError, TimeoutError, ValueError):
-                break
-            download_url = metadata.get("download_url")
-            if download_url:
-                try:
-                    with urllib.request.urlopen(download_url, timeout=30) as response:
-                        return metadata.get("name", filename), response.read()
-                except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
-                    continue
+            for metadata in candidates:
+                download_url = metadata.get("download_url")
+                if download_url:
+                    try:
+                        with urllib.request.urlopen(download_url, timeout=30) as response:
+                            return metadata["name"], response.read()
+                    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                        continue
+        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
+            pass
 
         # Fall back to raw URLs when GitHub's API is blocked or rate limited.
-        for branch in ("main", "master"):
-            for filename in (
-                "NOTICE",
-                "NOTICE.txt",
-                "NOTICE.md",
-                "NOTICES",
-                "NOTICES.txt",
-                "NOTICES.md",
-            ):
+        for filename in ("NOTICE", "NOTICE.txt", "NOTICE.md"):
+            for branch in ("main", "master"):
                 raw_url = f"https://raw.githubusercontent.com/{repository}/{branch}/{filename}"
                 try:
-                    with urllib.request.urlopen(raw_url, timeout=30) as response:
+                    with urllib.request.urlopen(raw_url, timeout=10) as response:
                         return filename, response.read()
                 except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
                     continue
@@ -544,11 +543,12 @@ def write_archive_sidecars(
 def main() -> None:
     if len(sys.argv) == 3 and sys.argv[1] == "--check":
         check_archive_sidecars(Path(sys.argv[2]))
-    elif len(sys.argv) == 2:
-        write_archive_sidecars(Path(sys.argv[1]))
+    elif len(sys.argv) >= 2:
+        for archive in sys.argv[1:]:
+            write_archive_sidecars(Path(archive))
     else:
         raise SystemExit(
-            "usage: helm_chart_licenses.py [--check] CHART_ARCHIVE.tgz"
+            "usage: helm_chart_licenses.py [--check] CHART_ARCHIVE.tgz [CHART_ARCHIVE.tgz ...]"
         )
 
 

@@ -98,7 +98,6 @@ class HelmChartLicenseTests(unittest.TestCase):
             [
                 ("https://github.com/example/charts/blob/main/NOTICE", True),
                 ("https://github.com/example/charts", False),
-                ("https://example.test/home", False),
             ],
         )
 
