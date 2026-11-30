@@ -79,6 +79,8 @@ class HelmChartLicenseTests(unittest.TestCase):
                 return_value=("LICENSE", b"parent license\n"),
             ):
                 sidecars = helm_chart_licenses.collect_archive_licenses(archive_path)
+                with self.assertRaises(SystemExit):
+                    helm_chart_licenses.check_archive_sidecars(archive_path)
                 helm_chart_licenses.write_archive_sidecars(archive_path)
 
             self.assertEqual(
@@ -97,6 +99,12 @@ class HelmChartLicenseTests(unittest.TestCase):
             self.assertEqual(archive_path.read_bytes(), parent)
             for filename, content in sidecars.items():
                 self.assertEqual((Path(temp) / filename).read_bytes(), content)
+            helm_chart_licenses.check_archive_sidecars(archive_path)
+
+            stale_sidecar = Path(temp) / "parent-2.0.0--old-chart-0.1.0.LICENSE"
+            stale_sidecar.write_text("stale license\n")
+            with self.assertRaises(SystemExit):
+                helm_chart_licenses.check_archive_sidecars(archive_path)
 
     def test_uses_pinned_license_as_root_fallback(self):
         archive = chart_archive(

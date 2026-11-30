@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Fail if a wrapper chart's Chart.lock is missing/stale vs Chart.yaml
-# (name, version, and repository), a vendored archive is missing, or there
-# are extra archives/unpacked subcharts. Git-sourced archives are checked
-# against Chart.sources.yaml and Chart.sources.sha256. Offline / hermetic.
+# (name, version, and repository), a vendored archive/license sidecar is
+# missing or stale, or there are extra archives/unpacked subcharts. Git-sourced
+# archives are checked against Chart.sources.yaml and Chart.sources.sha256.
+# License sidecar validation is offline / hermetic.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -233,6 +234,10 @@ while IFS= read -r chart; do
 		if [[ ! -f "$archive" ]]; then
 			echo "missing $archive"
 			mark_failure
+		else
+			if ! python3 "$root/ci/helm_chart_licenses.py" --check "$archive"; then
+				mark_failure
+			fi
 		fi
 	done <<<"$lock_deps"
 

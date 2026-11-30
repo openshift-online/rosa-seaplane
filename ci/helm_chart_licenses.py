@@ -114,6 +114,7 @@ def chart_license(
     root_license: tuple[str, bytes] | None = None,
     inherited_license: bytes | None = None,
     depth: int = 0,
+    resolve_content: bool = True,
 ) -> dict[str, bytes]:
     """Collect a chart's license and recursively its packaged subchart licenses."""
     if depth > 10:
@@ -193,6 +194,7 @@ def chart_license(
         pinned_license: tuple[str, bytes] | None = None,
         inherited: bytes | None = None,
         chart_depth: int = 0,
+        resolve_license: bool = True,
     ) -> None:
         if chart_depth > 10:
             raise RuntimeError(
@@ -201,23 +203,25 @@ def chart_license(
         chart = chart_nodes[chart_root]
         chart_name = chart.get("name", chart_sidecar_stem)
         chart_version = chart.get("version", "unknown")
-        license_content = embedded_content.get(chart_root)
-        if license_content is None and pinned_license is not None:
-            license_content = pinned_license[1]
-        if license_content is None:
-            for link, explicit in license_links(chart):
-                fetched = fetch_license(link, explicit)
-                if fetched:
-                    _filename, license_content = fetched
-                    break
-        if license_content is None:
-            license_content = inherited
-        if license_content is None:
-            raise RuntimeError(
-                f"no LICENSE found for {chart_name}@{chart_version} "
-                f"({chart_sidecar_stem}); check the chart's home/sources or add "
-                "an explicit license link"
-            )
+        license_content = b""
+        if resolve_license:
+            license_content = embedded_content.get(chart_root)
+            if license_content is None and pinned_license is not None:
+                license_content = pinned_license[1]
+            if license_content is None:
+                for link, explicit in license_links(chart):
+                    fetched = fetch_license(link, explicit)
+                    if fetched:
+                        _filename, license_content = fetched
+                        break
+            if license_content is None:
+                license_content = inherited
+            if license_content is None:
+                raise RuntimeError(
+                    f"no LICENSE found for {chart_name}@{chart_version} "
+                    f"({chart_sidecar_stem}); check the chart's home/sources or add "
+                    "an explicit license link"
+                )
 
         sidecar_name = f"{chart_sidecar_stem}.LICENSE"
         if sidecar_name in sidecars:
@@ -245,6 +249,7 @@ def chart_license(
                 f"{chart_sidecar_stem}--{child_label}",
                 inherited=license_content,
                 chart_depth=chart_depth + 1,
+                resolve_license=resolve_license,
             )
 
         for child_label, child_data in nested_archives.get(chart_root, []):
@@ -254,12 +259,19 @@ def chart_license(
                 f"{chart_sidecar_stem}--{child_label}",
                 inherited_license=license_content,
                 depth=chart_depth + 1,
+                resolve_content=resolve_license,
             ).items():
                 if name in sidecars:
                     raise RuntimeError(f"duplicate license sidecar name {name}")
                 sidecars[name] = content
 
-    visit(root_chart_path, sidecar_stem, root_license, inherited_license)
+    visit(
+        root_chart_path,
+        sidecar_stem,
+        root_license,
+        inherited_license,
+        resolve_license=resolve_content,
+    )
     return sidecars
 
 
@@ -269,6 +281,51 @@ def collect_archive_licenses(
 ) -> dict[str, bytes]:
     """Return sidecars needed for this chart archive and every nested subchart."""
     return chart_license(archive_path.read_bytes(), archive_path.stem, root_license)
+
+
+def required_sidecar_names(archive_path: Path) -> set[str]:
+    """Return sidecar names implied by archive chart versions, without fetching."""
+    return set(
+        chart_license(
+            archive_path.read_bytes(), archive_path.stem, resolve_content=False
+        )
+    )
+
+
+def check_archive_sidecars(archive_path: Path) -> None:
+    """Require non-empty, version-named sidecars for this chart tree offline."""
+    expected = required_sidecar_names(archive_path)
+    owner_prefix = f"{archive_path.stem}--"
+    existing = {
+        path.name
+        for path in archive_path.parent.glob(f"{archive_path.stem}*.LICENSE")
+        if path.name == f"{archive_path.stem}.LICENSE"
+        or path.name.startswith(owner_prefix)
+    }
+    missing = sorted(expected - existing)
+    stale = sorted(existing - expected)
+    empty = sorted(
+        name
+        for name in expected & existing
+        if (archive_path.parent / name).stat().st_size == 0
+    )
+    if missing or stale or empty:
+        if missing:
+            print(
+                f"{archive_path}: missing license sidecars: {', '.join(missing)}",
+                file=sys.stderr,
+            )
+        if stale:
+            print(
+                f"{archive_path}: stale license sidecars: {', '.join(stale)}",
+                file=sys.stderr,
+            )
+        if empty:
+            print(
+                f"{archive_path}: empty license sidecars: {', '.join(empty)}",
+                file=sys.stderr,
+            )
+        raise SystemExit(1)
 
 
 def write_archive_sidecars(
@@ -295,9 +352,14 @@ def write_archive_sidecars(
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: helm_chart_licenses.py CHART_ARCHIVE.tgz")
-    write_archive_sidecars(Path(sys.argv[1]))
+    if len(sys.argv) == 3 and sys.argv[1] == "--check":
+        check_archive_sidecars(Path(sys.argv[2]))
+    elif len(sys.argv) == 2:
+        write_archive_sidecars(Path(sys.argv[1]))
+    else:
+        raise SystemExit(
+            "usage: helm_chart_licenses.py [--check] CHART_ARCHIVE.tgz"
+        )
 
 
 if __name__ == "__main__":
