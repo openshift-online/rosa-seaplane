@@ -77,15 +77,16 @@ spec:
               dns_zone_operator_role_arn: '{{ .metadata.annotations.dns_zone_operator_role_arn }}'
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
               git_revision: '{{ .metadata.annotations.git_revision }}'
-            targetGroup:
-              arn: '{{ .metadata.annotations.api_target_group_arn }}'
-            app:
-              args:
-                dynamodbRegion: '{{ .metadata.annotations.dynamodb_region }}'
-                dynamodbPrefix: '{{ .metadata.annotations.dynamodb_prefix }}'
-                oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
-            rateLimit:
-              redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
+            seaplane-api:
+              targetGroup:
+                arn: '{{ .metadata.annotations.api_target_group_arn }}'
+              app:
+                args:
+                  dynamodbRegion: '{{ .metadata.annotations.dynamodb_region }}'
+                  dynamodbPrefix: '{{ .metadata.annotations.dynamodb_prefix }}'
+                  oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
+              rateLimit:
+                redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
             # Seaplane Operator values (keys must match chart's values.yaml structure)
             seaplane:
               oidcS3Bucket: '{{ .metadata.annotations.oidc_bucket_name }}'

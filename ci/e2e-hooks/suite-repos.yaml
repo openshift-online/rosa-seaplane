@@ -35,7 +35,7 @@ suites:
           SHA@sha256:<digest> form, as produced by Konflux).
         source:
           file: argocd/config/regional-cluster/platform-api/values.yaml
-          key: app.image.tag
+          key: seaplane-api.app.image.tag
       - name: seaplane-operator-chart-revision
         doc: ArgoCD Application targetRevision of the seaplane-operator chart.
         source:

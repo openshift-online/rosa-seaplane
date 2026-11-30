@@ -58,20 +58,22 @@ The deep merge works as follows:
 For a values file with this structure:
 
 ```yaml
-app:
-  image:
-    repository: quay.io/rrp/platform-api
-    tag: latest
+seaplane-api:
+  app:
+    image:
+      repository: quay.io/rrp/platform-api
+      tag: latest
 ```
 
 The inline override YAML would be:
 
 ```yaml
 ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-  app:
-    image:
-      repository: IMAGE_REPO
-      tag: IMAGE_TAG
+  seaplane-api:
+    app:
+      image:
+        repository: IMAGE_REPO
+        tag: IMAGE_TAG
 ```
 
 `IMAGE_REPO` and `IMAGE_TAG` are replaced at runtime with the actual image pushed by the image-push step.
