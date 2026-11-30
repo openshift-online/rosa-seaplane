@@ -111,6 +111,8 @@ kube-prometheus-stack:
         limits:
           memory: 64Mi
     admissionWebhooks:
+      certManager:
+        enabled: true
       # During bootstrap, ArgoCD syncs itself and restarts its controllers
       # while other app syncs are in flight. If a PreSync hook Job completes
       # while no controller is watching, the Kubernetes TTL controller deletes
