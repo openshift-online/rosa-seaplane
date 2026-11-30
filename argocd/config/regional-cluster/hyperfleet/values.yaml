@@ -1,3 +1,8 @@
+# This chart is vendored for its pinned source/checksum, but the child Argo CD
+# Application is the sole owner of the operator workload in this release.
+seaplane-operator:
+  enabled: false
+
 seaplane:
   applicationName: seaplane-operator
 
@@ -37,4 +42,3 @@ seaplane:
       requests:
         cpu: 100m
         memory: 128Mi
-

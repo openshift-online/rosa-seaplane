@@ -3200,6 +3200,7 @@ def _resource(resources, kind, name):
 class TestPlatformAPIChartWrapper:
     def test_application_source_and_child_values(self, tmp_path):
         resources, _ = _helm_platform(tmp_path, {})
+        assert {resource["kind"] for resource in resources} == {"Application"}
         app = _resource(resources, "Application", "seaplane-api")
         assert app["metadata"]["name"] == "seaplane-api"
         source = app["spec"]["source"]
@@ -3223,6 +3224,16 @@ class TestPlatformAPIChartWrapper:
         assert child_values["global"]["aws_region"] == "us-east-1"
         assert "seaplane" not in child_values
         assert "seaplane-api" not in child_values
+
+    def test_vendored_subcharts_are_disabled_in_wrapper_releases(self):
+        for name in ("hyperfleet", "platform-api"):
+            chart_dir = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / name
+            chart = load_yaml(chart_dir / "Chart.yaml")
+            values = load_yaml(chart_dir / "values.yaml")
+            dependency = chart["dependencies"][0]
+
+            assert dependency["condition"] == f'{dependency["name"]}.enabled'
+            assert values[dependency["name"]]["enabled"] is False
 
     def test_environment_values_and_globals_are_forwarded(self, tmp_path):
         tables = {"policies": "p", "global": "g", "regional": "r"}

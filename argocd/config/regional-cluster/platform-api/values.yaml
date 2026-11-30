@@ -1,5 +1,10 @@
 # Default values for platform-api
 
+# This chart is vendored for its pinned source/checksum, but the child Argo CD
+# Application is the sole owner of the API workload in this release.
+platform-api:
+  enabled: false
+
 global:
   git_revision: "unknown"
   aws_region: ""
