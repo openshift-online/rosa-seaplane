@@ -93,43 +93,12 @@ grafana:
   envFromConfigMaps:
     - name: grafana-region-env
 
-  datasources:
-    datasources.yaml:
-      apiVersion: 1
-      datasources:
-        - name: Thanos
-          type: prometheus
-          url: http://thanos-query-frontend-thanos-query.thanos:9090
-          isDefault: true
-          access: proxy
-          editable: false
-          jsonData:
-            timeInterval: "30s"
-            httpMethod: POST
-        - name: RC Prometheus
-          type: prometheus
-          url: http://monitoring-prometheus.monitoring:9090
-          isDefault: false
-          access: proxy
-          editable: false
-          jsonData:
-            timeInterval: "30s"
-            httpMethod: POST
-        - name: Loki
-          type: loki
-          url: http://loki-query-frontend.loki.svc:3100
-          access: proxy
-          editable: false
-          jsonData:
-            maxLines: 1000
-        - name: CloudWatch Logs (Regional)
-          type: cloudwatch
-          access: proxy
-          editable: false
-          jsonData:
-            authType: default
-            defaultRegion: $AWS_DEFAULT_REGION
-            logsTimeout: "15m"
+  # Datasources are provisioned via the wrapper chart's
+  # templates/datasource-provisioning.yaml ConfigMap, mounted as a full
+  # directory at /etc/grafana/provisioning/datasources/. This avoids the
+  # permission-denied error that occurs with subPath mounts on the RHEL
+  # hardened image (the base image's provisioning directory is not readable
+  # by UID 472; a full volume mount replaces it with fsGroup ownership).
 
   resources:
     requests:
@@ -255,14 +224,14 @@ grafana:
     external-node: grafana-dashboards-external-node
     external-k8s: grafana-dashboards-external-k8s
 
-  # Mount the per-MC CloudWatch datasource ConfigMap directly into the
-  # Grafana provisioning directory. This replaces the datasource sidecar
-  # init container that previously copied labeled ConfigMaps.
+  # Mount the unified datasource-provisioning ConfigMap as a full directory.
+  # A directory mount (no subPath) replaces the base image's directory with
+  # one owned by fsGroup (472), avoiding the permission-denied error that
+  # subPath mounts cause on the RHEL hardened image.
   extraConfigmapMounts:
-    - name: mc-cw-datasources
-      configMap: grafana-mc-cw-datasources
-      mountPath: /etc/grafana/provisioning/datasources/mc-datasources.yaml
-      subPath: mc-datasources.yaml
+    - name: datasource-provisioning
+      configMap: grafana-datasource-provisioning
+      mountPath: /etc/grafana/provisioning/datasources
       readOnly: true
 
   # Content-hash annotation for provisioning rollouts.
@@ -279,7 +248,7 @@ grafana:
   # Sidecar — disabled for static provisioning
   # ---------------------------------------------------------------------------
   # All dashboards are mounted via dashboardsConfigMaps and all datasources
-  # are provisioned via the datasources value or extraConfigmapMounts.
+  # are provisioned via the datasource-provisioning ConfigMap.
   # The sidecar containers (k8s-sidecar dashboard watcher, datasource init
   # container) and curl download-dashboards init container are no longer
   # needed.
