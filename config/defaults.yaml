@@ -254,7 +254,7 @@ observability:
     enabled: true
 
 cluster_lifecycle:
-  # @doc cluster_lifecycle.default_expiration Auto-delete clusters this long after creation when the create request omits spec.expirationTimestamp. Go duration (e.g. "24h"). Empty disables it (flag omitted). Wired into platform-api via applications.regional-cluster.platformApi.
+  # @doc cluster_lifecycle.default_expiration Auto-delete clusters this long after creation when the create request omits spec.expirationTimestamp. Go duration (e.g. "24h"). Empty disables it (flag omitted). Wired into platform-api via applications.regional-cluster.app.args.defaultClusterExpiration.
   # @used-by cluster_lifecycle.default_expiration _context
   default_expiration: ""
 
@@ -320,43 +320,42 @@ applications:
     # @doc applications.regional-cluster.baseDomain DNS base domain for HostedClusters (deployment_name.dns.domain).
     # @used-by applications.regional-cluster.baseDomain _context
     baseDomain: "{% if dns.domain %}{{ deployment_name }}.{{ dns.domain }}{% endif %}"
-    platformApi:
-      authz:
-        # @doc applications.regional-cluster.platformApi.authz.config Complete serialized v1 authorization bundle. Enrolls the RC account (@@AWS_ACCOUNT_ID@@, resolved by Helm) and grants the identities behind rrp-rc (the child-admin role; CI's e2e user) AllActions on the RC account's own resources, except the authz deny probe. Customer accounts are allowlisted at runtime. Overrides replace the entire bundle.
-        # @used-by applications.regional-cluster.platformApi.authz.config _context
-        config: |
-          formatVersion: 1
-          registeredAccounts: ["@@AWS_ACCOUNT_ID@@"]
-          policies:
-            - id: rc-all-actions
-              ownerAccountID: "@@AWS_ACCOUNT_ID@@"
-              content: |
-                permit(principal, action in Seaplane::Action::"AllActions", resource)
-                when { context.accountId == "@@AWS_ACCOUNT_ID@@" }
-                unless { context.requestLabels.hasTag("authz-deny-probe") };
-          attachments:
-            - id: rc-child-admin
-              policyID: rc-all-actions
-              principalARN: arn:aws:iam::@@AWS_ACCOUNT_ID@@:role/{{ aws.child_admin_role_name }}
-              scope: global
-            - id: rc-e2e-user
-              policyID: rc-all-actions
-              principalARN: arn:aws:iam::@@AWS_ACCOUNT_ID@@:user/e2e
-              scope: global
-      app:
-        args:
-          # @doc applications.regional-cluster.platformApi.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
-          # @used-by applications.regional-cluster.platformApi.app.args.defaultClusterExpiration _context
-          defaultClusterExpiration: "{{ cluster_lifecycle.default_expiration }}"
-      limits:
-        # @doc applications.regional-cluster.platformApi.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
-        # @used-by applications.regional-cluster.platformApi.limits _context
-        maxRequestBodyBytes: 10485760    # 10 MiB — matches AWS API Gateway max payload
-        maxRequestHeaderBytes: 16384     # 16 KiB
-        readHeaderTimeoutSeconds: 10     # Slowloris protection; capped at readTimeoutSeconds
-        readTimeoutSeconds: 30
-        writeTimeoutSeconds: 30          # starts after headers are read; includes handler time
-        idleTimeoutSeconds: 60
+    authz:
+      # @doc applications.regional-cluster.authz.config Complete serialized v1 authorization bundle. Enrolls the RC account (@@AWS_ACCOUNT_ID@@, resolved by Helm) and grants the identities behind rrp-rc (the child-admin role; CI's e2e user) AllActions on the RC account's own resources, except the authz deny probe. Customer accounts are allowlisted at runtime. Overrides replace the entire bundle.
+      # @used-by applications.regional-cluster.authz.config _context
+      config: |
+        formatVersion: 1
+        registeredAccounts: ["@@AWS_ACCOUNT_ID@@"]
+        policies:
+          - id: rc-all-actions
+            ownerAccountID: "@@AWS_ACCOUNT_ID@@"
+            content: |
+              permit(principal, action in Seaplane::Action::"AllActions", resource)
+              when { context.accountId == "@@AWS_ACCOUNT_ID@@" }
+              unless { context.requestLabels.hasTag("authz-deny-probe") };
+        attachments:
+          - id: rc-child-admin
+            policyID: rc-all-actions
+            principalARN: arn:aws:iam::@@AWS_ACCOUNT_ID@@:role/{{ aws.child_admin_role_name }}
+            scope: global
+          - id: rc-e2e-user
+            policyID: rc-all-actions
+            principalARN: arn:aws:iam::@@AWS_ACCOUNT_ID@@:user/e2e
+            scope: global
+    app:
+      args:
+        # @doc applications.regional-cluster.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
+        # @used-by applications.regional-cluster.app.args.defaultClusterExpiration _context
+        defaultClusterExpiration: "{{ cluster_lifecycle.default_expiration }}"
+    limits:
+      # @doc applications.regional-cluster.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
+      # @used-by applications.regional-cluster.limits _context
+      maxRequestBodyBytes: 10485760    # 10 MiB — matches AWS API Gateway max payload
+      maxRequestHeaderBytes: 16384     # 16 KiB
+      readHeaderTimeoutSeconds: 10     # Slowloris protection; capped at readTimeoutSeconds
+      readTimeoutSeconds: 30
+      writeTimeoutSeconds: 30          # starts after headers are read; includes handler time
+      idleTimeoutSeconds: 60
     seaplane:
       ecrMirror:
         # @doc applications.regional-cluster.seaplane.ecrMirror Seaplane Operator ECR mirror configuration. When enabled, the operator reads ECR_MIRROR_* env vars to populate imageContentSources on every HostedCluster and redirect the ESO pull-secret target. All five ECR_MIRROR_* values (account, region, repository, sources, base-secret-name) are sourced from SSM parameters (/infra/image-registry/*) provisioned by rosa-seaplane-internal and threaded in as ArgoCD cluster secret annotations at bootstrap time. Must be set explicitly per environment; intentionally decoupled from management_cluster_defaults.enable_ecr_creds_sync.
