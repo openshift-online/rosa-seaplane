@@ -7,8 +7,8 @@
 #
 # Needs network. Git-sourced dependencies are fetched at their pinned commit
 # and packaged deterministically without a Helm binary. Other dependencies use
-# Helm's normal repository resolver; missing licenses are written as sidecars
-# next to vendored chart archives.
+# Helm's normal repository resolver; LICENSE and available NOTICE files are
+# written as sidecars next to vendored chart archives.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -71,7 +71,7 @@ update_one() {
 			return "$has_deps_status"
 		fi
 		echo "skip $dir (no dependencies)"
-		rm -f "$dir/Chart.lock" "$dir/Chart.sources.sha256" "$dir"/charts/*.tgz "$dir"/charts/*.LICENSE
+		rm -f "$dir/Chart.lock" "$dir/Chart.sources.sha256" "$dir"/charts/*.tgz "$dir"/charts/*.LICENSE "$dir"/charts/*.NOTICE
 		return 0
 	fi
 	if ! command -v helm >/dev/null 2>&1; then
@@ -82,6 +82,7 @@ update_one() {
 	rm -f "$dir"/charts/*.tgz
 	helm dependency update "$dir"
 	rm -f "$dir"/charts/*.LICENSE
+	rm -f "$dir"/charts/*.NOTICE
 	local archive
 	shopt -s nullglob
 	for archive in "$dir"/charts/*.tgz; do

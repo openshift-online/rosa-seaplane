@@ -93,6 +93,24 @@ def packaged_chart_license(source_tar: Path, chart_name: str) -> tuple[str, byte
     return None
 
 
+def packaged_chart_notice(source_tar: Path, chart_name: str) -> tuple[str, bytes] | None:
+    """Return a NOTICE already present at the chart root in the source tar."""
+    with tarfile.open(source_tar, mode="r:") as archive:
+        for member in archive.getmembers():
+            if (
+                len(PurePosixPath(member.name).parts) == 2
+                and PurePosixPath(member.name).parts[0] == chart_name
+                and re.fullmatch(
+                    r"(?i)notices?(?:[._-].*)?", PurePosixPath(member.name).name
+                )
+                and member.isfile()
+            ):
+                content = archive.extractfile(member)
+                if content is not None:
+                    return PurePosixPath(member.name).name, content.read()
+    return None
+
+
 def repository_license(clone: Path, revision: str, chart_name: str) -> tuple[str, bytes] | None:
     """Read a source repository's root license at the pinned revision."""
     result = subprocess.run(
@@ -124,6 +142,39 @@ def repository_license(clone: Path, revision: str, chart_name: str) -> tuple[str
     ).stdout
     print(f"Found source repository license {license_name} for {chart_name}")
     return license_name, content
+
+
+def repository_notice(clone: Path, revision: str, chart_name: str) -> tuple[str, bytes] | None:
+    """Read a source repository's root NOTICE at the pinned revision."""
+    result = subprocess.run(
+        ["git", "-C", str(clone), "ls-tree", "-z", revision],
+        check=True,
+        capture_output=True,
+    )
+    candidates = []
+    for entry in result.stdout.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_name = entry.split(b"\t", 1)
+        mode, object_type, _object_id = metadata.decode("ascii").split()
+        name = os.fsdecode(raw_name)
+        if mode in {"100644", "100755"} and object_type == "blob" and re.fullmatch(
+            r"(?i)notices?(?:[._-].*)?", name
+        ):
+            candidates.append((name.lower() != "notice", name))
+
+    if not candidates:
+        print(f"No root NOTICE file found for {chart_name}")
+        return None
+
+    _sort_after_exact_notice, notice_name = min(candidates)
+    content = subprocess.run(
+        ["git", "-C", str(clone), "show", f"{revision}:{notice_name}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    print(f"Found source repository NOTICE {notice_name} for {chart_name}")
+    return notice_name, content
 
 
 def main() -> None:
@@ -195,6 +246,9 @@ def main() -> None:
             license_file = packaged_chart_license(source_tar, name)
             if license_file is None:
                 license_file = repository_license(clone, resolved, name)
+            notice_file = packaged_chart_notice(source_tar, name)
+            if notice_file is None:
+                notice_file = repository_notice(clone, resolved, name)
 
             archive_name = f"{name}-{expected_version}.tgz"
             packaged = temp_dir / archive_name
@@ -219,7 +273,9 @@ def main() -> None:
 
             with gzip.open(packaged, "rb") as packaged_tar:
                 digest = hashlib.sha256(packaged_tar.read()).hexdigest()
-            license_sidecars = collect_archive_licenses(packaged, license_file)
+            license_sidecars = collect_archive_licenses(
+                packaged, license_file, notice_file
+            )
             prepared.append((archive_name, packaged, digest, license_sidecars))
 
         # Validate and prepare every dependency before changing the lock or
@@ -238,6 +294,9 @@ def main() -> None:
             if existing.name not in expected_archives:
                 existing.unlink()
         for existing in charts_dir.glob("*.LICENSE"):
+            if existing.name not in expected_sidecars:
+                existing.unlink()
+        for existing in charts_dir.glob("*.NOTICE"):
             if existing.name not in expected_sidecars:
                 existing.unlink()
 
@@ -264,7 +323,7 @@ def main() -> None:
                 staged_license = license_sidecar.with_name(f".{license_sidecar.name}.tmp")
                 staged_license.write_bytes(content)
                 os.replace(staged_license, license_sidecar)
-                print(f"Wrote license sidecar {license_sidecar.name}")
+                print(f"Wrote sidecar {license_sidecar.name}")
 
             checksums.append(f"{digest}  charts/{archive_name}")
             print(f"Vendored {archive_name} (sha256:{digest})")

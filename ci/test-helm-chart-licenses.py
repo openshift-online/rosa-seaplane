@@ -53,6 +53,45 @@ class HelmChartLicenseTests(unittest.TestCase):
             ],
         )
 
+    def test_prefers_explicit_notice_and_chart_source_links(self):
+        chart = {
+            "home": "https://example.test/home",
+            "annotations": {
+                "artifacthub.io/links": (
+                    "- name: Chart Source\n"
+                    "  url: https://github.com/example/charts\n"
+                    "- name: NOTICE\n"
+                    "  url: https://github.com/example/charts/blob/main/NOTICE\n"
+                )
+            },
+        }
+        self.assertEqual(
+            helm_chart_licenses.notice_links(chart),
+            [
+                ("https://github.com/example/charts/blob/main/NOTICE", True),
+                ("https://github.com/example/charts", False),
+                ("https://example.test/home", False),
+            ],
+        )
+
+    def test_offline_check_requires_explicitly_linked_notice(self):
+        archive = chart_archive(
+            "charted",
+            "apiVersion: v2\nname: charted\nversion: 1.0.0\n"
+            "annotations:\n"
+            "  artifacthub.io/links: |\n"
+            "    - name: NOTICE\n"
+            "      url: https://github.com/example/chart/blob/main/NOTICE\n",
+            {},
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            archive_path = Path(temp) / "charted-1.0.0.tgz"
+            archive_path.write_bytes(archive)
+            self.assertEqual(
+                helm_chart_licenses.required_sidecar_names(archive_path),
+                {"charted-1.0.0.LICENSE", "charted-1.0.0.NOTICE"},
+            )
+
     def test_collects_root_and_unpacked_nested_dependency_licenses(self):
         parent = chart_archive(
             "parent",
@@ -60,6 +99,7 @@ class HelmChartLicenseTests(unittest.TestCase):
             {
                 "charts/child/Chart.yaml": b"apiVersion: v2\nname: child\nversion: 1.0.0\n",
                 "charts/child/LICENSE": b"child license\n",
+                "charts/child/NOTICE": b"child attribution\n",
                 "charts/child/charts/grandchild/Chart.yaml": (
                     b"apiVersion: v2\nname: grandchild\nversion: 3.0.0\n"
                 ),
@@ -77,6 +117,10 @@ class HelmChartLicenseTests(unittest.TestCase):
                 helm_chart_licenses,
                 "fetch_license",
                 return_value=("LICENSE", b"parent license\n"),
+            ), patch.object(
+                helm_chart_licenses,
+                "fetch_notice",
+                return_value=("NOTICE", b"parent notice\n"),
             ):
                 sidecars = helm_chart_licenses.collect_archive_licenses(archive_path)
                 with self.assertRaises(SystemExit):
@@ -87,7 +131,9 @@ class HelmChartLicenseTests(unittest.TestCase):
                 sidecars,
                 {
                     "parent-2.0.0.LICENSE": b"parent license\n",
+                    "parent-2.0.0.NOTICE": b"parent notice\n",
                     "parent-2.0.0--child-1.0.0.LICENSE": b"child license\n",
+                    "parent-2.0.0--child-1.0.0.NOTICE": b"child attribution\n",
                     "parent-2.0.0--child-1.0.0--grandchild-3.0.0.LICENSE": (
                         b"grandchild license\n"
                     ),
@@ -105,6 +151,10 @@ class HelmChartLicenseTests(unittest.TestCase):
             stale_sidecar.write_text("stale license\n")
             with self.assertRaises(SystemExit):
                 helm_chart_licenses.check_archive_sidecars(archive_path)
+            stale_notice = Path(temp) / "parent-2.0.0--old-chart-0.1.0.NOTICE"
+            stale_notice.write_text("stale attribution\n")
+            with self.assertRaises(SystemExit):
+                helm_chart_licenses.check_archive_sidecars(archive_path)
 
     def test_uses_pinned_license_as_root_fallback(self):
         archive = chart_archive(
@@ -116,9 +166,17 @@ class HelmChartLicenseTests(unittest.TestCase):
             archive_path = Path(temp) / "git-chart-1.0.0.tgz"
             archive_path.write_bytes(archive)
             sidecars = helm_chart_licenses.collect_archive_licenses(
-                archive_path, ("LICENSE", b"pinned license\n")
+                archive_path,
+                ("LICENSE", b"pinned license\n"),
+                ("NOTICE", b"pinned notice\n"),
             )
-        self.assertEqual(sidecars, {"git-chart-1.0.0.LICENSE": b"pinned license\n"})
+        self.assertEqual(
+            sidecars,
+            {
+                "git-chart-1.0.0.LICENSE": b"pinned license\n",
+                "git-chart-1.0.0.NOTICE": b"pinned notice\n",
+            },
+        )
 
     def test_fails_if_no_license_can_be_resolved(self):
         archive = chart_archive(

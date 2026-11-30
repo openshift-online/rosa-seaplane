@@ -3,7 +3,7 @@
 # requires-python = ">=3.10"
 # dependencies = ["PyYAML>=6.0"]
 # ///
-"""Collect licenses for a Helm chart and all nested dependencies."""
+"""Collect license and NOTICE files for a Helm chart and its subcharts."""
 
 from __future__ import annotations
 
@@ -61,6 +61,30 @@ def license_links(chart: dict) -> list[tuple[str, bool]]:
     return list(dict.fromkeys(links))
 
 
+def notice_links(chart: dict) -> list[tuple[str, bool]]:
+    """Return explicit NOTICE links, then likely chart-source repositories."""
+    links = []
+    annotations = chart.get("annotations") or {}
+    artifacthub_links = annotations.get("artifacthub.io/links")
+    chart_sources = []
+    if artifacthub_links:
+        try:
+            for link in yaml.safe_load(artifacthub_links) or []:
+                link_name = str(link.get("name", "")).lower()
+                if "notice" in link_name:
+                    links.append((str(link["url"]), True))
+                elif "chart source" in link_name:
+                    chart_sources.append((str(link["url"]), False))
+        except (AttributeError, KeyError, TypeError, yaml.YAMLError):
+            pass
+
+    links.extend(chart_sources)
+    if chart.get("home"):
+        links.append((str(chart["home"]), False))
+    links.extend((str(source), False) for source in chart.get("sources", []) if source)
+    return list(dict.fromkeys(links))
+
+
 def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | None:
     """Fetch a linked license or a GitHub repository's root LICENSE file."""
     parsed_url = urllib.parse.urlparse(url)
@@ -108,6 +132,63 @@ def fetch_license(url: str, explicit_license_link: bool) -> tuple[str, bytes] | 
         return None
 
 
+def fetch_notice(url: str, explicit_notice_link: bool) -> tuple[str, bytes] | None:
+    """Fetch a linked NOTICE or a GitHub repository's root NOTICE file."""
+    parsed_url = urllib.parse.urlparse(url)
+    path = PurePosixPath(parsed_url.path)
+    if explicit_notice_link and parsed_url.netloc == "github.com":
+        parts = path.parts
+        if len(parts) >= 5 and parts[3] == "blob":
+            raw_url = "https://raw.githubusercontent.com/" + "/".join(
+                (parts[1], parts[2], *parts[4:])
+            )
+            try:
+                with urllib.request.urlopen(raw_url, timeout=30) as response:
+                    return path.name, response.read()
+            except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError):
+                return None
+
+    repository = github_repository(url)
+    if repository:
+        for filename in (
+            "NOTICE",
+            "NOTICE.txt",
+            "NOTICE.md",
+            "NOTICES",
+            "NOTICES.txt",
+            "NOTICES.md",
+        ):
+            request = urllib.request.Request(
+                f"https://api.github.com/repos/{repository}/contents/{filename}",
+                headers={"Accept": "application/vnd.github+json"},
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    metadata = json.load(response)
+                download_url = metadata.get("download_url")
+                if download_url:
+                    with urllib.request.urlopen(download_url, timeout=30) as response:
+                        return metadata.get("name", filename), response.read()
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    continue
+                return None
+            except (urllib.error.URLError, TimeoutError, ValueError):
+                return None
+
+    if not explicit_notice_link:
+        return None
+    try:
+        request = urllib.request.Request(url)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            if "text/html" in response.headers.get("Content-Type", ""):
+                return None
+            filename = PurePosixPath(response.url.split("?", 1)[0]).name or "NOTICE"
+            return filename, response.read()
+    except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError, ValueError):
+        return None
+
+
 def chart_license(
     archive_data: bytes,
     sidecar_stem: str,
@@ -115,6 +196,7 @@ def chart_license(
     inherited_license: bytes | None = None,
     depth: int = 0,
     resolve_content: bool = True,
+    root_notice: tuple[str, bytes] | None = None,
 ) -> dict[str, bytes]:
     """Collect a chart's license and recursively its packaged subchart licenses."""
     if depth > 10:
@@ -151,6 +233,7 @@ def chart_license(
                 chart_nodes[chart_root.as_posix()] = yaml.safe_load(stream.read()) or {}
 
         embedded_licenses = {}
+        embedded_notices = {}
         for member in members:
             if (
                 member.isfile()
@@ -160,6 +243,16 @@ def chart_license(
                 )
             ):
                 embedded_licenses.setdefault(
+                    PurePosixPath(member.name).parent.as_posix(), member
+                )
+            if (
+                member.isfile()
+                and PurePosixPath(member.name).parent.as_posix() in chart_nodes
+                and re.fullmatch(
+                    r"(?i)notices?(?:[._-].*)?", PurePosixPath(member.name).name
+                )
+            ):
+                embedded_notices.setdefault(
                     PurePosixPath(member.name).parent.as_posix(), member
                 )
 
@@ -181,10 +274,15 @@ def chart_license(
                         )
 
         embedded_content = {}
+        embedded_notice_content = {}
         for chart_root, member in embedded_licenses.items():
             stream = archive.extractfile(member)
             if stream is not None:
                 embedded_content[chart_root] = stream.read()
+        for chart_root, member in embedded_notices.items():
+            stream = archive.extractfile(member)
+            if stream is not None:
+                embedded_notice_content[chart_root] = stream.read()
 
     sidecars: dict[str, bytes] = {}
 
@@ -195,6 +293,7 @@ def chart_license(
         inherited: bytes | None = None,
         chart_depth: int = 0,
         resolve_license: bool = True,
+        pinned_notice: tuple[str, bytes] | None = None,
     ) -> None:
         if chart_depth > 10:
             raise RuntimeError(
@@ -227,6 +326,26 @@ def chart_license(
         if sidecar_name in sidecars:
             raise RuntimeError(f"duplicate license sidecar name {sidecar_name}")
         sidecars[sidecar_name] = license_content
+
+        notice_content = embedded_notice_content.get(chart_root)
+        if notice_content is None and pinned_notice is not None:
+            notice_content = pinned_notice[1]
+        if notice_content is None and resolve_license:
+            for link, explicit in notice_links(chart):
+                fetched_notice = fetch_notice(link, explicit)
+                if fetched_notice:
+                    _filename, notice_content = fetched_notice
+                    break
+        elif notice_content is None and any(
+            explicit for _, explicit in notice_links(chart)
+        ):
+            # Offline checks can still require explicitly linked notice files.
+            notice_content = b""
+        if notice_content is not None:
+            notice_name = f"{chart_sidecar_stem}.NOTICE"
+            if notice_name in sidecars:
+                raise RuntimeError(f"duplicate notice sidecar name {notice_name}")
+            sidecars[notice_name] = notice_content
 
         parent_path = PurePosixPath(chart_root)
         child_roots = []
@@ -271,6 +390,7 @@ def chart_license(
         root_license,
         inherited_license,
         resolve_license=resolve_content,
+        pinned_notice=root_notice,
     )
     return sidecars
 
@@ -278,9 +398,15 @@ def chart_license(
 def collect_archive_licenses(
     archive_path: Path,
     root_license: tuple[str, bytes] | None = None,
+    root_notice: tuple[str, bytes] | None = None,
 ) -> dict[str, bytes]:
     """Return sidecars needed for this chart archive and every nested subchart."""
-    return chart_license(archive_path.read_bytes(), archive_path.stem, root_license)
+    return chart_license(
+        archive_path.read_bytes(),
+        archive_path.stem,
+        root_license,
+        root_notice=root_notice,
+    )
 
 
 def required_sidecar_names(archive_path: Path) -> set[str]:
@@ -294,35 +420,61 @@ def required_sidecar_names(archive_path: Path) -> set[str]:
 
 def check_archive_sidecars(archive_path: Path) -> None:
     """Require non-empty, version-named sidecars for this chart tree offline."""
-    expected = required_sidecar_names(archive_path)
+    required = required_sidecar_names(archive_path)
+    required_licenses = {name for name in required if name.endswith(".LICENSE")}
+    required_notices = {name for name in required if name.endswith(".NOTICE")}
+    allowed_notices = {
+        f"{name.removesuffix('.LICENSE')}.NOTICE" for name in required_licenses
+    }
     owner_prefix = f"{archive_path.stem}--"
-    existing = {
+    existing_licenses = {
         path.name
         for path in archive_path.parent.glob(f"{archive_path.stem}*.LICENSE")
         if path.name == f"{archive_path.stem}.LICENSE"
         or path.name.startswith(owner_prefix)
     }
-    missing = sorted(expected - existing)
-    stale = sorted(existing - expected)
+    existing_notices = {
+        path.name
+        for path in archive_path.parent.glob(f"{archive_path.stem}*.NOTICE")
+        if path.name == f"{archive_path.stem}.NOTICE"
+        or path.name.startswith(owner_prefix)
+    }
+    missing_licenses = sorted(required_licenses - existing_licenses)
+    stale_licenses = sorted(existing_licenses - required_licenses)
+    missing_notices = sorted(required_notices - existing_notices)
+    stale_notices = sorted(existing_notices - allowed_notices)
+    expected_existing = (required_licenses & existing_licenses) | (
+        (required_notices | (existing_notices & allowed_notices)) & existing_notices
+    )
     empty = sorted(
         name
-        for name in expected & existing
+        for name in expected_existing
         if (archive_path.parent / name).stat().st_size == 0
     )
-    if missing or stale or empty:
-        if missing:
+    if missing_licenses or stale_licenses or missing_notices or stale_notices or empty:
+        if missing_licenses:
             print(
-                f"{archive_path}: missing license sidecars: {', '.join(missing)}",
+                f"{archive_path}: missing license sidecars: {', '.join(missing_licenses)}",
                 file=sys.stderr,
             )
-        if stale:
+        if stale_licenses:
             print(
-                f"{archive_path}: stale license sidecars: {', '.join(stale)}",
+                f"{archive_path}: stale license sidecars: {', '.join(stale_licenses)}",
+                file=sys.stderr,
+            )
+        if missing_notices:
+            print(
+                f"{archive_path}: missing embedded NOTICE sidecars: {', '.join(missing_notices)}",
+                file=sys.stderr,
+            )
+        if stale_notices:
+            print(
+                f"{archive_path}: stale NOTICE sidecars: {', '.join(stale_notices)}",
                 file=sys.stderr,
             )
         if empty:
             print(
-                f"{archive_path}: empty license sidecars: {', '.join(empty)}",
+                f"{archive_path}: empty license/NOTICE sidecars: {', '.join(empty)}",
                 file=sys.stderr,
             )
         raise SystemExit(1)
@@ -331,14 +483,21 @@ def check_archive_sidecars(archive_path: Path) -> None:
 def write_archive_sidecars(
     archive_path: Path,
     root_license: tuple[str, bytes] | None = None,
+    root_notice: tuple[str, bytes] | None = None,
 ) -> None:
     """Write license sidecars next to the untouched chart archive."""
-    sidecars = collect_archive_licenses(archive_path, root_license)
+    sidecars = collect_archive_licenses(archive_path, root_license, root_notice)
     owner_prefix = f"{archive_path.stem}--"
     expected = set(sidecars)
     for existing in archive_path.parent.glob(f"{archive_path.stem}*.LICENSE"):
         if (
             existing.name == f"{archive_path.stem}.LICENSE"
+            or existing.name.startswith(owner_prefix)
+        ) and existing.name not in expected:
+            existing.unlink()
+    for existing in archive_path.parent.glob(f"{archive_path.stem}*.NOTICE"):
+        if (
+            existing.name == f"{archive_path.stem}.NOTICE"
             or existing.name.startswith(owner_prefix)
         ) and existing.name not in expected:
             existing.unlink()
@@ -348,7 +507,7 @@ def write_archive_sidecars(
         temporary = sidecar.with_name(f".{sidecar.name}.tmp")
         temporary.write_bytes(content)
         os.replace(temporary, sidecar)
-        print(f"{archive_path}: wrote license sidecar {sidecar.name}")
+        print(f"{archive_path}: wrote sidecar {sidecar.name}")
 
 
 def main() -> None:

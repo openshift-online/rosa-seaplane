@@ -54,8 +54,8 @@ report_chart() {
 	fi
 }
 
-# charts/ may contain locked archives and matching LICENSE sidecars. Helm also
-# loads unpacked directories, so leftover dirs are undeclared subcharts.
+# charts/ may contain locked archives and matching LICENSE/NOTICE sidecars.
+# Helm also loads unpacked directories, so leftover dirs are undeclared subcharts.
 reject_unexpected() {
 	local dir="$1"
 	local expected="$2"
@@ -76,15 +76,27 @@ reject_unexpected() {
 			local archive_stem="${sidecar_stem%%--*}"
 			local archive_name="${archive_stem}.tgz"
 			if [[ ! -f "$dir/.helmignore" ]] || ! grep -Fxq 'charts/*.LICENSE' "$dir/.helmignore"; then
-				echo "license sidecar $path must be excluded from Helm loading in $dir/.helmignore"
+				echo "LICENSE sidecar $path must be excluded from Helm loading in $dir/.helmignore"
 				mark_failure
 			fi
 			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
-				echo "unexpected license sidecar $path (no matching archive in Chart.lock)"
+				echo "unexpected LICENSE sidecar $path (no matching archive in Chart.lock)"
+				mark_failure
+			fi
+		elif [[ "$base" == *.NOTICE ]]; then
+			local sidecar_stem="${base%.NOTICE}"
+			local archive_stem="${sidecar_stem%%--*}"
+			local archive_name="${archive_stem}.tgz"
+			if [[ ! -f "$dir/.helmignore" ]] || ! grep -Fxq 'charts/*.NOTICE' "$dir/.helmignore"; then
+				echo "NOTICE sidecar $path must be excluded from Helm loading in $dir/.helmignore"
+				mark_failure
+			fi
+			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
+				echo "unexpected NOTICE sidecar $path (no matching archive in Chart.lock)"
 				mark_failure
 			fi
 		else
-			echo "unexpected file $path (charts/ may only contain locked tgz and LICENSE sidecars)"
+			echo "unexpected file $path (charts/ may only contain locked tgz and LICENSE/NOTICE sidecars)"
 			mark_failure
 		fi
 	done
@@ -248,7 +260,7 @@ while IFS= read -r chart; do
 done <<<"$chart_files"
 
 if ((fail)); then
-	echo "Helm deps must be vendored (matching Chart.lock + charts/<name>-<version>.tgz). Run: make helm-deps"
+	echo "Helm deps must be vendored with matching Chart.lock, charts/*.tgz, and LICENSE/NOTICE sidecars. Run: make helm-deps"
 	exit 1
 fi
 echo "All Helm Chart.lock checks passed."

@@ -1,3 +1,4 @@
 kustomization.yaml
 patches/
 charts/*.LICENSE
+charts/*.NOTICE

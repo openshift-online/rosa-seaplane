@@ -18,3 +18,4 @@
 .vscode/
 # LICENSE sidecars accompany vendored archives but are not Helm subcharts.
 charts/*.LICENSE
+charts/*.NOTICE
