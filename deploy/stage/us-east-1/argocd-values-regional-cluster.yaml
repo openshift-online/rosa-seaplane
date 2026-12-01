@@ -11,7 +11,7 @@ eksNodePool:
   - m7i
   ami:
     family: AL2023
-    id: ami-02c0be6b661d6caf5
+    id: ami-021c3e6039b24a779
   rootVolumeSize: 50Gi
 baseDomain: us-east-1.stg0.rosa.devshift.org
 seaplane-api:
