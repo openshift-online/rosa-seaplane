@@ -1809,6 +1809,19 @@ class TestMainIntegration:
         )
         assert values_file.exists()
 
+    def test_platform_api_wrapper_values_match_flat_component_schema(self):
+        values = load_yaml(
+            PROJECT_ROOT / "argocd/config/regional-cluster/platform-api/values.yaml"
+        )
+        assert {"global", "seaplane", "seaplane-api"} <= set(values)
+        component_values = values["seaplane-api"]
+        assert {"app", "authz", "limits", "probes", "rateLimit"} <= set(
+            component_values
+        )
+        assert not {"app", "authz", "limits"} & set(values)
+        revision = values["seaplane"]["source"]["targetRevision"]
+        assert re.fullmatch(r"[0-9a-f]{40}", revision)
+
     def test_argocd_bootstrap_applicationset(self, tmp_path):
         deploy_dir = self._run_main(
             tmp_path,
@@ -3133,8 +3146,9 @@ class TestPlatformAPIChartWrapper:
 
         child_values = yaml.safe_load(source["helm"]["values"])
         wrapper_values = load_yaml(PLATFORM_CHART / "values.yaml")
-        assert child_values["platformApi"] == wrapper_values["platformApi"]
-        assert child_values["platformApi"]["probes"]["readiness"] == {
+        component_values = wrapper_values["seaplane-api"]
+        assert child_values["app"] == component_values["app"]
+        assert child_values["probes"]["readiness"] == {
             "initialDelaySeconds": 5,
             "periodSeconds": 5,
             "timeoutSeconds": 3,
@@ -3142,18 +3156,19 @@ class TestPlatformAPIChartWrapper:
         }
         assert child_values["global"]["aws_region"] == "us-east-1"
         assert "seaplane" not in child_values
+        assert "seaplane-api" not in child_values
 
     def test_environment_values_and_globals_are_forwarded(self, tmp_path):
         content = AUTHZ_BUNDLE
         resources, _ = _helm_platform(tmp_path, {
             "global": {"aws_region": "eu-west-2", "aws_account_id": "012345678901"},
-            "platformApi": {"authz": {"config": content}},
+            "seaplane-api": {"authz": {"config": content}},
         })
         app = _resource(resources, "Application", "seaplane-api")
         child_values = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
         assert child_values["global"]["aws_region"] == "eu-west-2"
         assert child_values["global"]["aws_account_id"] == "012345678901"
-        assert child_values["platformApi"]["authz"]["config"] == content
+        assert child_values["authz"]["config"] == content
 
     @pytest.mark.parametrize("env", ["ephemeral", "integration", "stage"])
     def test_generated_authorization_bundle_is_forwarded(self, tmp_path, monkeypatch, env):
@@ -3162,16 +3177,16 @@ class TestPlatformAPIChartWrapper:
         resources, _ = _helm_platform(tmp_path, values)
         app = _resource(resources, "Application", "seaplane-api")
         child_values = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
-        assert child_values["platformApi"]["authz"] == values["platformApi"]["authz"]
+        assert child_values["authz"] == values["seaplane-api"]["authz"]
 
     def test_custom_authorization_bundle_is_forwarded(self, tmp_path):
         content = AUTHZ_BUNDLE
         resources, _ = _helm_platform(tmp_path, {
-            "platformApi": {"authz": {"config": content}},
+            "seaplane-api": {"authz": {"config": content}},
         })
         app = _resource(resources, "Application", "seaplane-api")
         child_values = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
-        assert child_values["platformApi"]["authz"]["config"] == content
+        assert child_values["authz"]["config"] == content
 
     def test_chart_source_is_component_owned(self):
         chart = load_yaml(PLATFORM_CHART / "Chart.yaml")

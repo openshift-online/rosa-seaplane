@@ -6,7 +6,7 @@ global:
   aws_account_id: ""
   management_clusters: ""
 
-platformApi:
+seaplane-api:
   # Namespace to deploy into
   namespace: platform-api
 
@@ -169,7 +169,7 @@ seaplane:
 
   source:
     repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: 312fbc950370cc70a73719489b3198982f612414
+    targetRevision: 7e9dedb67e2f97997430a61bce1fa2f00d47dbcc
     path: seaplane-api/charts
 
   syncPolicy:

@@ -115,6 +115,18 @@ def dig(data: Any, dotted_key: str) -> Any:
     return cur
 
 
+def dig_previous(data: Any, source: dict[str, Any]) -> Any:
+    """Resolve the current source key, falling back to its legacy path only
+    when reading a base revision that predates a values-schema rename."""
+    try:
+        return dig(data, source["key"])
+    except KeyError:
+        previous_key = source.get("previous_key")
+        if previous_key is None:
+            raise
+        return dig(data, previous_key)
+
+
 def merged_overlay(base: dict, overlay: dict) -> dict:
     """Deep-merge overlay onto base; overlay wins."""
     out = dict(base)
@@ -463,10 +475,10 @@ def previous_pin_value(pin: dict, base: str, env_dir: Path | None = None) -> Any
                 + "/_merged_config.yaml"
             content = run(["git", "show", f"{base}:{merged_path}"])
             data = yaml.safe_load(content) or {}
-            return dig(data, source["key"])
+            return dig_previous(data, source)
         content = run(["git", "show", f"{base}:{source['file']}"])
         data = yaml.safe_load(content) or {}
-        return dig(data, source["key"])
+        return dig_previous(data, source)
     except (KeyError, RuntimeError, yaml.YAMLError) as exc:
         warn(f"cannot resolve previous value for {pin.get('name', '?')}: {exc}")
         return None

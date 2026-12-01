@@ -58,7 +58,7 @@ The deep merge works as follows:
 For a values file with this structure:
 
 ```yaml
-platformApi:
+seaplane-api:
   app:
     image:
       repository: quay.io/rrp/platform-api
@@ -69,7 +69,7 @@ The inline override YAML would be:
 
 ```yaml
 ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-  platformApi:
+  seaplane-api:
     app:
       image:
         repository: IMAGE_REPO

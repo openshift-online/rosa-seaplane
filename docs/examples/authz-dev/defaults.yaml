@@ -5,7 +5,7 @@
 # with your role. Customer accounts are allowlisted at runtime, not here.
 applications:
   regional-cluster:
-    platformApi:
+    seaplane-api:
       authz:
         config: |
           formatVersion: 1
