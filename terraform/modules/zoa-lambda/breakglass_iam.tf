@@ -131,6 +131,7 @@ resource "aws_iam_role_policy" "zoa_bg_aws_elevated_zoa_guards" {
         Action = [
           "s3:DeleteBucket",
           "s3:DeleteObject",
+          "s3:DeleteObjectVersion",
           "s3:PutObject",
           "s3:PutObjectAcl",
           "s3:PutObjectTagging",
@@ -151,6 +152,9 @@ resource "aws_iam_role_policy" "zoa_bg_aws_elevated_zoa_guards" {
             "dynamodb:PutItem",
             "dynamodb:UpdateItem",
             "dynamodb:BatchWriteItem",
+            "dynamodb:PartiQLInsert",
+            "dynamodb:PartiQLUpdate",
+            "dynamodb:PartiQLDelete",
           ]
           Resource = local.zoa_breakglass_dynamodb_arns
         },
@@ -193,6 +197,7 @@ resource "aws_iam_role_policy" "zoa_bg_aws_elevated_zoa_guards" {
         Effect = "Deny"
         Action = [
           "ecs:ExecuteCommand",
+          "ssm:StartSession",
         ]
         Resource = [
           aws_ecs_cluster.boundary.arn,

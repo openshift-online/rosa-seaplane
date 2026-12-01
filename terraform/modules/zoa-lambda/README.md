@@ -47,6 +47,7 @@ module "zoa_lambda" {
   boundary_image            = var.zoa_boundary_image
   deployment_name           = var.deployment_name
   sessions_table_name       = module.zoa.sessions_table_name
+  breakglass_table_name     = module.zoa.breakglass_table_name
   targets_ssm_prefix        = "/zoa/targets/${var.deployment_name}"
   # MC only (from RC terraform output zoa_access_lambda_role_arn):
   # access_lambda_role_arn  = var.zoa_access_lambda_role_arn

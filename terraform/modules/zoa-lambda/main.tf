@@ -27,6 +27,8 @@ data "aws_region" "current" {}
 
 locals {
   function_prefix = "${var.cluster_id}-zoa"
+  # Unqualified function ARN — used in IAM before aws_lambda_function.api exists (avoids role↔policy↔function cycle).
+  zoa_api_lambda_arn = "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:${local.function_prefix}-api"
 
   common_env = merge({
     EXECUTION_TABLE                   = var.dynamodb_table_name
@@ -208,19 +210,34 @@ resource "aws_iam_role_policy" "lambda_sts" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = "sts:AssumeRole"
-      Resource = compact([
-        var.uploader_role_arn,
-        aws_iam_role.zoa_aws_read.arn,
-        aws_iam_role.zoa_aws_write.arn,
-        var.data_access_role_arn,
-        aws_iam_role.zoa_bg_aws_read.arn,
-        aws_iam_role.zoa_bg_aws_write.arn,
-        aws_iam_role.zoa_bg_aws_elevated.arn,
-      ])
-    }]
+    Statement = [
+      {
+        Sid    = "AssumeExecutionAndDataRoles"
+        Effect = "Allow"
+        Action = "sts:AssumeRole"
+        Resource = compact([
+          var.uploader_role_arn,
+          aws_iam_role.zoa_aws_read.arn,
+          aws_iam_role.zoa_aws_write.arn,
+          var.data_access_role_arn,
+        ])
+      },
+      {
+        Sid    = "AssumeBreakglassRolesApiOnly"
+        Effect = "Allow"
+        Action = "sts:AssumeRole"
+        Resource = [
+          aws_iam_role.zoa_bg_aws_read.arn,
+          aws_iam_role.zoa_bg_aws_write.arn,
+          aws_iam_role.zoa_bg_aws_elevated.arn,
+        ]
+        Condition = {
+          StringEquals = {
+            "lambda:SourceFunctionArn" = local.zoa_api_lambda_arn
+          }
+        }
+      },
+    ]
   })
 }
 
