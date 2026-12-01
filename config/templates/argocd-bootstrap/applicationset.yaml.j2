@@ -28,8 +28,9 @@ spec:
           repoURL: '{{ '{{ .metadata.annotations.git_repo }}' }}'
           revision: '{% if pinned %}{{ pinned }}{% else %}{{ "{{ .metadata.annotations.git_revision }}" }}{% endif %}'
   # Sync apps independently, as on MCs. Cross-app health gates deadlock fresh
-  # bootstrap: cert-manager needs monitoring CRDs, and external-secrets-config
-  # needs the operator's seaplane namespace. Missing dependencies retry below.
+  # bootstrap: cert-manager and monitoring consume each other's CRDs, and
+  # external-secrets-config needs the operator's seaplane namespace. Missing
+  # dependencies retry below.
   template:
     metadata:
       name: '{{ '{{ .path.basename }}' }}'
@@ -182,3 +183,17 @@ spec:
       - repoURL: '{{ "{{ .metadata.annotations.git_repo | replace \"github.com\" \"github.com:443\" }}" }}'
         targetRevision: '{{ '{{ .metadata.annotations.git_revision }}' }}'
         ref: values
+  # cert-manager emits a ServiceMonitor, while monitoring emits cert-manager
+  # resources. Skip dry-run only for these two Applications so each can install
+  # its CRDs and retry resources once the other app catches up.
+  templatePatch: |
+    {{ '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "monitoring") }}' }}
+    spec:
+      syncPolicy:
+        syncOptions:
+        - ServerSideApply=true
+        - CreateNamespace=true
+        - SkipDryRunOnMissingResource=true
+    {{ '{{ else }}' }}
+    {}
+    {{ '{{ end }}' }}
