@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-infrastructure
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  alb.json: {{ .Files.Get "dashboards/infrastructure/alb.json" | quote }}
+  api-gateway.json: {{ .Files.Get "dashboards/infrastructure/api-gateway.json" | quote }}
+  eks-control-plane.json: {{ .Files.Get "dashboards/infrastructure/eks-control-plane.json" | quote }}
+  eks-standards.json: {{ .Files.Get "dashboards/infrastructure/eks-standards.json" | quote }}
+  lambda.json: {{ .Files.Get "dashboards/infrastructure/lambda.json" | quote }}
+  platform-services.json: {{ .Files.Get "dashboards/infrastructure/platform-services.json" | quote }}
+  rds.json: {{ .Files.Get "dashboards/infrastructure/rds.json" | quote }}

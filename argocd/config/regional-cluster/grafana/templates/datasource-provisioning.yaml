@@ -1,0 +1,26 @@
+{{- /*
+  Unified datasource provisioning ConfigMap.
+
+  Combines the fixed datasources (Thanos, RC Prometheus, Loki, CloudWatch
+  Regional) with per-Management-Cluster CloudWatch Logs datasources into a
+  single ConfigMap. This ConfigMap is mounted as a directory volume at
+  /etc/grafana/provisioning/datasources/ — a full directory mount (not
+  subPath) so that fsGroup ownership is applied and the non-root Grafana
+  process (UID 472) can open the directory.
+
+  Datasource content is defined in named templates (see _helpers.tpl) so
+  the provisioning checksum can hash the same rendered content.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-datasource-provisioning
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  datasources.yaml: |
+    {{- include "grafana-wrapper.staticDatasources" . | nindent 4 }}
+  mc-datasources.yaml: |
+    {{- include "grafana-wrapper.mcDatasources" . | nindent 4 }}

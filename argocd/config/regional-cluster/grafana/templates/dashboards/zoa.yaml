@@ -1,11 +1,10 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: grafana-dashboard-zoa
+  name: grafana-dashboards-zoa
   namespace: {{ .Release.Namespace }}
   labels:
-    grafana_dashboard: "1"
-  annotations:
-    k8s-sidecar-target-directory: "ZOA"
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
 data:
   zoa.json: {{ .Files.Get "dashboards/zoa/zoa.json" | quote }}

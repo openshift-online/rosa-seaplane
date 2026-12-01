@@ -1,0 +1,32 @@
+{{- /*
+  Vendored dashboards from grafana.com, provisioned as static JSON.
+  Source: https://grafana.com/grafana/dashboards/
+    - 1860 rev 37  Node Exporter Full
+    - 7249 rev 1   Kubernetes Cluster Monitoring
+    - 6417 rev 1   Kubernetes Pods
+
+  node-exporter-full exceeds half the ConfigMap size limit on its own,
+  so it gets a dedicated ConfigMap; the two smaller dashboards share one.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-external-node
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  node-exporter-full.json: {{ .Files.Get "dashboards/external/node-exporter-full.json" | quote }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-external-k8s
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  kubernetes-cluster-monitoring.json: {{ .Files.Get "dashboards/external/kubernetes-cluster-monitoring.json" | quote }}
+  kubernetes-pods.json: {{ .Files.Get "dashboards/external/kubernetes-pods.json" | quote }}

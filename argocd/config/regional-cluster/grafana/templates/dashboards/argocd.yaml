@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-argocd
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: grafana
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+data:
+  argo-cd-application-overview.json: {{ .Files.Get "dashboards/argocd/argo-cd-application-overview.json" | quote }}
+  argo-cd-notifications-overview.json: {{ .Files.Get "dashboards/argocd/argo-cd-notifications-overview.json" | quote }}
+  argo-cd-operational-overview.json: {{ .Files.Get "dashboards/argocd/argo-cd-operational-overview.json" | quote }}
