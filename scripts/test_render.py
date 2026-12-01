@@ -1846,6 +1846,14 @@ class TestMainIntegration:
         assert appset_file.exists()
         content = appset_file.read_text()
         assert "GENERATED FILE" in content
+        assert "templatePatch: |" in content
+        assert (
+            '{{ if or (eq .path.basename "cert-manager") '
+            '(eq .path.basename "monitoring") }}'
+            in content
+        )
+        assert "- SkipDryRunOnMissingResource=true" in content
+        assert "{{ else }}" in content
 
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster
@@ -1962,9 +1970,8 @@ class TestMainIntegration:
         ecr_repo_pos = content.index("ecr_mirror_ecr_repository", helm_values_pos)
         assert ecr_creds_pos < helm_values_pos < ecr_repo_pos
 
-    def test_ecr_creds_sync_no_templatepatch(self, tmp_path):
-        """Management-cluster appset must not contain templatePatch now that
-        ecr-creds-sync is a wrapper chart and no longer needs source override."""
+    def test_bootstrap_crd_apps_use_sync_templatepatch(self, tmp_path):
+        """The sync option patch is limited to cert-manager and monitoring."""
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={
@@ -1989,7 +1996,12 @@ class TestMainIntegration:
             / "applicationset.yaml"
         ).read_text()
 
-        assert "templatePatch" not in content
+        appset = yaml.safe_load(content)
+        patch = appset["spec"]["templatePatch"]
+        assert 'if or (eq .path.basename "cert-manager")' in patch
+        assert '(eq .path.basename "monitoring")' in patch
+        assert "SkipDryRunOnMissingResource=true" in patch
+        assert "{{ else }}" in patch
 
     def test_ecr_creds_sync_enabled_from_management_cluster_defaults(self, tmp_path):
         """ecrCredsSync.helmValues.enabled must be sourced from
@@ -2070,10 +2082,11 @@ class TestMainIntegration:
             assert "CreateNamespace=true" in spec["syncPolicy"]["syncOptions"]
             assert "RespectIgnoreDifferences=true" not in spec["syncPolicy"]["syncOptions"]
             assert "ignoreDifferences" not in spec
-            # RC must have no templatePatch. MC carries one for ecr-creds-sync
-            # (sources the chart from an external repo); that is expected.
-            if appset is rc_appset:
-                assert "templatePatch" not in appset["spec"]
+            patch = appset["spec"]["templatePatch"]
+            assert 'if or (eq .path.basename "cert-manager")' in patch
+            assert '(eq .path.basename "monitoring")' in patch
+            assert "SkipDryRunOnMissingResource=true" in patch
+            assert "{{ else }}" in patch
             sources = spec["sources"]
             assert len(sources) == 3
             assert sum("helm" in source for source in sources) == 1
