@@ -8,9 +8,8 @@
   subPath) so that fsGroup ownership is applied and the non-root Grafana
   process (UID 472) can open the directory.
 
-  The per-MC entries are generated from global.management_clusters, a
-  comma-separated list of "name:account_id" pairs injected by the
-  ApplicationSet at deploy time.
+  Datasource content is defined in named templates (see _helpers.tpl) so
+  the provisioning checksum can hash the same rendered content.
 */ -}}
 apiVersion: v1
 kind: ConfigMap
@@ -22,60 +21,6 @@ metadata:
     app.kubernetes.io/managed-by: {{ .Release.Service }}
 data:
   datasources.yaml: |
-    apiVersion: 1
-    datasources:
-      - name: Thanos
-        type: prometheus
-        url: http://thanos-query-frontend-thanos-query.thanos:9090
-        isDefault: true
-        access: proxy
-        editable: false
-        jsonData:
-          timeInterval: "30s"
-          httpMethod: POST
-      - name: RC Prometheus
-        type: prometheus
-        url: http://monitoring-prometheus.monitoring:9090
-        isDefault: false
-        access: proxy
-        editable: false
-        jsonData:
-          timeInterval: "30s"
-          httpMethod: POST
-      - name: Loki
-        type: loki
-        url: http://loki-query-frontend.loki.svc:3100
-        access: proxy
-        editable: false
-        jsonData:
-          maxLines: 1000
-      - name: CloudWatch Logs (Regional)
-        type: cloudwatch
-        access: proxy
-        editable: false
-        jsonData:
-          authType: default
-          defaultRegion: {{ .Values.global.aws_region | default "$AWS_DEFAULT_REGION" }}
-          logsTimeout: "15m"
+    {{- include "grafana-wrapper.staticDatasources" . | nindent 4 }}
   mc-datasources.yaml: |
-    apiVersion: 1
-    datasources:
-{{- $raw := .Values.global.management_clusters | default "" }}
-{{- if $raw }}
-{{- range $entry := splitList "," $raw }}
-{{- $parts := splitList ":" $entry }}
-{{- if ge (len $parts) 2 }}
-      - name: "CloudWatch Logs ({{ index $parts 0 }})"
-        type: cloudwatch
-        access: proxy
-        editable: false
-        jsonData:
-          authType: default
-          defaultRegion: {{ $.Values.global.aws_region }}
-          assumeRoleArn: "arn:aws:iam::{{ index $parts 1 }}:role/{{ index $parts 0 }}-grafana-cw-logs-reader"
-          logsTimeout: "15m"
-{{- end }}
-{{- end }}
-{{- else }}
-      []
-{{- end }}
+    {{- include "grafana-wrapper.mcDatasources" . | nindent 4 }}
