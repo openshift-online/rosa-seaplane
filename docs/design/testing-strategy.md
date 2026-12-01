@@ -86,7 +86,7 @@ flowchart LR
 
 - The integration environment is deployed from `main` with persistent shared bootstrap resources and per-cluster pipelines
 - A nightly job runs the Testing Suite against this environment
-- The RRP team is on-call during business hours; alerts come from the environment itself, not from the nightly job
+- The Seaplane team is on-call during business hours; alerts come from the environment itself, not from the nightly job
 
 ### Nightly: Ephemeral (from main, N ephemeral envs)
 

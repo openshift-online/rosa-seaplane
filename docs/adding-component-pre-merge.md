@@ -10,7 +10,7 @@ A reusable [step-registry workflow](https://github.com/openshift/release/tree/ma
 2. **Resolve OCP image** — Optionally resolves `OCP_RELEASE_STREAM` to the latest accepted OCP payload for the e2e HCP cluster (skipped when unset; see [OCP release image selection](#ocp-release-image-selection))
 3. **Image push** — The image is copied to `quay.io/rrp-dev-ci/` using `oc image mirror` from the OCP `cli` image (public, so EKS can pull it without credentials), tagged `ci-<PR>-<BUILD_ID>`
 4. **Provision** — Ephemeral environment provisioned from `rosa-seaplane` main, with the component's Helm values deep-merged with an inline YAML override
-5. **E2E tests** — The RRP testing suite (`./ci/e2e-tests.sh`) from rosa-seaplane runs against the environment
+5. **E2E tests** — The Seaplane testing suite (`./ci/e2e-tests.sh`) from rosa-seaplane runs against the environment
 6. **Teardown** — Ephemeral environment torn down (fire-and-forget)
 
 ## Workflow Steps
