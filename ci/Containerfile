@@ -61,13 +61,13 @@ RUN arch=$(uname -m) && \
     esac && \
     TF_PACKAGE="terraform_${TERRAFORM_VERSION}_linux_${arch}.zip" && \
     TF_BASE_URL="https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/${TF_PACKAGE}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/terraform_${TERRAFORM_VERSION}_SHA256SUMS" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/terraform_${TERRAFORM_VERSION}_SHA256SUMS.sig" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/${TF_PACKAGE}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/terraform_${TERRAFORM_VERSION}_SHA256SUMS" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${TF_BASE_URL}/terraform_${TERRAFORM_VERSION}_SHA256SUMS.sig" && \
     ( if [ -n "${PROXY_CA_CERT}" ]; then \
-        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xC874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import || \
-        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://keys.openpgp.org/vks/v1/by-fingerprint/C874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import || \
-        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://pgp.mit.edu/pks/lookup?op=get&search=0xC874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import; \
+        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xC874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import || \
+        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://keys.openpgp.org/vks/v1/by-fingerprint/C874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import || \
+        curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://pgp.mit.edu/pks/lookup?op=get&search=0xC874011F0AB405110D02105534365D9472D7468F" | gpg --batch --import; \
       else \
         gpg --batch --keyserver keyserver.ubuntu.com --recv-keys C874011F0AB405110D02105534365D9472D7468F || \
         gpg --batch --keyserver keys.openpgp.org --recv-keys C874011F0AB405110D02105534365D9472D7468F || \
@@ -92,8 +92,8 @@ RUN arch=$(uname -m) && \
     esac && \
     TG_BASE_URL="https://github.com/gruntwork-io/terragrunt/releases/download/v${TERRAGRUNT_VERSION}" && \
     TG_BIN="terragrunt_linux_${arch}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "${TG_BASE_URL}/${TG_BIN}" -o "/tmp/${TG_BIN}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "${TG_BASE_URL}/SHA256SUMS" -o /tmp/tg_sha256sums && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "${TG_BASE_URL}/${TG_BIN}" -o "/tmp/${TG_BIN}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "${TG_BASE_URL}/SHA256SUMS" -o /tmp/tg_sha256sums && \
     grep "${TG_BIN}$" /tmp/tg_sha256sums | (cd /tmp && sha256sum -c -) && \
     install -m 0755 "/tmp/${TG_BIN}" /usr/local/bin/terragrunt && \
     rm -f "/tmp/${TG_BIN}" /tmp/tg_sha256sums && \
@@ -110,8 +110,8 @@ RUN arch=$(uname -m) && \
     esac && \
     HELM_PACKAGE="helm-${HELM_VERSION}-linux-${arch}.tar.gz" && \
     HELM_BASE_URL="https://get.helm.sh" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${HELM_BASE_URL}/${HELM_PACKAGE}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${HELM_BASE_URL}/${HELM_PACKAGE}.sha256sum" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${HELM_BASE_URL}/${HELM_PACKAGE}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${HELM_BASE_URL}/${HELM_PACKAGE}.sha256sum" && \
     sha256sum -c "${HELM_PACKAGE}.sha256sum" && \
     tar -xzf "${HELM_PACKAGE}" -C /tmp && \
     mv /tmp/linux-${arch}/helm /usr/local/bin/helm && \
@@ -123,7 +123,7 @@ RUN arch=$(uname -m) && \
 ARG CURL_RETRY
 ARG CURL_RETRY_DELAY
 ARG CURL_MAX_TIME
-RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/uv-install.sh && \
+RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/uv-install.sh && \
     UV_UNMANAGED_INSTALL=/usr/local/bin sh /tmp/uv-install.sh && \
     rm /tmp/uv-install.sh && \
     uv --version
@@ -137,7 +137,7 @@ RUN arch=$(uname -m) && \
         x86_64)  AWS_ARCH="x86_64" ;; \
         aarch64) AWS_ARCH="aarch64" ;; \
     esac && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}-${AWS_CLI_VERSION}.zip" -o "awscliv2.zip" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_ARCH}-${AWS_CLI_VERSION}.zip" -o "awscliv2.zip" && \
     unzip -qo awscliv2.zip && \
     ./aws/install && \
     rm -rf awscliv2.zip ./aws && \
@@ -154,7 +154,7 @@ RUN arch=$(uname -m) && \
         x86_64)  SM_ARCH="64bit" ;; \
         aarch64) SM_ARCH="arm64" ;; \
     esac && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL \
         "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/linux_${SM_ARCH}/session-manager-plugin.rpm" \
         -o /tmp/session-manager-plugin.rpm && \
     dnf install -y /tmp/session-manager-plugin.rpm && \
@@ -174,7 +174,7 @@ RUN arch=$(uname -m) && \
         x86_64)  YQ_ARCH="amd64" ;; \
         aarch64) YQ_ARCH="arm64" ;; \
     esac && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" -o /usr/local/bin/yq && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${YQ_ARCH}" -o /usr/local/bin/yq && \
     chmod +x /usr/local/bin/yq && \
     yq --version
 
@@ -187,8 +187,8 @@ RUN arch=$(uname -m) && \
         x86_64)  KUBECTL_ARCH="amd64" ;; \
         aarch64) KUBECTL_ARCH="arm64" ;; \
     esac && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl.sha256" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${KUBECTL_ARCH}/kubectl.sha256" && \
     echo "$(cat kubectl.sha256)  kubectl" | sha256sum -c - && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm -f kubectl kubectl.sha256 && \
@@ -205,8 +205,8 @@ RUN arch=$(uname -m) && \
     esac && \
     K6_BASE="https://github.com/grafana/k6/releases/download/v${K6_VERSION}" && \
     K6_TAR="k6-v${K6_VERSION}-linux-${K6_ARCH}.tar.gz" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/${K6_TAR}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/k6-v${K6_VERSION}-checksums.txt" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/${K6_TAR}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/k6-v${K6_VERSION}-checksums.txt" && \
     grep "${K6_TAR}" "k6-v${K6_VERSION}-checksums.txt" | sha256sum -c - && \
     tar -xzf "${K6_TAR}" --strip-components=1 -C /usr/local/bin "k6-v${K6_VERSION}-linux-${K6_ARCH}/k6" && \
     chmod +x /usr/local/bin/k6 && \
@@ -224,8 +224,8 @@ RUN arch=$(uname -m) && \
     esac && \
     PROM_TAR="prometheus-${PROMETHEUS_VERSION}.linux-${PROM_ARCH}.tar.gz" && \
     PROM_BASE="https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${PROM_BASE}/${PROM_TAR}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${PROM_BASE}/sha256sums.txt" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${PROM_BASE}/${PROM_TAR}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${PROM_BASE}/sha256sums.txt" && \
     grep "${PROM_TAR}" sha256sums.txt | sha256sum -c - && \
     tar -xzf "${PROM_TAR}" --strip-components=1 -C /usr/local/bin \
         "prometheus-${PROMETHEUS_VERSION}.linux-${PROM_ARCH}/promtool" && \
@@ -245,8 +245,8 @@ RUN arch=$(uname -m) && \
     LEAKTK_TAR="leaktk-${LEAKTK_VERSION}-linux-${LEAKTK_ARCH}.tar.xz" && \
     LEAKTK_CHECKSUMS="leaktk_${LEAKTK_VERSION}_checksums.txt" && \
     LEAKTK_BASE="https://github.com/leaktk/leaktk/releases/download/v${LEAKTK_VERSION}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${LEAKTK_BASE}/${LEAKTK_TAR}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${LEAKTK_BASE}/${LEAKTK_CHECKSUMS}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${LEAKTK_BASE}/${LEAKTK_TAR}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${LEAKTK_BASE}/${LEAKTK_CHECKSUMS}" && \
     grep "${LEAKTK_TAR}" "${LEAKTK_CHECKSUMS}" | sha256sum -c - && \
     tar -xJf "${LEAKTK_TAR}" -C /usr/local/bin leaktk && \
     chmod +x /usr/local/bin/leaktk && \
@@ -265,8 +265,8 @@ RUN arch=$(uname -m) && \
     esac && \
     TFLINT_ZIP="tflint_linux_${TFLINT_ARCH}.zip" && \
     TFLINT_BASE="https://github.com/terraform-linters/tflint/releases/download/v${TFLINT_VERSION}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${TFLINT_BASE}/${TFLINT_ZIP}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${TFLINT_BASE}/checksums.txt" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${TFLINT_BASE}/${TFLINT_ZIP}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${TFLINT_BASE}/checksums.txt" && \
     grep "${TFLINT_ZIP}" checksums.txt | sha256sum -c - && \
     unzip -qo "${TFLINT_ZIP}" -d /usr/local/bin && \
     chmod +x /usr/local/bin/tflint && \
