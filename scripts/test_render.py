@@ -2219,11 +2219,14 @@ class TestMainIntegration:
         assert redis_ha["sentinel"]["customCommand"] == ["valkey-sentinel"]
         assert redis_ha["sentinel"]["customArgs"] == ["/data/conf/sentinel.conf"]
         assert redis_ha["exporter"]["enabled"] is False
-        assert redis_ha["haproxy"]["image"] == {
-            "repository": "registry.access.redhat.com/hi/haproxy",
-            "tag": "3.0.31",
-            "pullPolicy": "IfNotPresent",
-        }
+        haproxy_image = redis_ha["haproxy"]["image"]
+        assert set(haproxy_image) == {"repository", "tag", "pullPolicy"}
+        assert haproxy_image["repository"] == "registry.access.redhat.com/hi/haproxy"
+        assert haproxy_image["pullPolicy"] == "IfNotPresent"
+        # MintMaker bumps the HAProxy tag, so assert it is set rather than pinning a version.
+        haproxy_tag = haproxy_image["tag"]
+        assert isinstance(haproxy_tag, str)
+        assert haproxy_tag.strip()
         assert redis_ha["haproxy"]["imagePullSecrets"] == [{"name": "pull-secret"}]
         assert redis_ha["haproxy"]["securityContext"]["runAsUser"] == 999
         assert redis_ha["haproxy"]["securityContext"]["fsGroup"] == 1001
