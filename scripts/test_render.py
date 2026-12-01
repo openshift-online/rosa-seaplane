@@ -3410,6 +3410,7 @@ fi
         assert '"$RC_CONFIG_FILE"' in rc
         assert '"$DEPLOY_CONFIG_FILE"' in mc
 
+
 class TestECRMirrorConfigSSMResolution:
     """resolve_ecr_mirror_config_from_target must distinguish a genuinely
     missing SSM parameter (mirror not configured — all vars empty) from a
