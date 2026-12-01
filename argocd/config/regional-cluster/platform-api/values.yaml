@@ -21,7 +21,7 @@ seaplane-api:
     name: platform-api
     image:
       repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-api
-      tag: "312fbc950370cc70a73719489b3198982f612414@sha256:f7df84ce6dd075d282bf9c679f03e422ebf421bdcc03f699d4aa0579e7ac20a4"
+      tag: "1b560a9b0c3a0f0931d5d9db78b6d5b5cefe8768@sha256:bd2e191e45c01e828b08ede8fb23ecf7ca4fae9ae92222099c41ae2e46f1f1a7"
       pullPolicy: Always
 
     # Application arguments
@@ -75,15 +75,9 @@ seaplane-api:
     scrapeTimeout: 10s
     labels: {}
 
-  # Authorization is mandatory. Caller grants belong in environment overrides.
   authz:
-    # Complete v1 bundle, delivered as text. Optional @@AWS_ACCOUNT_ID@@ and
-    # @@AWS_REGION@@ markers use trusted bootstrap identity without adding grants.
-    config: |
-      formatVersion: 1
-      registeredAccounts: []
-      policies: []
-      attachments: []
+    # Rendered from regional_cluster.authz_tables: {policies, global, regional}. Required.
+    tables: {}
 
   # Rate Limiting configuration
   rateLimit:
@@ -169,7 +163,7 @@ seaplane:
 
   source:
     repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: 7e9dedb67e2f97997430a61bce1fa2f00d47dbcc
+    targetRevision: 1b560a9b0c3a0f0931d5d9db78b6d5b5cefe8768
     path: seaplane-api/charts
 
   syncPolicy:
