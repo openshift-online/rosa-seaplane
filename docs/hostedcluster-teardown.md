@@ -279,6 +279,7 @@ Switch to the customer AWS account and delete the CloudFormation stacks
 associated with the cluster:
 
 ```bash
+# Profiles from rosa-seaplane-internal docs/onboarding/profiles-core.conf
 export AWS_PROFILE=seaplane-hcp-eph-dev  # or seaplane-hcp-int for the integration environment
 
 # List stacks related to the cluster

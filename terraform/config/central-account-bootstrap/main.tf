@@ -13,7 +13,7 @@ locals {
   # IAM role prefix is separately configurable. Defaults to name_prefix for backward compatibility.
   # Ephemeral: "eph-{id}-" → roles like "eph-199b4083-rc-codebuild-role"
   # Standing: "" → unprefixed roles like "rc-codebuild-role"
-  # Can be overridden via iam_role_prefix variable (standing envs pass "" for unprefixed roles)
+  # Can be overridden via the optional iam_role_prefix variable (not set by any env today)
   iam_role_prefix = var.iam_role_prefix != null ? (var.iam_role_prefix != "" ? "${var.iam_role_prefix}-" : "") : local.name_prefix
 
   regional_assume_role_arns = var.regional_cluster == null ? [] : [
