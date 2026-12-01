@@ -45,7 +45,7 @@ RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CU
     rm -rf /tmp/aws /tmp/awscliv2.zip
 
 # Install kubectl
-RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl && \
+RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -sSfL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl && \
     chmod +x /usr/local/bin/kubectl
 
 # Install helm (SHA-256 verified with retry logic)
@@ -62,26 +62,31 @@ RUN set -euo pipefail && \
 
 # Install k9s
 RUN set -euo pipefail && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/derailed/k9s/releases/download/${K9S_VERSION}/k9s_Linux_amd64.tar.gz" | tar -xz -C /tmp && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/derailed/k9s/releases/download/${K9S_VERSION}/k9s_Linux_amd64.tar.gz" -o /tmp/k9s.tar.gz && \
+    tar -xzf /tmp/k9s.tar.gz -C /tmp && \
     mv /tmp/k9s /usr/local/bin/k9s && \
-    chmod +x /usr/local/bin/k9s
+    chmod +x /usr/local/bin/k9s && \
+    rm -f /tmp/k9s.tar.gz
 
 # Install stern
 RUN set -euo pipefail && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/stern/stern/releases/download/v${STERN_VERSION}/stern_${STERN_VERSION}_linux_amd64.tar.gz" | tar -xz -C /tmp && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/stern/stern/releases/download/v${STERN_VERSION}/stern_${STERN_VERSION}_linux_amd64.tar.gz" -o /tmp/stern.tar.gz && \
+    tar -xzf /tmp/stern.tar.gz -C /tmp && \
     mv /tmp/stern /usr/local/bin/stern && \
-    chmod +x /usr/local/bin/stern
+    chmod +x /usr/local/bin/stern && \
+    rm -f /tmp/stern.tar.gz
 
 # Install yq
-RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" -o /usr/local/bin/yq && \
+RUN curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -sSfL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" -o /usr/local/bin/yq && \
     chmod +x /usr/local/bin/yq
 
 # Install OpenShift CLI (oc)
 RUN set -euo pipefail && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux.tar.gz" | tar -xz -C /tmp && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -sSfL "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}/openshift-client-linux.tar.gz" -o /tmp/openshift-client-linux.tar.gz && \
+    tar -xzf /tmp/openshift-client-linux.tar.gz -C /tmp && \
     mv /tmp/oc /usr/local/bin/oc && \
     chmod +x /usr/local/bin/oc && \
-    rm -f /tmp/kubectl /tmp/README.md
+    rm -f /tmp/openshift-client-linux.tar.gz /tmp/kubectl /tmp/README.md
 
 
 # Install Terraform (GPG-verified)
