@@ -268,16 +268,18 @@ BASTION_PF_BASTION_PIDS=()
 
 # Stop SSM/kubectl port-forwards and stop the bastion task only when this caller launched it.
 bastion_port_forward_cleanup() {
-    if [[ -n "${BASTION_PF_SSM_PID}" ]]; then
-        kill "${BASTION_PF_SSM_PID}" 2>/dev/null || true
-        wait "${BASTION_PF_SSM_PID}" 2>/dev/null || true
-        BASTION_PF_SSM_PID=""
-    fi
     local pid
-    for pid in "${BASTION_PF_BASTION_PIDS[@]}"; do
+    for pid in ${BASTION_PF_SSM_PID:+"${BASTION_PF_SSM_PID}"} "${BASTION_PF_BASTION_PIDS[@]}"; do
+        # `aws ssm start-session` / `aws ecs execute-command` spawn
+        # session-manager-plugin as a child and block on it rather than
+        # exec'ing into it. SIGTERM on the tracked PID alone leaves that
+        # child orphaned, still holding our stdout fd (the CI log pipe)
+        # open indefinitely.
+        pkill -P "${pid}" -f session-manager-plugin 2>/dev/null || true
         kill "${pid}" 2>/dev/null || true
         wait "${pid}" 2>/dev/null || true
     done
+    BASTION_PF_SSM_PID=""
     BASTION_PF_BASTION_PIDS=()
 
     if [[ -n "${ecs_cluster:-}" && -n "${task_id:-}" ]]; then
