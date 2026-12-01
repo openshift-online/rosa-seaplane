@@ -1,6 +1,6 @@
 # Hosted Cluster Teardown (Admin)
 
-> **This procedure is restricted to RRP administrators only.** It requires
+> **This procedure is restricted to Seaplane administrators only.** It requires
 > break-glass access to the Regional and Management Clusters, which is not
 > available to regular users.
 >
@@ -279,7 +279,7 @@ Switch to the customer AWS account and delete the CloudFormation stacks
 associated with the cluster:
 
 ```bash
-export AWS_PROFILE=rrp-customer-dev
+export AWS_PROFILE=seaplane-hcp-eph-dev  # or seaplane-hcp-int for the integration environment
 
 # List stacks related to the cluster
 aws cloudformation list-stacks \
