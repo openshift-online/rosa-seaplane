@@ -72,6 +72,25 @@ if [[ -z "${E2E_ACCOUNT_ID:-}" ]]; then
 fi
 export E2E_ACCOUNT_ID
 
+# ZOA_DEPLOYMENT_NAME is the regional cluster's deployment name (ZOA was just
+# its first consumer), not ZOA-specific. Authz tables are <deployment_name>-authz-*.
+# TODO: rename to the more generic DEPLOYMENT_NAME (v1 ci/e2e-tests.sh,
+# docs/platform-api-authorization.md, and scripts/dev/ephemeral-env.sh too).
+_authz_table_prefix="${ZOA_DEPLOYMENT_NAME:-${AWS_DEFAULT_REGION}}"
+
+# --- RC account registration (once, before any suite) ------------------------
+# The RC account must be enrolled and granted like any other caller before it
+# can use the platform API itself (api/monitoring suites, and this hook's own
+# readiness calls, run as RC). Runs once here so concurrent suites never race it.
+if [[ -n "${E2E_ACCOUNT_ID:-}" && -n "${BASE_URL:-}" ]]; then
+  echo "Registering RC account ${E2E_ACCOUNT_ID}..."
+  AWS_PROFILE="${RC_AWS_PROFILE}" awscurl --service execute-api --region "${AWS_DEFAULT_REGION}" --fail-with-body \
+    -X POST -H "Content-Type: application/json" \
+    -d "{\"accountId\":\"${E2E_ACCOUNT_ID}\",\"privileged\":true}" \
+    "${BASE_URL}/api/v0/accounts"
+  "${REPO_ROOT}/scripts/dev/seed-authz-grants.sh" "${E2E_ACCOUNT_ID}" "${_authz_table_prefix}" "${RC_AWS_PROFILE}"
+fi
+
 # Customer credentials are optional: suites that need them (rosa-cli, sdk)
 # degrade gracefully when absent. Subprocesses use credential_process
 # auto-refresh, avoiding the 15-minute STS TTL cliff.
@@ -92,16 +111,13 @@ if aws configure export-credentials --profile rrp-customer --format process &>/d
   # concurrent suites never race the registration.
   if [[ -n "${E2E_CUSTOMER_ACCOUNT_ID:-}" && -n "${BASE_URL:-}" ]]; then
     echo "Allowlisting customer account ${E2E_CUSTOMER_ACCOUNT_ID:0:8}..."
-    if AWS_PROFILE="${RC_AWS_PROFILE}" awscurl --service execute-api --region "${AWS_DEFAULT_REGION}" --fail-with-body \
+    AWS_PROFILE="${RC_AWS_PROFILE}" awscurl --service execute-api --region "${AWS_DEFAULT_REGION}" --fail-with-body \
       -X POST -H "Content-Type: application/json" \
       -d "{\"accountId\":\"${E2E_CUSTOMER_ACCOUNT_ID}\",\"privileged\":true}" \
-      "${BASE_URL}/api/v0/accounts"; then
-      export E2E_CUSTOMER_ALLOWLISTED=true
-      export _E2E_HOOKS_ALLOWLISTED=true
-    else
-      echo "ERROR: allowlisting customer account failed — environment not ready" >&2
-      return 1
-    fi
+      "${BASE_URL}/api/v0/accounts"
+    "${REPO_ROOT}/scripts/dev/seed-authz-grants.sh" "${E2E_CUSTOMER_ACCOUNT_ID}" "${_authz_table_prefix}" "${RC_AWS_PROFILE}"
+    export E2E_CUSTOMER_ALLOWLISTED=true
+    export _E2E_HOOKS_ALLOWLISTED=true
   fi
 else
   echo "No rrp-customer profile available — customer-account suites will be skipped"
