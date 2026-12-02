@@ -114,6 +114,9 @@ spec:
               sre:
                 targetGroup:
                   arn: '{{ .metadata.annotations.sre_thanos_target_group_arn }}'
+            receive:
+              replicas: 3
+              replicationFactor: 2
             # Loki platform values (keys must match chart's values.yaml structure)
             platform:
               kmsKeyArn: '{{ .metadata.annotations.loki_kms_key_arn }}'
