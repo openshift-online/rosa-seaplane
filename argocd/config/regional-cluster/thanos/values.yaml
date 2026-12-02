@@ -55,7 +55,7 @@ receive:
       cpu: 700m
       memory: 3Gi
     limits:
-      memory: 5Gi
+      memory: 6Gi
 
   router:
     replicas: 1
