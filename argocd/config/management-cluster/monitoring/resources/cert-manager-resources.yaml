@@ -1,0 +1,50 @@
+# Mirrors the four resources from kube-prometheus-stack 72.6.2's
+# templates/prometheus-operator/certmanager.yaml with the current monitoring
+# release name, namespace, and default certificate values. The Kustomize
+# operand is intentionally limited to these resources; the Helm source owns
+# the rest of the chart and its runtime values.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: monitoring-self-signed-issuer
+  namespace: monitoring
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: monitoring-root-cert
+  namespace: monitoring
+spec:
+  secretName: monitoring-root-cert
+  duration: 43800h0m0s
+  issuerRef:
+    name: monitoring-self-signed-issuer
+  commonName: ca.webhook.kube-prometheus-stack
+  isCA: true
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: monitoring-root-issuer
+  namespace: monitoring
+spec:
+  ca:
+    secretName: monitoring-root-cert
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: monitoring-admission
+  namespace: monitoring
+spec:
+  secretName: monitoring-admission
+  duration: 8760h0m0s
+  issuerRef:
+    name: monitoring-root-issuer
+  dnsNames:
+    - monitoring-operator
+    - monitoring-operator.monitoring.svc
+    - monitoring-operator-webhook
+    - monitoring-operator-webhook.monitoring.svc

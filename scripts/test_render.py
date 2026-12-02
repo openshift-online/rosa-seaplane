@@ -1846,6 +1846,14 @@ class TestMainIntegration:
         assert appset_file.exists()
         content = appset_file.read_text()
         assert "GENERATED FILE" in content
+        assert "templatePatch: |" in content
+        assert (
+            '{{ if or (eq .path.basename "cert-manager") '
+            '(eq .path.basename "monitoring") }}'
+            in content
+        )
+        assert "- SkipDryRunOnMissingResource=true" in content
+        assert "{{ else }}" in content
 
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster
@@ -1962,9 +1970,8 @@ class TestMainIntegration:
         ecr_repo_pos = content.index("ecr_mirror_ecr_repository", helm_values_pos)
         assert ecr_creds_pos < helm_values_pos < ecr_repo_pos
 
-    def test_ecr_creds_sync_no_templatepatch(self, tmp_path):
-        """Management-cluster appset must not contain templatePatch now that
-        ecr-creds-sync is a wrapper chart and no longer needs source override."""
+    def test_bootstrap_crd_apps_use_sync_templatepatch(self, tmp_path):
+        """The sync option patch is limited to cert-manager and monitoring."""
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={
@@ -1989,7 +1996,12 @@ class TestMainIntegration:
             / "applicationset.yaml"
         ).read_text()
 
-        assert "templatePatch" not in content
+        appset = yaml.safe_load(content)
+        patch = appset["spec"]["templatePatch"]
+        assert 'if or (eq .path.basename "cert-manager")' in patch
+        assert '(eq .path.basename "monitoring")' in patch
+        assert "SkipDryRunOnMissingResource=true" in patch
+        assert "{{ else }}" in patch
 
     def test_ecr_creds_sync_enabled_from_management_cluster_defaults(self, tmp_path):
         """ecrCredsSync.helmValues.enabled must be sourced from
@@ -2056,9 +2068,9 @@ class TestMainIntegration:
         rc_appset = yaml.safe_load(rc_appset_file.read_text())
         mc_appset = yaml.safe_load(mc_appset_file.read_text())
 
-        # Monitoring supplies ServiceMonitor CRDs for cert-manager; the operator
-        # supplies namespace seaplane for external-secrets-config. All must be
-        # allowed to sync, not held behind the health of their dependants.
+        # Monitoring and cert-manager consume each other's CRDs; the operator
+        # also supplies namespace seaplane for external-secrets-config. Apps
+        # must sync independently rather than wait on dependent app health.
         assert "strategy" not in rc_appset["spec"]
         for appset in (rc_appset, mc_appset):
             spec = appset["spec"]["template"]["spec"]
@@ -2070,10 +2082,11 @@ class TestMainIntegration:
             assert "CreateNamespace=true" in spec["syncPolicy"]["syncOptions"]
             assert "RespectIgnoreDifferences=true" not in spec["syncPolicy"]["syncOptions"]
             assert "ignoreDifferences" not in spec
-            # RC must have no templatePatch. MC carries one for ecr-creds-sync
-            # (sources the chart from an external repo); that is expected.
-            if appset is rc_appset:
-                assert "templatePatch" not in appset["spec"]
+            patch = appset["spec"]["templatePatch"]
+            assert 'if or (eq .path.basename "cert-manager")' in patch
+            assert '(eq .path.basename "monitoring")' in patch
+            assert "SkipDryRunOnMissingResource=true" in patch
+            assert "{{ else }}" in patch
             sources = spec["sources"]
             assert len(sources) == 3
             assert sum("helm" in source for source in sources) == 1
@@ -2082,7 +2095,7 @@ class TestMainIntegration:
             )
             assert sources[0]["targetRevision"] == expected_revision
             assert sources[1] == {
-                "path": '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") }}{{ .path.path }}{{ end }}',
+                "path": '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}',
                 "repoURL": "{{ .metadata.annotations.git_repo }}",
                 "targetRevision": expected_revision,
                 "ref": "operand",
@@ -2172,6 +2185,49 @@ class TestMainIntegration:
         assert querier["spec"]["template"]["spec"]["containers"][0]["command"] == [
             "/usr/bin/loki"
         ]
+
+    def test_monitoring_kustomize_presync_hooks(self):
+        hook_patches = {
+            "patches/certificate-admission-presync.yaml",
+            "patches/certificate-root-presync.yaml",
+            "patches/issuer-root-presync.yaml",
+            "patches/issuer-self-signed-presync.yaml",
+        }
+        expected_resources = {
+            ("Certificate", "monitoring-admission"),
+            ("Certificate", "monitoring-root-cert"),
+            ("Issuer", "monitoring-root-issuer"),
+            ("Issuer", "monitoring-self-signed-issuer"),
+        }
+
+        for cluster_type in ("regional-cluster", "management-cluster"):
+            monitoring = REAL_ARGOCD_CONFIG_DIR / cluster_type / "monitoring"
+            kustomization = load_yaml(monitoring / "kustomization.yaml")
+            assert kustomization["resources"] == ["resources/cert-manager-resources.yaml"]
+            assert "helmCharts" not in kustomization
+
+            resources = list(
+                yaml.safe_load_all((monitoring / kustomization["resources"][0]).read_text())
+            )
+            assert len(resources) == 4
+            assert {
+                (resource["kind"], resource["metadata"]["name"])
+                for resource in resources
+            } == expected_resources
+
+            patches = {patch["path"] for patch in kustomization["patches"]}
+            assert hook_patches <= patches
+            for patch_path in hook_patches:
+                patch = load_yaml(monitoring / patch_path)
+                assert patch["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
+
+            values = load_yaml(monitoring / "values.yaml")
+            assert (
+                values["kube-prometheus-stack"]["prometheusOperator"]["admissionWebhooks"]
+                ["certManager"]["enabled"]
+                is True
+            )
+
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"

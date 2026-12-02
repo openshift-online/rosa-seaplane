@@ -59,6 +59,8 @@ kube-prometheus-stack:
         tag: v4.20.0
         sha: 439db56f052595228d47fe82988ebec5539c48a8fe0e7480b6c184c43452a075
     admissionWebhooks:
+      certManager:
+        enabled: true
       # During bootstrap, ArgoCD syncs itself and restarts its controllers
       # while other app syncs are in flight. If a PreSync hook Job completes
       # while no controller is watching, the Kubernetes TTL controller deletes

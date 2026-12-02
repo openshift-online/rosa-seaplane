@@ -1,0 +1,7 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: monitoring-root-cert
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/hook: PreSync
