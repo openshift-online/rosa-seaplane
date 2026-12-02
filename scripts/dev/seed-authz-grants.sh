@@ -7,12 +7,13 @@
 # any deleted record and skips existing ones.
 # shortcut: pre-prod seeding until SSO org-admin linking replaces it.
 #
-# Usage: seed-authz-grants.sh <account-id> <table-prefix>
+# Usage: seed-authz-grants.sh <account-id> <table-prefix> [aws-profile]
 # The table prefix is the RC deployment_name: the region outside ephemeral.
+# aws-profile defaults to rrp-rc (the RC identity that owns the authz tables).
 set -euo pipefail
 
-[[ $# -eq 2 && "$1" =~ ^[0-9]{12}$ && -n "$2" ]] || { echo "usage: $0 <12-digit-account-id> <table-prefix>" >&2; exit 2; }
-account=$1 prefix=$2
+[[ $# -ge 2 && $# -le 3 && "$1" =~ ^[0-9]{12}$ && -n "$2" ]] || { echo "usage: $0 <12-digit-account-id> <table-prefix> [aws-profile]" >&2; exit 2; }
+account=$1 prefix=$2 profile="${3:-rrp-rc}"
 
 transactions=$(jq -nc --arg a "${account}" --arg pt "${prefix}-authz-policies" --arg gt "${prefix}-authz-global" '
   def put($t; $pk; $sk; $rev; $rec): {Put: {TableName: $t, ConditionExpression: "attribute_not_exists(pk)",
@@ -32,7 +33,7 @@ transactions=$(jq -nc --arg a "${account}" --arg pt "${prefix}-authz-policies" -
 all_rows_exist='\[ConditionalCheckFailed(, ConditionalCheckFailed)*\]'
 while IFS= read -r transaction; do
   record=$(jq -r '.TransactItems[0].Put.Item.sk.S' <<<"${transaction}")
-  if output=$(AWS_PROFILE=rrp-rc aws dynamodb transact-write-items --cli-input-json "${transaction}" 2>&1); then
+  if output=$(AWS_PROFILE="${profile}" aws dynamodb transact-write-items --cli-input-json "${transaction}" 2>&1); then
     echo "Seeded authz record ${record} for ${account}"
     continue
   fi
