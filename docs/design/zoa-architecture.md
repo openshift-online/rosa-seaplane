@@ -1,10 +1,10 @@
 # Zero Operator Access (ZOA) — Architecture
 
-**Last Updated Date**: 2026-10-23
+**Last Updated Date**: 2026-12-01
 
 ## Summary
 
-ZOA ensures that operators have **no persistent, interactive, or unaudited access** to customer infrastructure. Operators **start a boundary session** (audited shell in the target VPC), then run **Trusted Actions** from inside that environment — not `kubectl` or `zoa run` from the laptop. State and audit live in a regional serverless plane (Lambda, DynamoDB, S3, EventBridge).
+ZOA ensures that operators have **no persistent, interactive, or unaudited access** to customer infrastructure. Operators **start a boundary session** (audited shell in the target VPC), then run **Trusted Actions** (`zoa run`) or **break-glass** (`kubectl` / `aws` via time-boxed profiles) from inside that environment — never from the laptop. State and audit live in a regional serverless plane (Lambda, DynamoDB, S3, EventBridge).
 
 ZOA is independent of the Regional Cluster's Platform API or any Kubernetes workload — the tool to fix the platform does not depend on the platform being healthy.
 
@@ -21,13 +21,13 @@ ZOA is independent of the Regional Cluster's Platform API or any Kubernetes work
 
 ### Operator model (three pillars)
 
-Production work is **boundary-first**: every path begins on the laptop with session management, continues in an ephemeral **boundary** task (ECS Exec), and uses **Trusted Actions** for reads and changes to fleet state. There is no supported workflow that grants standing cluster credentials on the laptop.
+Production work is **boundary-first**: every path begins on the laptop with session management, continues in an ephemeral **boundary** task (ECS Exec), then uses **Trusted Actions** for repeatable automation and **break-glass** for scoped stock `kubectl` / `aws` when a TA is not the right tool. There is no supported workflow that grants standing cluster credentials on the laptop.
 
-| Pillar              | Status  | Platform role                                                                                                                                                                                            |
-| ------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Boundary**        | Shipped | Audited entry point — `zoa session start` / join; tools and shell in target VPC                                                                                                                          |
-| **Trusted Actions** | Shipped | Declarative, RBAC-scoped operations via `zoa run` **from inside the boundary**                                                                                                                           |
-| **Break-glass**     | Planned | Scoped emergency `kubectl` / AWS from the boundary — not implemented; see [break-glass stub](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/README.md) in the ZOA repo |
+| Pillar              | Status  | Platform role                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Boundary**        | Shipped | Audited entry point — `zoa session start` / join; tools and shell in target VPC                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| **Trusted Actions** | Shipped | Declarative, RBAC-scoped operations via `zoa run` **from inside the boundary**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| **Break-glass**     | Shipped | Scoped emergency `kubectl` / AWS from the boundary only (`request` → `activate` → stock CLIs); profiles in `pkg/breakglass/`. Operator docs: [break-glass README](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/README.md), [execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/execution.md), [evidence](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/evidence.md), [approval workflow](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/approval-workflow.md) (shipped profiles: `approval: none`; peer approve on laptop when catalog requires it — workflow epic) |
 
 **Session path** (operator access): laptop → **Access** Lambda → boundary ECS → optional **TA path** below.
 
@@ -41,11 +41,11 @@ The pillars above map onto AWS as follows. **Access** is regional (RC account, n
 
 Three **Lambda personalities** from one container image (`zoa-lambda`), selected by `HANDLER_MODE`:
 
-| Lambda     | Where          | Invoke Mode         | Trigger                             | Purpose                                                                      | Timeout |
-| ---------- | -------------- | ------------------- | ----------------------------------- | ---------------------------------------------------------------------------- | ------- |
-| **Access** | RC (no VPC)    | `RESPONSE_STREAM`   | Function URL (IAM auth)             | Boundary session lifecycle; Central deployment discovery; RC target registry | 30s     |
-| **API**    | Per target VPC | `RESPONSE_STREAM`   | Function URL (IAM auth)             | `zoa run`, sync TAs, streaming responses (from boundary only)                | 300s    |
-| **Worker** | Per target VPC | _(no Function URL)_ | EventBridge Scheduler + self-invoke | Reconciler (1m), GC (5m), boundary reaper (5m); async Job lifecycle          | 300s    |
+| Lambda     | Where          | Invoke Mode         | Trigger                             | Purpose                                                                                      | Timeout |
+| ---------- | -------------- | ------------------- | ----------------------------------- | -------------------------------------------------------------------------------------------- | ------- |
+| **Access** | RC (no VPC)    | `RESPONSE_STREAM`   | Function URL (IAM auth)             | Boundary session lifecycle; Central deployment discovery; RC target registry                 | 30s     |
+| **API**    | Per target VPC | `RESPONSE_STREAM`   | Function URL (IAM auth)             | `zoa run`, break-glass request/activate, sync TAs, streaming responses (boundary only)       | 300s    |
+| **Worker** | Per target VPC | _(no Function URL)_ | EventBridge Scheduler + self-invoke | Reconciler (1m): TA + break-glass lifecycle; GC (5m): TA + BG hygiene; reaper (5m): sessions | 300s    |
 
 **Access** (`modules/zoa-access`) serves short HTTP requests from the laptop; `ecs:RunTask` is asynchronous. It resolves **targets** from RC SSM (`TARGETS_SSM_PREFIX`, same `/zoa/targets/<deployment>/…` tree as session start) and **deployments** from Central SSM (`/zoa/deployments/<deployment_name>`). Session **duration**, **stale creating**, and **idle** limits are enforced on the boundary ECS task and the Worker reaper — not by keeping an Access invocation open. **API** and **Worker** (`modules/zoa-lambda`) share VPC networking with the boundary task in that cluster. Reserved concurrency and other operational defaults are environment configuration (not repeated here); see [Configuration](#configuration).
 
@@ -67,7 +67,7 @@ graph TD
 
     subgraph rc["RC Account"]
         ACCESS["ZOA Access Lambda<br/>(Function URL, IAM)"]
-        STATE["ZOA state<br/><br/>DynamoDB · sessions, executions, audit-log<br/>S3 · outputs"]
+        STATE["ZOA state<br/><br/>DynamoDB · sessions, executions, break-glass, audit-log<br/>S3 · outputs"]
         subgraph rc_vpc["Target RC VPC"]
             BOUNDARY_RC["ZOA boundary<br/>ECS Fargate + ECS Exec"]
             EB_RC["EventBridge Scheduler"]
@@ -98,6 +98,11 @@ graph TD
     BOUNDARY_RC -->|"zoa run (SigV4)"| API_RC
     BOUNDARY_MC -->|"zoa run (SigV4)"| API_MC
 
+    BOUNDARY_RC -->|"break-glass activate"| API_RC
+    BOUNDARY_MC -->|"break-glass activate"| API_MC
+    BOUNDARY_RC -.->|"kubectl / aws (scoped creds)"| EKS_RC
+    BOUNDARY_MC -.->|"kubectl / aws (scoped creds)"| EKS_MC
+
     EB_RC -->|"1m rec / 5m GC / 5m reaper"| WORKER_RC
     EB_MC -->|"1m rec / 5m GC / 5m reaper"| WORKER_MC
 
@@ -116,11 +121,11 @@ graph TD
 
 ### Authentication & Caller Boundaries
 
-ZOA splits **who may call what** into a **session plane** (laptop → Access → boundary) and a **TA plane** (boundary → API, plus Worker for schedules and async work). Humans never authenticate to the Worker; they reach the fleet only after a boundary session exists.
+ZOA splits **who may call what** into a **session plane** (laptop → Access → boundary) and an **API plane** (boundary → API for TAs and break-glass, plus Worker for schedules and async work). Humans never authenticate to the Worker; they reach the fleet only after a boundary session exists.
 
 ```
-Session plane (laptop)                    TA plane (inside target VPC)
-─────────────────────                     ───────────────────────────
+Session plane (laptop)                    API plane (inside target VPC)
+─────────────────────                     ─────────────────────────────
 
 Central Account → Access invoker role       Boundary ECS task role (RunTask)
         │                                              │
@@ -129,7 +134,7 @@ Access Function URL (RC, no VPC)            API Function URL (VPC-attached)
         │                                              │
         ▼                                              ▼
 Access Lambda                               API Lambda  ◄── Worker (EventBridge / self-invoke)
-sessions · targets · RunTask                zoa run · audit reads · streaming
+sessions · targets · RunTask                zoa run · break-glass · audit · streaming
 ```
 
 #### ZOA Access Lambda (session plane)
@@ -148,23 +153,23 @@ Access resource policy + invoker role constrain **session APIs** (start, join cr
 
 The boundary is the handoff between session plane and TA plane. The task role is scoped to that VPC's API Function URL and supporting AWS APIs; it cannot call Access or mutate session rows.
 
-Session logging: container stdout → `/ecs/<cluster_id>/zoa-boundary`; ECS Exec transcripts → `.../zoa-boundary/ssm-sessions` ([session logging](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-logging.md)). **Session enforcement:** Worker **reaper** (every 5m) runs **deadline**, **stale creating**, then **idle** (see [session reaper](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md)). Lambda env names and defaults: [ZOA `pkg/config`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/implementation.md#pkgconfig--environment-configuration) and [timeout tuning — boundary sessions](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/timeout-tuning.md#access-lambda-and-boundary-sessions).
+Session logging: container stdout → `/ecs/<cluster_id>/zoa-boundary`; ECS Exec transcripts → `.../zoa-boundary/ssm-sessions` ([session logging](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-logging.md)). **Session enforcement:** Worker **reaper** (every 5m) runs **deadline**, **stale creating**, then **idle** (see [session reaper](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md)). Lambda env names and defaults: [platform implementation — env config](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/implementation.md#pkgconfig--environment-configuration) and [timeout tuning — boundary sessions](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/trusted-actions/timeout-tuning.md#access-lambda-and-boundary-sessions).
 
-#### Per-VPC API Lambda (TA plane — interactive)
+#### Per-VPC API Lambda (API plane — interactive)
 
-From the boundary shell only, `zoa run` and read-only audit APIs call the local **API** Function URL (`ZOA_API_URL`, IAM auth). The ECS task role provides SigV4 identity. The API records caller ARN on every request and resolves the human operator via the **identity bridge** (task id → DynamoDB session).
+From the boundary shell only, `zoa run`, **break-glass** (`request` / `activate` — **not** laptop-side `kubectl`), and audit APIs call the local **API** Function URL (`ZOA_API_URL`, IAM auth). The ECS task role provides SigV4 identity. The API records caller ARN on every request and resolves the human operator via the **identity bridge** (task id → DynamoDB session) for **TA and break-glass** rows. After **activate**, kube profiles use ephemeral `zoa-bg-<requestId>` RBAC; AWS profiles assume standing `zoa-bg-aws-*` roles via STS. Data-plane use correlates in EKS audit and CloudTrail — see [break-glass evidence](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/evidence.md).
 
-#### Worker Lambda (TA plane — background)
+#### Worker Lambda (API plane — background)
 
-The **Worker** shares the VPC execution role but has **no Function URL** and no laptop callers. EventBridge triggers reconciler (async Job polling, dispatch timeouts, resource GC), GC, and boundary reaper. On MC VPCs it reaches RC DynamoDB/S3 via **`zoa-data-access`** (same role assumption as the API execution role).
+The **Worker** shares the VPC execution role but has **no Function URL** and no laptop callers. EventBridge triggers reconciler (TA dispatch/poll/timeout/GC **and** break-glass grant expiry + kube RBAC hygiene), catch-up GC, and boundary session reaper. On MC VPCs it reaches RC DynamoDB/S3 via **`zoa-data-access`** (same role assumption as the API execution role).
 
 #### Trust separation
 
 A principal with the **Access invoker** role can call all session APIs allowed by IAM (start, list, join, terminate, history). **Join** and **terminate** are **owner-only**: the Access Lambda compares the SigV4 caller identity to the `operator` stored on the session row. Cross-operator **session history** queries are permitted for holders of the invoker role and are **audited**. A compromised invoker still **cannot** run arbitrary TAs against cluster APIs without a boundary task. A **boundary task role** can reach only its VPC's API Lambda (and what TAs allow on EKS/AWS). **Worker** invocations are not operator-initiated — they extend TA lifecycle after API or schedule events.
 
-### Execution Modes (Sync vs Async)
+### Trusted Actions — sync vs async
 
-Each Trusted Action declares its execution mode. The mode determines how the TA runs and where output is generated:
+Each Trusted Action declares its execution mode. The mode determines how the TA runs and where output is generated (break-glass is always interactive on the API plane — not covered here):
 
 |                       | Sync                                                       | Async                                                                           |
 | --------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------- |
@@ -177,7 +182,32 @@ Each Trusted Action declares its execution mode. The mode determines how the TA 
 
 Both modes create per-execution K8s RBAC (ServiceAccount + Role + RoleBinding) that is destroyed after completion. For `kube-api` scope TAs, the Lambda uses SA impersonation (`rest.ImpersonationConfig`) so the K8s audit log reflects only the declared RBAC — not the Lambda's own broad permissions. For async mode, a scoped STS Secret is also created (S3 upload-only credentials restricted to the execution's prefix via session policy). For `aws-api` scope TAs, dedicated IAM roles (`zoa-aws-read` / `zoa-aws-write`) are assumed per-execution via STS with a session policy scoped to the specific TA's declared permissions.
 
-> For full sequence diagrams of both modes, see [Implementation Details](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/implementation.md).
+> For dispatch flow, ephemeral K8s objects, and output paths, see [Trusted Actions — execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/trusted-actions/execution.md).
+
+### Break-glass profiles
+
+Break-glass is **always interactive on the API Lambda** (no Worker dispatch path like async TAs). The **Worker** only reconciles grant expiry and kube RBAC GC after the operator finishes. Terraform provisions standing AWS roles per VPC (`zoa-bg-aws-{read,write,elevated}` in `modules/zoa-lambda/breakglass_iam.tf`); kube scope creates **per-request** RBAC on **activate**.
+
+| Phase        | Where      | Flow                                                                                                                                                                                                                           |
+| ------------ | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Request**  | API        | Boundary `zoa breakglass request <profile> --reason` → DynamoDB row                                                                                                                                                            |
+| **Approval** | API/Access | Shipped profiles: `approval: none` (auto-active in same request). Peer flow when catalog requires it — [approval workflow](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/approval-workflow.md) |
+| **Activate** | API        | Boundary `zoa breakglass activate <id>` → STS or kube impersonation                                                                                                                                                            |
+| **Use**      | Boundary   | Stock `kubectl` / `aws` with time-boxed creds in the shell                                                                                                                                                                     |
+| **Expiry**   | Worker     | Reconciler/GC: lifecycle `expired`, tear down `zoa-bg-<requestId>`                                                                                                                                                             |
+
+Every **`zoa breakglass request`** requires **`--reason`** (same accountability model as session start and `zoa run`). After **activate**, credentials are **time-boxed** (elevated profiles default to a **1h** grant; read/write use longer catalog TTLs). Data-plane use correlates as **`zoa-bg-<request-id>`** in EKS audit and CloudTrail — [evidence](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/evidence.md).
+
+| Profile             | Scope | Type     | Credential after `activate`                                 |
+| ------------------- | ----- | -------- | ----------------------------------------------------------- |
+| **`kube_read`**     | Kube  | Read     | Impersonated SA + read ClusterRole                          |
+| **`kube_write`**    | Kube  | Write    | Impersonated SA + write ClusterRole                         |
+| **`kube_elevated`** | Kube  | Elevated | Impersonated SA + elevated ClusterRole; secrets read + exec |
+| **`aws_read`**      | AWS   | Read     | STS → ReadOnlyAccess role                                   |
+| **`aws_write`**     | AWS   | Write    | STS → ReadOnlyAccess role + infra reboot/stop               |
+| **`aws_elevated`**  | AWS   | Elevated | STS → PowerUser with ZOA immutability denies                |
+
+Catalog, restrictions, and authoring: [break-glass README](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/README.md), [authoring](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/authoring.md). Full activate and shell wiring: [execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/execution.md).
 
 ### Per-VPC Isolation
 
@@ -185,11 +215,12 @@ Each cluster's ZOA is fully independent — Lambdas, boundary ECS, and EventBrid
 
 ### Worker reconciler (scheduled)
 
-The **Worker** runs on three EventBridge schedules (reconciler 1m, GC 5m, boundary reaper 5m). The 1m **reconciler** tick is the async TA control loop:
+The **Worker** runs on three EventBridge schedules (reconciler 1m, GC 5m, boundary reaper 5m). Each tick runs **TA**, then **break-glass**, then (on the reaper route only) **sessions** — distinct `pillar` labels in logs (`ta`, `breakglass`, `sessions`).
 
 - **Sync TAs** run entirely in the **API** Lambda during `zoa run` — the Worker is not on that path.
 - **Async TAs**: the API creates the execution record and dispatches the K8s Job; the reconciler polls Job status, applies timeouts, and drives GC of per-execution RBAC and artifacts.
-- The codebase also supports self-invoke fan-out for `status=approved` executions (reserved for a future approval workflow; product TAs today auto-dispatch and approval APIs are not enabled).
+- **Break-glass**: interactive request/activate/credentials run on the **API**; the Worker expires grants, removes `zoa-bg-<id>` kube RBAC after expiry, and orphan-GCs stale SA objects (same reconciler/GC cadence as TA).
+- Self-invoke fan-out for `status=approved` **TA** executions is implemented for a future peer-approval workflow; v1 TAs auto-dispatch. Break-glass v1 profiles use API auto-approve; laptop `zoa approve` for BG is wired on Access for future policy.
 
 Reconciler, GC, reaper, and any self-invokes share the Worker function's concurrency pool; when the pool is busy, Lambda queues additional invocations until capacity is available.
 
@@ -230,6 +261,7 @@ terraform/modules/zoa-access/   → Session control plane (RC only)
 | DynamoDB (executions)        | PK=`executionId`. GSIs: `target-status-index`, `date-bucket-index`. TTL 365d (`DYNAMODB_TTL_DAYS`). On-demand billing, PITR (non-ephemeral), deletion protection (non-ephemeral).                                                                                                                     |
 | DynamoDB (audit)             | PK=`accountId`, SK=`timestamp`. GSI: `date-bucket-index`. TTL 365d. Every audited API call.                                                                                                                                                                                                           |
 | DynamoDB (boundary sessions) | PK=`sessionId`. GSIs: `task-id-index` (identity bridge), `target-status-index` (reaper, per `targetCluster`), `date-bucket-index` (list/history). TTL 365d. See `terraform/modules/zoa/dynamodb.tf`.                                                                                                  |
+| DynamoDB (break-glass)       | PK=`requestId`. GSIs: `target-status-index`, `date-bucket-index`. TTL 365d. Grant lifecycle (`pending` → `active` → `expired` / `denied`); Worker hygiene for expired kube grants.                                                                                                                    |
 | S3 bucket                    | `{regional_id}-zoa-outputs-{account_id}`. KMS-SSE, versioning, lifecycle (Intelligent-Tiering 30d, expire 365d). Stores output.json and execution.log per execution.                                                                                                                                  |
 | KMS key                      | Symmetric CMK for DynamoDB, S3, boundary + Lambda CloudWatch Logs, ECS Exec session encryption. Key policy: Lambda, `zoa-aws-*`, `zoa-boundary-*`, and CloudWatch Logs service (RC + cross-account MC). See `modules/zoa/kms.tf`.                                                                     |
 | ECR repository               | **Lambda image only** (`zoa-lambda`), mirrored from Quay via skopeo in `modules/zoa`. Runner and boundary images are referenced by tag from the source registry (Konflux/Quay), not stored in this ECR repo. Lifecycle retains last 20 lambda images. Cross-account pull policy scoped to MC OU path. |
@@ -242,17 +274,18 @@ Each target VPC (RC and every MC) gets one instance of this module. It deploys t
 
 **TA plane (Lambdas)**
 
-| Resource                    | Details                                                                                                                                                                                                                                                    |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| API Lambda                  | Function URL (`AWS_IAM` auth type), invoke mode `RESPONSE_STREAM`, x86_64 container from ECR, VPC-attached to private subnets, 512MB memory.                                                                                                               |
-| Worker Lambda               | No Function URL. EventBridge-triggered + self-invoke. Same image, VPC, memory.                                                                                                                                                                             |
-| IAM execution role (shared) | Single role for API + Worker in the VPC. **RC**: direct DynamoDB/S3 in the RC account. **MC**: same APIs after **STS AssumeRole** to `zoa-data-access` in RC. Plus EKS access, TA-scoped `zoa-aws-*` roles, uploader assume, self-invoke, CloudWatch Logs. |
-| IAM: zoa-aws-read           | Per-TA scoped role for AWS read operations (EKS DescribeCluster, EC2 DescribeInstances/VPCs/Subnets/SecurityGroups). Assumed per-execution via STS.                                                                                                        |
-| IAM: zoa-aws-write          | Per-TA scoped role for AWS write operations. Grows incrementally as write TAs are added.                                                                                                                                                                   |
-| SQS DLQ                     | Dead letters for Worker async failures. SSE-SQS, 14-day retention. One per Lambda pair.                                                                                                                                                                    |
-| EKS access entry            | Grants Lambda execution role access to target EKS cluster with a Kubernetes group for RBAC binding.                                                                                                                                                        |
-| Security group              | Egress to EKS API (443) and AWS service endpoints. No inbound rules (Function URL handles ingress).                                                                                                                                                        |
-| EventBridge Scheduler       | Three schedules on Worker: reconciler (1m), GC (5m), boundary reaper (5m). TA self-invoke (when used) is Lambda-to-Lambda, not a fourth schedule. Reaper requires `sessions_table_name` and boundary ECS cluster ARN.                                      |
+| Resource                    | Details                                                                                                                                                                                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| API Lambda                  | Function URL (`AWS_IAM` auth type), invoke mode `RESPONSE_STREAM`, x86_64 container from ECR, VPC-attached to private subnets, 512MB memory.                                                                                                                        |
+| Worker Lambda               | No Function URL. EventBridge-triggered + self-invoke. Same image, VPC, memory.                                                                                                                                                                                      |
+| IAM execution role (shared) | Single role for API + Worker in the VPC. **RC**: direct DynamoDB/S3 in the RC account. **MC**: same APIs after **STS AssumeRole** to `zoa-data-access` in RC. Plus EKS access, TA-scoped `zoa-aws-*` roles, uploader assume, self-invoke, CloudWatch Logs.          |
+| IAM: zoa-aws-read           | Per-TA scoped role for AWS read operations (EKS DescribeCluster, EC2 DescribeInstances/VPCs/Subnets/SecurityGroups). Assumed per-execution via STS.                                                                                                                 |
+| IAM: zoa-aws-write          | Per-TA scoped role for AWS write operations. Grows incrementally as write TAs are added.                                                                                                                                                                            |
+| IAM: break-glass (kube/aws) | Standing `zoa-bg-aws-{read,write,elevated}` roles (RC only for write mutations policy). API assumes into these per grant; kube scope provisions ephemeral `zoa-bg-<requestId>` RBAC on activate.                                                                    |
+| SQS DLQ                     | Dead letters for Worker async failures. SSE-SQS, 14-day retention. One per Lambda pair.                                                                                                                                                                             |
+| EKS access entry            | Grants Lambda execution role access to target EKS cluster with a Kubernetes group for RBAC binding.                                                                                                                                                                 |
+| Security group              | Egress to EKS API (443) and AWS service endpoints. No inbound rules (Function URL handles ingress).                                                                                                                                                                 |
+| EventBridge Scheduler       | Three schedules on Worker: reconciler (1m), GC (5m), boundary reaper (5m). TA self-invoke (when used) is Lambda-to-Lambda, not a fourth schedule. Lambdas require `EXECUTION_TABLE`, `SESSIONS_TABLE`, and `BREAKGLASS_TABLE`; reaper uses sessions + boundary ECS. |
 
 **Boundary (ECS Fargate)**
 
@@ -273,11 +306,11 @@ Operator workflows: [ZOA repo — Boundary](https://github.com/openshift-online/
 
 ### `modules/zoa-access/` — Session Control Plane (RC only)
 
-| Resource       | Details                                                                                                                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Access Lambda  | Same `zoa-lambda` image, `HANDLER_MODE=access`, **no VPC attachment**. Function URL with `AWS_IAM` auth (no API Gateway). Manages sessions, RunTask, discovery.                                                                    |
-| Invoker role   | Central-account-trusted role; SREs assume via Central Account to call the Function URL.                                                                                                                                            |
-| SSM parameters | **Central** (`aws.central_deployments` + replica): `/zoa/deployments/<deployment_name>` (Function URL + invoker). **RC**: reads/writes target rows under `TARGETS_SSM_PREFIX` (`/zoa/targets/<deployment>/…`) for `session start`. |
+| Resource       | Details                                                                                                                                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Access Lambda  | Same `zoa-lambda` image, `HANDLER_MODE=access`, **no VPC attachment**. Function URL with `AWS_IAM` auth (no API Gateway). Manages sessions, RunTask, discovery; DynamoDB on sessions + break-glass (laptop approve/reject route for future peer policy). |
+| Invoker role   | Central-account-trusted role; SREs assume via Central Account to call the Function URL.                                                                                                                                                                  |
+| SSM parameters | **Central** (`aws.central_deployments` + replica): `/zoa/deployments/<deployment_name>` (Function URL + invoker). **RC**: reads/writes target rows under `TARGETS_SSM_PREFIX` (`/zoa/targets/<deployment>/…`) for `session start`.                       |
 
 The Access Lambda execution role (`aws_iam_role.access_lambda`) is **created** in `zoa-lambda` (RC instance) and **used** by `zoa-access` — this split keeps the trust relationship in the same apply graph as the boundary task definitions it needs to reference.
 
@@ -300,7 +333,7 @@ Access Lambda sets **`Component`** and **`function`** on boundary **ECS tasks** 
 
 Operational tuning (Lambda timeouts and reserved concurrency, session max duration / idle / stale-creating windows, boundary task size, DynamoDB TTL, FedRAMP log retention floors) is declared in `config/<environment>/defaults.yaml` (for example `zoa_boundary_session_idle_timeout_seconds`, `zoa_boundary_session_stale_creating_seconds`, `zoa_boundary_session_max_duration_hours`) and rendered into pipeline Terraform inputs. Terraform modules map those keys to **Lambda environment variables** and ECS task definitions — see [`terraform/modules/zoa-lambda/README.md`](../../terraform/modules/zoa-lambda/README.md), [`terraform/modules/zoa-access/README.md`](../../terraform/modules/zoa-access/README.md), and [`config/defaults.yaml`](../../config/defaults.yaml).
 
-**Do not duplicate the runtime env catalog here.** The authoritative list of `SESSION_*` and other process env vars (names, defaults, `HANDLER_MODE` scope) lives in the ZOA repository: [`docs/architecture/implementation.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/implementation.md#pkgconfig--environment-configuration) and [`docs/architecture/timeout-tuning.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/timeout-tuning.md#access-lambda-and-boundary-sessions). Session reaper behavior: [`docs/boundary/session-reaper.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md).
+**Do not duplicate the runtime env catalog here.** The authoritative list of `SESSION_*` and other process env vars (names, defaults, `HANDLER_MODE` scope) lives in the ZOA repository: [`docs/platform/implementation.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/implementation.md#pkgconfig--environment-configuration) and [`docs/trusted-actions/timeout-tuning.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/trusted-actions/timeout-tuning.md#access-lambda-and-boundary-sessions). Session reaper behavior: [`docs/boundary/session-reaper.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md). Worker schedules (TA + break-glass + sessions): [`docs/platform/worker-routes.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/worker-routes.md).
 
 ## Security Model
 
@@ -308,20 +341,21 @@ Operational tuning (Lambda timeouts and reserved concurrency, session max durati
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | API authentication     | Function URL with `AWS_IAM` auth type — requires valid SigV4 signature from caller                                                                                                                                                                                                             |
 | Caller identity        | Extracted from SigV4: Account ID, Caller ARN, operator name (from session name). Recorded on every execution.                                                                                                                                                                                  |
-| Identity bridge        | Boundary callers: ECS task ARN → DynamoDB session lookup → human operator. TA audit attributes the person, not the task role.                                                                                                                                                                  |
+| Identity bridge        | Boundary callers: ECS task ARN → DynamoDB session lookup → human operator. TA and break-glass audit attribute the person, not the task role ([identity bridge](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/identity-bridge.md)).                             |
 | Session isolation      | Access API binds sessions to the SigV4 operator; `session join` / `session terminate` are owner-only. ECS Exec uses credentials scoped to one task.                                                                                                                                            |
 | Network isolation      | Lambda runs inside the target VPC (private subnets only). Boundary ECS in same VPC. No public endpoints.                                                                                                                                                                                       |
 | Cross-account data     | MC `*-zoa-lambda` roles **STS AssumeRole** to RC `zoa-data-access` for DynamoDB and S3 (trust: MC OU path + `PrincipalArn` `*-zoa-lambda`). RC **S3 bucket policy** separately allows scoped cross-account `PutObject` from MC `*-zoa-job` and `zoa-aws-*` roles under the same OU conditions. |
 | TA-scoped permissions  | Separate `zoa-aws-read` and `zoa-aws-write` IAM roles assumed per execution via STS session policy                                                                                                                                                                                             |
 | K8s RBAC per execution | Per-execution ServiceAccount (`zoa-runner-<exec-id>`) with minimal Role from TA template                                                                                                                                                                                                       |
+| Break-glass RBAC       | Per-grant kube objects `zoa-bg-<requestId>`; Worker GC after expiry. AWS scope uses standing break-glass IAM roles + STS session credentials (no per-request IAM entities).                                                                                                                    |
 | Encryption at rest     | KMS for DynamoDB + S3 + CloudWatch Logs; SQS server-side encryption (SSE-SQS) for DLQ                                                                                                                                                                                                          |
 | Session audit          | ECS Exec transcripts → CloudWatch `.../zoa-boundary/ssm-sessions` (KMS). Container stdout → `/ecs/<cluster>/zoa-boundary`.                                                                                                                                                                     |
 | Session enforcement    | Worker reaper: deadline, stale `creating`, then idle. Deadlines set at session start, not modifiable from inside the container. Detail: [session reaper](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md).                                     |
 | Audit trail            | Every API call → DynamoDB audit table. Every execution → DynamoDB executions table. Logs → CloudWatch (365d).                                                                                                                                                                                  |
-| Reason enforcement     | Every execution requires a tagged reason (Jira/PD ticket format, e.g. `PROJECT-123`). Validated at API level.                                                                                                                                                                                  |
+| Reason enforcement     | Session start, every `zoa run`, and every `zoa breakglass request` require a tagged reason (Jira/PD ticket format). Validated on Access (sessions) and API (TAs, break-glass).                                                                                                                 |
 | EKS circuit breaker    | Trips after 3 consecutive EKS API failures within 30s; fast-fails for 60s to prevent timeout exhaustion. See [`circuit_breaker.go`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/pkg/executor/circuit_breaker.go).                                                          |
 
-For the full security model (threat model, SA isolation strategies, RBAC design), see [Implementation Details](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/architecture/implementation.md) in the ZOA repository.
+For contributor-oriented package layout and safety controls, see [platform implementation](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/implementation.md). Pillar execution and RBAC detail: [Trusted Actions execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/trusted-actions/execution.md), [break-glass execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/break-glass/execution.md).
 
 ## Deployment Flow
 
@@ -361,13 +395,13 @@ Two Grafana dashboards: **Lambda** (infrastructure) and **ZOA** (unified service
 
 ### Source of Truth
 
-| What                         | Location                                                                                                         |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Recording rules and alerts   | [`alerting-rules/templates/zoa.yaml`](../../argocd/config/regional-cluster/alerting-rules/templates/zoa.yaml)    |
-| Dashboard                    | [`grafana/dashboards/zoa/zoa.json`](../../argocd/config/regional-cluster/grafana/dashboards/zoa/zoa.json)        |
-| YACE scrape config (RC)      | [`cloudwatch-exporter/values.yaml` (RC)](../../argocd/config/regional-cluster/cloudwatch-exporter/values.yaml)   |
-| YACE scrape config (MC)      | [`cloudwatch-exporter/values.yaml` (MC)](../../argocd/config/management-cluster/cloudwatch-exporter/values.yaml) |
-| EMF metrics catalog and logs | [ZOA observability docs](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/observability.md)  |
+| What                         | Location                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Recording rules and alerts   | [`alerting-rules/templates/zoa.yaml`](../../argocd/config/regional-cluster/alerting-rules/templates/zoa.yaml)            |
+| Dashboard                    | [`grafana/dashboards/zoa/zoa.json`](../../argocd/config/regional-cluster/grafana/dashboards/zoa/zoa.json)                |
+| YACE scrape config (RC)      | [`cloudwatch-exporter/values.yaml` (RC)](../../argocd/config/regional-cluster/cloudwatch-exporter/values.yaml)           |
+| YACE scrape config (MC)      | [`cloudwatch-exporter/values.yaml` (MC)](../../argocd/config/management-cluster/cloudwatch-exporter/values.yaml)         |
+| EMF metrics catalog and logs | [ZOA observability docs](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/observability.md) |
 
 ## Cost
 
