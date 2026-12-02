@@ -270,11 +270,6 @@ BASTION_PF_BASTION_PIDS=()
 bastion_port_forward_cleanup() {
     local pid
     for pid in ${BASTION_PF_SSM_PID:+"${BASTION_PF_SSM_PID}"} "${BASTION_PF_BASTION_PIDS[@]}"; do
-        # `aws ssm start-session` / `aws ecs execute-command` spawn
-        # session-manager-plugin as a child and block on it rather than
-        # exec'ing into it. SIGTERM on the tracked PID alone leaves that
-        # child orphaned, still holding our stdout fd (the CI log pipe)
-        # open indefinitely.
         pkill -P "${pid}" -f session-manager-plugin 2>/dev/null || true
         kill "${pid}" 2>/dev/null || true
         wait "${pid}" 2>/dev/null || true
@@ -320,7 +315,8 @@ bastion_port_forward() {
     echo "==> [bastion] kubectl port-forward svc/${k8s_svc} ${remote_port}:${k8s_svc_port} -n ${k8s_ns}"
     aws ecs execute-command --cluster "${ecs_cluster}" --task "${task_id}" --container bastion \
         --interactive \
-        --command "kubectl port-forward svc/${k8s_svc} ${remote_port}:${k8s_svc_port} -n ${k8s_ns} --address 0.0.0.0" &
+        --command "kubectl port-forward svc/${k8s_svc} ${remote_port}:${k8s_svc_port} -n ${k8s_ns} --address 0.0.0.0" \
+        >/dev/null 2>&1 &
     BASTION_PF_BASTION_PIDS+=($!)
 
     echo "==> Waiting for kubectl port-forward to be ready..."
@@ -330,6 +326,7 @@ bastion_port_forward() {
     aws ssm start-session \
         --target "${target}" \
         --document-name AWS-StartPortForwardingSession \
-        --parameters "{\"portNumber\":[\"${remote_port}\"],\"localPortNumber\":[\"${local_port}\"]}" &
+        --parameters "{\"portNumber\":[\"${remote_port}\"],\"localPortNumber\":[\"${local_port}\"]}" \
+        >/dev/null 2>&1 &
     BASTION_PF_SSM_PID=$!
 }
