@@ -171,11 +171,11 @@ spec:
         targetRevision: '{{ .metadata.annotations.git_revision }}'
       # A ref-only source with an empty path generates no resources.
       # cert-manager, loki, and Argo CD supply paths here to render Kustomize
-      # operands. Regional monitoring patches cert-manager hook metadata.
+      # operands. Monitoring patches cert-manager hook metadata in both cluster types.
       - repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: operand
-        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (and (eq .metadata.labels.cluster_type "regional-cluster") (eq .path.basename "monitoring")) }}{{ .path.path }}{{ end }}'
+        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}'
         kustomize: {}
       - repoURL: '{{ .metadata.annotations.git_repo | replace "github.com" "github.com:443" }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'

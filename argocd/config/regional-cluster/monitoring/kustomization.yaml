@@ -1,22 +1,10 @@
-# Render the monitoring Helm chart as a Kustomize operand to mark its
-# cert-manager Issuer and Certificate resources as PreSync hooks.
+# Patch only the four cert-manager resources emitted by kube-prometheus-stack
+# 72.6.2. All other monitoring resources come from the runtime-configured Helm
+# source in the ApplicationSet.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-helmGlobals:
-  chartHome: ..
-helmCharts:
-  - name: monitoring
-    releaseName: monitoring
-    namespace: monitoring
-    includeCRDs: true
-    valuesFile: values.yaml
-    # The chart's tpl'd alert config / external labels require cluster values.
-    valuesInline:
-      global:
-        aws_account_id: "000000000000"
-        aws_region: us-east-1
-        cluster_name: monitoring-kustomize-render
-        cluster_type: regional-cluster
+resources:
+  - resources/cert-manager-resources.yaml
 patches:
   - path: patches/certificate-admission-presync.yaml
   - path: patches/certificate-root-presync.yaml

@@ -2095,7 +2095,7 @@ class TestMainIntegration:
             )
             assert sources[0]["targetRevision"] == expected_revision
             assert sources[1] == {
-                "path": '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (and (eq .metadata.labels.cluster_type "regional-cluster") (eq .path.basename "monitoring")) }}{{ .path.path }}{{ end }}',
+                "path": '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}',
                 "repoURL": "{{ .metadata.annotations.git_repo }}",
                 "targetRevision": expected_revision,
                 "ref": "operand",
@@ -2186,27 +2186,47 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
-    def test_regional_monitoring_kustomize_presync_hooks(self):
-        monitoring = REAL_ARGOCD_CONFIG_DIR / "regional-cluster/monitoring"
-        kustomization = load_yaml(monitoring / "kustomization.yaml")
-        chart = kustomization["helmCharts"][0]
-        assert chart["name"] == "monitoring"
-        assert chart["releaseName"] == "monitoring"
-        assert chart["namespace"] == "monitoring"
-        assert chart["valuesFile"] == "values.yaml"
-        assert chart["valuesInline"]["global"]["cluster_name"]
-
-        patches = {patch["path"] for patch in kustomization["patches"]}
+    def test_monitoring_kustomize_presync_hooks(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
             "patches/certificate-root-presync.yaml",
             "patches/issuer-root-presync.yaml",
             "patches/issuer-self-signed-presync.yaml",
         }
-        assert hook_patches <= patches
-        for patch_path in hook_patches:
-            patch = load_yaml(monitoring / patch_path)
-            assert patch["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
+        expected_resources = {
+            ("Certificate", "monitoring-admission"),
+            ("Certificate", "monitoring-root-cert"),
+            ("Issuer", "monitoring-root-issuer"),
+            ("Issuer", "monitoring-self-signed-issuer"),
+        }
+
+        for cluster_type in ("regional-cluster", "management-cluster"):
+            monitoring = REAL_ARGOCD_CONFIG_DIR / cluster_type / "monitoring"
+            kustomization = load_yaml(monitoring / "kustomization.yaml")
+            assert kustomization["resources"] == ["resources/cert-manager-resources.yaml"]
+            assert "helmCharts" not in kustomization
+
+            resources = list(
+                yaml.safe_load_all((monitoring / kustomization["resources"][0]).read_text())
+            )
+            assert len(resources) == 4
+            assert {
+                (resource["kind"], resource["metadata"]["name"])
+                for resource in resources
+            } == expected_resources
+
+            patches = {patch["path"] for patch in kustomization["patches"]}
+            assert hook_patches <= patches
+            for patch_path in hook_patches:
+                patch = load_yaml(monitoring / patch_path)
+                assert patch["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
+
+            values = load_yaml(monitoring / "values.yaml")
+            assert (
+                values["kube-prometheus-stack"]["prometheusOperator"]["admissionWebhooks"]
+                ["certManager"]["enabled"]
+                is True
+            )
 
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
