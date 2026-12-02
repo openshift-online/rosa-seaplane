@@ -107,6 +107,9 @@ spec:
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:
               kmsKeyArn: '{{ .metadata.annotations.thanos_kms_key_arn }}'
+              receive:
+                replicas: 3
+                replicationFactor: 2
               targetGroup:
                 arn: '{{ .metadata.annotations.thanos_target_group_arn }}'
               queryTargetGroup:
