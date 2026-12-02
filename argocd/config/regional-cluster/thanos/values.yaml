@@ -38,7 +38,7 @@ objectStore:
 
 receive:
   enabled: true
-  # For production, use replicas: 3, replicationFactor: 2
+  # The ThanosReceive CRD only permits replicationFactor values 1, 3, or 5.
   replicas: 1
   replicationFactor: 1
   retention: 2h

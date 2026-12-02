@@ -51,4 +51,4 @@ argo-cd:
       policy.default: role:readonly
 receive:
   replicas: 3
-  replicationFactor: 2
+  replicationFactor: 1
