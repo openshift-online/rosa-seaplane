@@ -1,0 +1,7 @@
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: monitoring-self-signed-issuer
+  namespace: monitoring
+  annotations:
+    argocd.argoproj.io/hook: PreSync

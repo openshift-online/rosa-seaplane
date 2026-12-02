@@ -170,12 +170,13 @@ spec:
         repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
       # A ref-only source with an empty path generates no resources.
-      # cert-manager and loki supply a path here to render the Kustomize
-      # operand; the Helm source above still renders the wrapper.
+      # cert-manager, loki, and Argo CD supply paths here to render Kustomize
+      # operands. Regional monitoring also patches cert-manager hook metadata;
+      # its Helm source above remains authoritative for runtime-valued objects.
       - repoURL: '{{ .metadata.annotations.git_repo }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
         ref: operand
-        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") }}{{ .path.path }}{{ end }}'
+        path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (and (eq .metadata.labels.cluster_type "regional-cluster") (eq .path.basename "monitoring")) }}{{ .path.path }}{{ end }}'
         kustomize: {}
       - repoURL: '{{ .metadata.annotations.git_repo | replace "github.com" "github.com:443" }}'
         targetRevision: '{{ .metadata.annotations.git_revision }}'
