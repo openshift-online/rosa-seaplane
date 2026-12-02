@@ -1,376 +1,117 @@
-# Shared Resource Validation for Seaplane
+# Shared storage validation for Seaplane
 
-**Last Updated Date**: 2026-11-19
+**Last Updated Date**: 2026-12-02
 
 **Status**: Proposed
 
-**Epic**: [ROSAENG-67906](https://redhat.atlassian.net/browse/ROSAENG-67906)
-
-**Design**: [ROSAENG-76410](https://redhat.atlassian.net/browse/ROSAENG-76410)
-
-**Implementation**: [ROSAENG-76411](https://redhat.atlassian.net/browse/ROSAENG-76411)
+**Tracking**: [Epic](https://redhat.atlassian.net/browse/ROSAENG-67906) · [Design](https://redhat.atlassian.net/browse/ROSAENG-76410) · [Implementation](https://redhat.atlassian.net/browse/ROSAENG-76411)
 
 ## Summary
 
-The Platform API and seaplane-operator will check resources against the same
-rules before saving them to PostgreSQL. These checks will come from the resource
-definitions and run in `seaplane-db`, the database library both applications use.
+Generate the storage schema from two inputs in Git: internal Go types define the JSON shape; Seaplane-owned YAML defines allowed values and changes. Publish versioned schemas in PostgreSQL. The API and operator validate in their shared `seaplane-db` Go library; PostgreSQL guards the commit against stale schema and object revisions.
 
 ## Context
 
-- **Problem Statement**: The resource definitions already describe allowed fields,
-  values, and changes. Kubernetes normally enforces these rules, but Seaplane saves
-  resources directly to PostgreSQL. Some checks exist in the API, but operator
-  writes do not pass through them. Maintaining separate checks also makes it
-  easy for the code and definitions to disagree.
-- **Constraints**:
-  - Keep PostgreSQL as the database. Do not add a Kubernetes API server or a
-    separate validation service.
-  - Apply the same rules to API and operator writes.
-  - Validate Seaplane resources, not the HyperShift resources generated from them.
-  - Reject outdated updates.
-  - Keep configuration and status changes separate.
-  - Allow cleanup during deletion.
-  - Keep permission checks and rules about customer-editable fields in the API.
+Operator writes bypass API handler checks. Neither the public request nor the complete rendered HyperShift resource describes exactly what is valid in storage. For example, a stored NodePool can have an empty image and inherit its parent Cluster’s image when rendered.
 
-- **Assumptions**: Normal API and operator writes go through `seaplane-db`.
-  Validation rules ship with the applications. Direct database access remains
-  restricted to trusted administrators and tools.
+This covers Cluster, NodePool, OidcConfig, DNSReservation, Placement, ManagementCluster and Index in `seaplane.io/v1alpha1`. Identify types by group/version/kind. Exclude only the saved rendered `hypershift.openshift.io/v1beta1` HostedCluster and NodePool; otherwise a missing or invalid schema blocks the write. Normal writes use the library. Direct administrator SQL is a trusted bypass, not subject to Go validation.
 
-This design covers Cluster, NodePool, OidcConfig, DNSReservation, Placement,
-ManagementCluster, and Index in `seaplane.io/v1alpha1`. It excludes the saved
-copies of generated HostedCluster and NodePool resources in
-`hypershift.openshift.io/v1beta1`.
-
-## Architecture
-
-### Where Validation Runs
-
-Both applications already use `seaplane-db` to save resources. Put validation
-there, just before a write can change the database or send a change notification.
+## Build and release
 
 ```mermaid
 flowchart LR
-    API["Platform API<br/>checks requests and permissions"]
-    OP["seaplane-operator<br/>updates resources"]
-
-    subgraph DBClient["Shared database library: seaplane-db"]
-        PREPARE["Prepare resource to save"]
-        CHECK["Check fields, rules<br/>and ownership"]
-        SAVE["Save only if ID and<br/>version still match"]
-        PREPARE --> CHECK
-        CHECK -->|valid| SAVE
-    end
-
-    PG[(PostgreSQL)]
-    API --> PREPARE
-    OP --> PREPARE
-    SAVE --> PG
+    G[Internal Go types] --> B[CI: generate and test CRD]
+    Y[Seaplane YAML rules] --> B
+    B --> P[CD: publish r2]
+    P --> C{Compatible?}
+    C -->|Yes| A[Activate r2]
+    C -->|No| K[Keep r1 active]
 ```
 
-These checks run inside each application, not in a new service. Each application
-supplies the generated schemas and rules when it starts. The database library
-checks them without importing the Seaplane resource types.
+**Author.** Use one rule file per group/version/kind, keyed by JSON field path. Generate wire types including nested passthrough fields and custom encodings: `spec.maxSurge` can serialize as `2` or `"25%"`. Do not import validation markers or defaults as storage policy. Express requiredness, nullability and limits in OpenAPI, cross-field and transition checks in CEL. Example NodePool input (excerpt):
 
-A schema describes allowed fields and values. Common Expression Language (CEL)
-rules add checks that compare fields or compare the old and new versions of a
-resource. Both kinds of check are needed.
-
-Identify resources by API group, version, and kind, not kind alone: Seaplane and
-HyperShift both have a NodePool type. Only the two HyperShift types listed above
-are excluded. If any other type has no schema, reject the write.
-
-The API still checks who the caller is, what they may change, which features are
-enabled, which fields they may supply, and whether they may use a parent Cluster
-or another account's resource. Shared validation does not replace those checks.
-
-### How the Rules Are Built
-
-Generate schemas from the Go resource definitions, including the imported
-HyperShift types. Do not use the public API schema, which leaves out
-platform-owned fields, or the test CRDs, which have many CEL rules removed.
-CRDs are Kubernetes custom resource definitions.
-
-```mermaid
-flowchart LR
-    DEFS["Go resource definitions"]
-    FULL["Complete generated schemas"]
-    CHANGES["Changes needed for<br/>stored Seaplane resources"]
-    GEN["Generate and check rules"]
-    RULES["Generated schemas and rules"]
-    API["Platform API"]
-    OP["seaplane-operator"]
-
-    DEFS --> FULL
-    FULL --> GEN
-    CHANGES --> GEN
-    GEN --> RULES
-    RULES --> API
-    RULES --> OP
+```yaml
+spec.nodePool.platform.aws.rootVolume.size:
+  anyOf: [{ enum: [0] }, { minimum: 8 }]
+spec:
+  x-kubernetes-validations:
+    - rule: >-
+        !has(oldSelf.internalPoolId) || oldSelf.internalPoolId == '' ||
+        (has(self.internalPoolId) && self.internalPoolId == oldSelf.internalPoolId)
 ```
 
-Some imported rules assume a complete HyperShift resource. Adjust only the rules
-that differ for stored Seaplane resources. Record these changes in JSON Patch,
-a standard format for describing changes to a JSON document. Apply them during
-generation, not while handling a write.
+**Build.** Attach rules to the generated shape. CI emits a CRD document with `openAPIV3Schema`, not Go validators. At `size` the result is an integer (`int64`) with the two alternatives above. Fail on unknown paths, conflicting declarations or invalid nested CEL (including message expressions). Collect all declared rules for a node; never patch an array by index or silently overwrite one rule with another. Review existing constraints before retaining, adapting or retiring them. Public schemas and envtest CRDs remain unchanged. No Kubernetes API server is needed.
 
-Generation must fail if the source schemas no longer match the expected input.
-List which rules stay unchanged and which are replaced. Changes to imported types
-therefore need review; they cannot silently drop checks or allow more values.
-Keep the public API schemas and test CRDs unchanged.
+**Publish, then activate.** Only the release process may publish or activate schemas. Publishing inserts a new immutable CRD revision with a database-assigned ID; it does not change the active pointer for that resource type. The ID identifies the exact published artifact in that database, not a hash of upstream source schemas. Log the type and revision used for each validation failure.
 
-Include ownership checks with the generated rules where CEL cannot read the
-needed labels or owner fields. These checks are described below.
+Before activation, test current records and the JSON **each supported writer would save** on spec and status updates. Typed round trips can change absent fields to empty values. Migrate incompatible data and upgrade incompatible readers/writers first. For a tightening, quiesce writes for the final scan and activation so the scan cannot miss a last incompatible row. Apply the same gate on subsequent releases and rollback. Bootstrap the registry before enabling writers; do not admit a binary that bypasses the revision guard.
 
-Both applications include the same generated rules in their builds and log a
-rule-set ID calculated from their contents. This lets operators confirm which
-rules each application loaded. Rules do not change while an application is
-running; deploying new rules requires an application deployment.
-
-### What Stored Resources Must Contain
-
-Validate Seaplane resources, not the HyperShift resources generated from them.
-The database must not generate a HyperShift resource or fill in defaults just to
-make validation pass.
-
-For example, a Seaplane NodePool can leave its upgrade type and release image
-empty. When the operator generates the HyperShift NodePool, it chooses Replace
-upgrades and uses the parent Cluster's release image.
-
-Only the documented empty or missing values are allowed:
-
-| Stored value                                             | Meaning                                                                                                                    |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Empty NodePool upgrade type                              | Use Replace when generating the HyperShift resource. Upgrade checks must account for that choice. Reject unsupported types |
-| Empty NodePool release image                             | Use the parent Cluster's release image. Release changes remain allowed                                                     |
-| Empty Cluster release image                              | Allow a release image to be supplied later. The database does not choose one                                               |
-| Empty NodePool replacement strategy                      | Use the existing RollingUpdate default. Check any supplied rolling-update settings                                         |
-| Missing Cluster networks or empty etcd mode              | Allow these to be supplied later. Check any supplied networks and etcd settings                                            |
-| Null Cluster services list                               | No list was supplied. Check the contents if a list is supplied                                                             |
-| NodePool root-volume size 0                              | Use the default later. Explicit sizes from 1 to 7 GiB are still invalid                                                    |
-| Cluster with no DNS reservation or allocated hosted name | The platform may set these later. Once set, they cannot change or be removed                                               |
-
-The same set-once rule applies to the account and NodePool parent references.
-Network lists cannot change or disappear once set. The Cluster's OIDC reference
-is fixed at creation, even if it starts empty. OIDC credential rules still
-distinguish a missing field from a field containing an empty string.
-
-Do not treat every zero, false, or null as missing. A replica count of zero and
-an explicit false keep their existing meanings. A field that customers cannot
-change may still need to be set by the operator after creation.
-
-### How Updates Work
-
-Check the data that will actually be saved. Configuration is stored in `spec`;
-what the operator reports about the resource is stored in `status`. Metadata
-holds other information, such as labels and owner details.
-
-| Operation     | Data to check and save                                                                                     |
-| ------------- | ---------------------------------------------------------------------------------------------------------- |
-| Create        | The submitted configuration, status, and labels/other metadata, after existing API or operator preparation |
-| Update        | The submitted configuration and metadata, with the status and deletion time already in the database        |
-| Status update | The submitted status, with the configuration and metadata already in the database                          |
-
-For rules that compare old and new values, CEL calls the old resource `oldSelf`.
-Use the JSON already in the database for that value. Reading it into a Go
-resource type first could add empty fields that were not present before, which
-could change the result of a rule.
-
-Check the same JSON that will be saved. Keep integers as integers when reading
-JSON so large numbers are not rounded. Validation must not add defaults, remove
-fields, or change values to make a resource pass.
+## Validate and commit
 
 ```mermaid
 sequenceDiagram
-    participant Caller as API or operator
-    participant Client as seaplane-db
-    participant PG as PostgreSQL
-    participant Validator as Validator
-
-    Caller->>Client: Update(resource, ID, version)
-    Client->>PG: Read current resource
-    PG-->>Client: Stored JSON, ID and version
-    Note over Client: Reject an outdated ID or version
-    Client->>Validator: Check proposed changes against stored resource
-    alt A rule fails
-        Validator-->>Client: Errors identifying the fields
-        Client-->>Caller: Reject without saving
-    else All rules pass
-        Validator-->>Client: Accepted
-        Client->>PG: Save only if ID and version still match
-        PG-->>Client: Saved, or rejected because the resource changed
-        Client-->>Caller: Result
+    participant L as seaplane-db inside each writer
+    participant P as PostgreSQL
+    alt Platform API
+        L->>P: Fetch active schema before write
+        P-->>L: Schema and revision
+    else Operator
+        Note over L: Watch active revisions; cache compiled validator by type and revision
+    end
+    L->>L: Check candidate JSON, CEL and owner fields
+    opt Cached schema rejects candidate
+        L->>P: Read active revision
+        Note over L: If changed, reload and revalidate before reporting an error
+    end
+    opt Valid candidate
+        L->>P: pgctl_write with checked revision and object preconditions
+        P-->>L: Commit or conflict
     end
 ```
 
-An update must include the resource's unique ID (UID) and the version read from
-the database. If another writer changes the resource, reject the update. The UID
-also prevents an old update from changing a new resource that reused a deleted
-resource's name.
+- **Create:** validate the prepared internal object without defaulting, pruning or rounding integers. Size `7` fails; `0` is stored unchanged. The [NodePool renderer](https://github.com/openshift-online/rosa-seaplane-api/blob/4efc381d/seaplane-operator/internal/render/nodepool.go#L65-L100) supplies the image and root-volume defaults downstream.
+- **Update:** validate the exact candidate against raw stored JSON (`oldSelf`). A spec update keeps stored status and deletion time; a status update keeps stored spec and metadata. Preserve no-op suppression.
+- **Ownership:** separately check that namespace, account label and stored account agree where applicable; protect owner references and immutable ownership labels. NodePool and Placement parent references must agree with the Cluster UID label. DNS/OIDC claim labels remain mutable. Caller permissions, customer-editable fields and parent access stay in the API.
+- **Commit:** serialize the active-revision check with activation, for example by holding a shared lock on the active-pointer row through commit. For updates also require matching object UID and version. If `r2` activates after validation under `r1`, reject, reload and revalidate. On an object conflict, reread, rebuild and recheck permissions. Failed writes neither advance the object version nor notify watchers. PostgreSQL enforces these preconditions, not CEL.
+- **Delete:** mark the stored row, not the caller’s copy. During deletion allow removal of existing finalizers despite unrelated unchanged invalid fields. Preserve all other stored JSON and require the same commit preconditions; this is not a general exemption for old records.
 
-Do not retry an outdated write automatically. The caller must read the resource
-again, rebuild the update, recheck permissions where needed, and validate it
-again. Keep the existing behavior that skips saves when nothing has changed.
-No new database locks or transactions across several resources are needed.
+## Storage acceptance cases
 
-### Ownership and Deletion
+These are implementation test requirements, not a production policy file. Check real serialized objects from both writers; do not treat missing, null, `0`, `false` and `""` as interchangeable.
 
-For account-owned resources, check that the namespace (`account-<id>`), account
-label, and stored account agree. Also protect the recorded owner
-(`ownerReferences`) and ownership labels that must not change. NodePools and
-Placements must identify the same owning Cluster in their owner reference and
-cluster-UID label.
+| Case                                               | Accept                                                                                                                                                             | Reject                                                                     |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| AWS NodePool root volume                           | `0` (default later), `8` GiB or more                                                                                                                               | Negative or `1` through `7`                                                |
+| Cluster autoscaling with `scaleDown`               | Omitted `scaling` or explicit `ScaleUpAndScaleDown`. When omitted, preserve absence in storage; the downstream HostedCluster CRD defaults it on admission.         | `ScaleUpOnly` with `scaleDown`                                             |
+| NodePool replacement strategy with `rollingUpdate` | Missing `strategy`, `""` or `RollingUpdate`; guard presence before reading the value. Check supplied rolling-update settings.                                      | A different explicit strategy with `rollingUpdate`                         |
+| NodePool upgrade mode                              | Empty means `Replace` at render time. Permit empty to remain empty or become explicit `Replace`. Keep an explicit mode fixed.                                      | Empty to `InPlace`, any change of effective mode, or unsupported values    |
+| Release and networks                               | Empty Cluster/NodePool release image; missing Cluster networks or empty etcd mode before provisioning; null services when none supplied. Validate supplied values. | Changing or clearing bound networks or a populated etcd mode               |
+| Stored bindings                                    | Account, parent, DNS reservation and allocated hosted name can be filled when unbound. Cluster OIDC reference is fixed at creation.                                | Reassigning or clearing a binding; changing OIDC reference even from empty |
 
-These checks do not look up the parent or decide whether the caller may use it;
-the API still does that. Labels recording which Cluster currently uses a DNS or
-OIDC resource must remain changeable so controllers can claim and release it.
-
-Delete must use the configuration, status, and metadata already in the database,
-not copies supplied in the delete request. It marks the resource as being
-deleted, or keeps the existing deletion time, and checks the ID and version.
-This fixes the current versioned-delete path, which can also save fields from
-the caller's object.
-
-Finalizers are markers that keep a resource from being fully deleted until its
-cleanup is done. Allow a controller to remove existing finalizers after cleanup,
-even if unchanged fields in an old record fail the new rules. This exception:
-
-- Allows no added finalizers or other intended changes.
-- Preserves the saved configuration, status, and other metadata. Reading and
-  saving the resource must not add empty fields or change anything except the
-  finalizers being removed.
-- Still requires permission checks and matching resource ID/version.
-
-Other updates must follow all the rules. Being created before this change does
-not give a resource a general exemption from validation.
+Cover set-once IDs, OIDC credential presence versus empty string, upgrade budgets across multiple fields, and cleanup-only updates. Prove that an old validator cannot commit after activation, including after a lost watch notification or reconnect. Also test a relaxation: if a stale cached validator rejects a newly valid status update, check the active revision and revalidate against the new schema instead of returning the stale error.
 
 ## Alternatives Considered
 
-1. **Check only in API handlers**: Operator writes would still miss the checks.
-2. **Write separate Go checks for each resource**: Repeats rules already in the
-   definitions and creates two places to maintain them.
-3. **Use schemas without CEL**: Misses rules that compare fields or old and new
-   values.
-4. **Use the full HyperShift schema and add defaults before saving**: Requires
-   values that Seaplane fills in later and changes what gets stored.
-5. **Add a Kubernetes API server**: Adds infrastructure and changes the storage
-   architecture to solve a problem the shared database library can handle.
+- API-only checks miss operator writes. Running full validation in SQL would cover direct SQL callers but require a PostgreSQL-compatible schema/CEL implementation.
+- Bundled schemas require application rollout to change rules. A database watch alone still allows stale writes; the transaction guard is essential.
+- Patching inherited validation arrays ties storage behavior to upstream rule order. Hand-authoring the full shape duplicates large nested Go types. New Go markers or generated validation functions are unnecessary for this design.
 
 ## Design Rationale
 
-- **Justification**: Both applications already use `seaplane-db`, so adding
-  checks there covers both without adding a service or resource-specific SQL
-  rules. Reuse Kubernetes' schema and CEL libraries rather than writing another
-  version of those rules. Check stored Seaplane resources as they are; do not
-  turn a database write into a request to generate HyperShift configuration.
-- **Evidence**: The schema audit found 301 CEL rules in the complete definitions,
-  but only 20 in the test CRDs. Basic Cluster and NodePool creates fail against
-  the complete rules without the Seaplane-specific adjustments. The proposed
-  adjustments pass those examples and focused tests of allowed and forbidden
-  changes. Database integration and production performance are not yet verified.
-- **Comparison**: This covers operator writes that API-only checks miss, without
-  duplicating rules or adding a Kubernetes API server. It also avoids filling
-  stored resources with HyperShift defaults before saving.
+Keep the serialized shape aligned with the internal types while letting Seaplane own deferred fields and update semantics. Reuse the Kubernetes schema/CEL libraries in Go without registering the CRDs. Verify shape-only generation on NodePool before extending it to all types; the current envtest generator is not a storage-schema generator.
 
 ## Consequences
 
 ### Positive
 
-- API and operator writes use the same rules.
-- Rules stay tied to the resource definitions, with documented differences for
-  the objects Seaplane stores.
-- The database does not need to generate HyperShift resources or fix invalid
-  input before saving it.
-- Rejected writes leave records and versions unchanged and send no change
-  notifications. Errors identify the fields that failed.
+Compatible rule changes need no application redeploy. API and operator writes must pass the active rules without forcing HyperShift defaults into storage.
 
 ### Negative
 
-- Kubernetes validation libraries add dependencies, startup work, and CPU/memory
-  use. The production impact has not been measured.
-- Changes to imported resource types require review of the Seaplane-specific
-  adjustments. Passing validation does not guarantee that the operator can
-  finish its work; required AWS resources, for example, might not be available.
-- Existing records may fail the new rules. They must be checked and repaired
-  before validation is enabled, or normal updates could stop working.
-- Initial deployment needs a period with API and operator writes stopped, so old
-  application versions cannot save invalid records during the switch.
+We must maintain the schema generator, release checks and revision-aware write path. A stricter rule can block otherwise unrelated status updates. Measure schema fetches, status reads, compilation, validation latency and activation-lock contention with representative objects before enabling enforcement.
 
 ## Cross-Cutting Concerns
 
-### Reliability
+Fail closed on unavailable schemas, invalid CEL or exhausted evaluation budgets. Rebuild the operator cache at startup and refresh on reconnect; never skip validation because the watch is late. Bound CEL work, honor cancellation and reject objects larger than 3 MiB. Report invalid fields without rejected values or secret-derived messages; distinguish infrastructure errors from invalid input. Preserve API validation responses (422 for Cluster/NodePool, 400 for OIDC/DNS).
 
-- **Scalability**: Each API and operator process runs its own checks. Adding
-  replicas does not require a separate validation service or coordination
-  between validators.
-- **Observability**: Log the rule-set ID so failures can be traced to the rules
-  in use.
-- **Resiliency**: Load schemas and prepare all CEL rules before accepting work.
-  A missing schema or broken rule must stop startup, not disable validation.
-  Check rules inside objects and lists, including rules that build error
-  messages. Report database failures and cancelled requests separately from
-  invalid-resource errors.
-- **Tests**: Prove that rejected writes leave records unchanged, configuration and
-  status updates stay separate, outdated writes are rejected, and cleanup cannot
-  change unrelated fields. Also test missing fields, null, empty strings, zero,
-  and false without treating them as interchangeable.
-
-### Security
-
-- Keep existing checks on caller identity, permissions, customer-editable fields,
-  and account ownership. Passing validation does not grant permission to write.
-- Return field names and safe explanations, not rejected values or messages
-  calculated from secret data. Keep the existing API error format: HTTP 422 for
-  Cluster/NodePool validation errors and HTTP 400 for OIDC/DNS validation errors.
-- This protects application writes. It does not prevent an administrator with
-  direct database access from bypassing the applications.
-
-### Performance
-
-- Prepare the rules once at startup and reuse them for writes. No extra service
-  call is needed.
-- Regular updates already read the stored resource. Status validation needs an
-  additional read to get the configuration being checked. Measure the added
-  database and validation time with representative resources before deployment.
-- Use Kubernetes' existing limits on the work a CEL rule and a whole-resource
-  check can use. Stop checks when the request is cancelled, and reject resources
-  larger than 3 MiB.
-- Kubernetes may reject a CRD if it predicts that its rules would take too much
-  work. Some imported rules fail that check. Seaplane does not register these
-  CRDs, so report this during generation rather than removing rules or raising
-  work limits. Actual validation still has work limits.
-
-### Cost
-
-- No new service or database infrastructure is needed. Costs are application
-  CPU/memory, database reads where needed, and maintaining the rule adjustments.
-- Binary size, startup time, and write latency still need measurement.
-
-### Operability
-
-- Before turning on validation, check a copy of the current database records
-  taken at one point in time. Check both the saved JSON and what the client
-  would save if it read and updated each resource without intentional changes.
-  Reading a resource into a Go type can add empty fields; those added fields can
-  make an otherwise unchanged update fail. Check configuration and status
-  updates separately. Report failed resources and fields without printing their
-  values, and repair all active records that fail.
-- For the initial deployment, stop API and operator writes using existing
-  deployment controls. Repeat the check while writes are stopped, deploy both
-  applications with the same rules, and then allow writes again. Reads may also
-  be interrupted. Do not run old versions that skip validation alongside the new
-  versions during this switch.
-- Retrying an unchanged invalid update will not fix it. If a rollback is needed,
-  roll back the applications and their rules together; do not automatically
-  rewrite stored data.
-- Update the database guidelines too. Their current advice to validate in the
-  API will change for these shared checks; API-specific checks will stay in the
-  API.
-
-## Related Documents
-
-- [Regional Control Plane Architecture](regional-control-plane-architecture.md)
-- [seaplane-db Development Guidelines](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/seaplane-db-guidelines.md)
-- [Detailed Storage Schema Policy](assets/shared-resource-validation-policy.json): the exact
-  field-level changes used to generate the rules. This is supporting detail,
-  not required reading to understand the design.
+See the [regional architecture](regional-control-plane-architecture.md) and [database guidelines](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/seaplane-db-guidelines.md). Update the latter when enforcement ships.
