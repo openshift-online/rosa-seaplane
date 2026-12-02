@@ -46,7 +46,6 @@ argo-cd:
       users.anonymous.enabled: 'true'
     rbac:
       policy.default: role:readonly
-thanos:
-  receive:
-    replicas: 3
-    replicationFactor: 2
+receive:
+  replicas: 3
+  replicationFactor: 2
