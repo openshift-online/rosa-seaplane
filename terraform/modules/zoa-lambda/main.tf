@@ -27,6 +27,8 @@ data "aws_region" "current" {}
 
 locals {
   function_prefix = "${var.cluster_id}-zoa"
+  # Unqualified function ARN — used in IAM before aws_lambda_function.api exists (avoids role↔policy↔function cycle).
+  zoa_api_lambda_arn = "arn:aws:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:${local.function_prefix}-api"
 
   common_env = merge({
     EXECUTION_TABLE                   = var.dynamodb_table_name
@@ -48,17 +50,20 @@ locals {
     MAX_CONCURRENT_PER_TARGET         = tostring(var.max_concurrent_per_target)
     ASYNC_SCHEDULING_OVERHEAD_SECONDS = tostring(var.async_scheduling_overhead_seconds)
     LOG_LEVEL                         = var.log_level
+    SESSIONS_TABLE                    = var.sessions_table_name
+    SESSION_IDLE_TIMEOUT_SECONDS      = tostring(var.session_idle_timeout_seconds)
+    SESSION_STALE_CREATING_SECONDS    = tostring(var.session_stale_creating_seconds)
+    BREAKGLASS_TABLE                  = var.breakglass_table_name
+    BREAKGLASS_AWS_READ_ROLE_ARN      = aws_iam_role.zoa_bg_aws_read.arn
+    BREAKGLASS_AWS_WRITE_ROLE_ARN     = aws_iam_role.zoa_bg_aws_write.arn
+    BREAKGLASS_AWS_ELEVATED_ROLE_ARN  = aws_iam_role.zoa_bg_aws_elevated.arn
     }, var.data_access_role_arn != "" ? { DATA_STORE_ROLE_ARN = var.data_access_role_arn } : {},
     var.seaplane_db_endpoint != "" ? {
       SEAPLANE_DB_ENDPOINT = var.seaplane_db_endpoint
       SEAPLANE_DB_NAME     = var.seaplane_db_name
       SEAPLANE_DB_USERNAME = var.seaplane_db_username
     } : {},
-    var.sessions_table_name != "" ? {
-      SESSIONS_TABLE                 = var.sessions_table_name
-      SESSION_IDLE_TIMEOUT_SECONDS   = tostring(var.session_idle_timeout_seconds)
-      SESSION_STALE_CREATING_SECONDS = tostring(var.session_stale_creating_seconds)
-  } : {})
+  )
 
   common_tags = {
     Component = "zoa"
@@ -119,18 +124,16 @@ resource "aws_iam_role_policy" "lambda_dynamodb" {
         "dynamodb:Query",
         "dynamodb:DescribeTable",
       ]
-      Resource = concat(
-        [
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.dynamodb_table_name}",
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.dynamodb_table_name}/index/*",
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.audit_table_name}",
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.audit_table_name}/index/*",
-        ],
-        var.sessions_table_name != "" ? [
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.sessions_table_name}",
-          "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.sessions_table_name}/index/*",
-        ] : [],
-      )
+      Resource = [
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.dynamodb_table_name}",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.dynamodb_table_name}/index/*",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.audit_table_name}",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.audit_table_name}/index/*",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.sessions_table_name}",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.sessions_table_name}/index/*",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.breakglass_table_name}",
+        "arn:aws:dynamodb:${data.aws_region.current.region}:*:table/${var.breakglass_table_name}/index/*",
+      ]
     }]
   })
 }
@@ -207,16 +210,34 @@ resource "aws_iam_role_policy" "lambda_sts" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = "sts:AssumeRole"
-      Resource = compact([
-        var.uploader_role_arn,
-        aws_iam_role.zoa_aws_read.arn,
-        aws_iam_role.zoa_aws_write.arn,
-        var.data_access_role_arn,
-      ])
-    }]
+    Statement = [
+      {
+        Sid    = "AssumeExecutionAndDataRoles"
+        Effect = "Allow"
+        Action = "sts:AssumeRole"
+        Resource = compact([
+          var.uploader_role_arn,
+          aws_iam_role.zoa_aws_read.arn,
+          aws_iam_role.zoa_aws_write.arn,
+          var.data_access_role_arn,
+        ])
+      },
+      {
+        Sid    = "AssumeBreakglassRolesApiOnly"
+        Effect = "Allow"
+        Action = "sts:AssumeRole"
+        Resource = [
+          aws_iam_role.zoa_bg_aws_read.arn,
+          aws_iam_role.zoa_bg_aws_write.arn,
+          aws_iam_role.zoa_bg_aws_elevated.arn,
+        ]
+        Condition = {
+          StringEquals = {
+            "lambda:SourceFunctionArn" = local.zoa_api_lambda_arn
+          }
+        }
+      },
+    ]
   })
 }
 
@@ -644,9 +665,8 @@ resource "aws_iam_role_policy" "lambda_boundary_ecs_reaper" {
 
 # Worker reaper idle: correlate ECS Exec sessions (SSM) and terminal activity (CloudWatch).
 resource "aws_iam_role_policy" "lambda_boundary_reaper_idle" {
-  count = var.sessions_table_name != "" ? 1 : 0
-  name  = "${local.function_prefix}-boundary-reaper-idle"
-  role  = aws_iam_role.lambda.id
+  name = "${local.function_prefix}-boundary-reaper-idle"
+  role = aws_iam_role.lambda.id
 
   policy = jsonencode({
     Version = "2012-10-17"
