@@ -172,8 +172,7 @@ spec:
         targetRevision: '{% if pinned %}{{ pinned }}{% else %}{{ "{{ .metadata.annotations.git_revision }}" }}{% endif %}'
       # A ref-only source with an empty path generates no resources.
       # cert-manager, loki, and Argo CD supply paths here to render Kustomize
-      # operands. Regional monitoring also patches cert-manager hook metadata;
-      # its Helm source above remains authoritative for runtime-valued objects.
+      # operands. Regional monitoring patches cert-manager hook metadata.
       - repoURL: '{{ '{{ .metadata.annotations.git_repo }}' }}'
         targetRevision: '{% if pinned %}{{ pinned }}{% else %}{{ "{{ .metadata.annotations.git_revision }}" }}{% endif %}'
         ref: operand

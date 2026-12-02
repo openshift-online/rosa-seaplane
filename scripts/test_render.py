@@ -2208,13 +2208,6 @@ class TestMainIntegration:
             patch = load_yaml(monitoring / patch_path)
             assert patch["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
 
-        # Preserve resources whose contents vary with ApplicationSet runtime values.
-        runtime_deletes = {
-            "patches/keep-runtime-alertmanager-secret.yaml",
-            "patches/keep-runtime-prometheus.yaml",
-            "patches/keep-runtime-pagerduty-fallback-secret.yaml",
-        }
-        assert runtime_deletes <= patches
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"

@@ -1,6 +1,5 @@
 # Render the monitoring Helm chart as a Kustomize operand to mark its
-# cert-manager Issuer and Certificate resources as PreSync hooks. The main
-# Helm source still owns resources that depend on ApplicationSet runtime values.
+# cert-manager Issuer and Certificate resources as PreSync hooks.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 helmGlobals:
@@ -12,7 +11,6 @@ helmCharts:
     includeCRDs: true
     valuesFile: values.yaml
     # The chart's tpl'd alert config / external labels require cluster values.
-    # Runtime versions of those resources are kept from the main Helm source.
     valuesInline:
       global:
         aws_account_id: "000000000000"
@@ -24,8 +22,3 @@ patches:
   - path: patches/certificate-root-presync.yaml
   - path: patches/issuer-root-presync.yaml
   - path: patches/issuer-self-signed-presync.yaml
-  # These resources are rendered with cluster/runtime values by the main Helm
-  # source. Delete their static duplicates from this Kustomize operand.
-  - path: patches/keep-runtime-alertmanager-secret.yaml
-  - path: patches/keep-runtime-prometheus.yaml
-  - path: patches/keep-runtime-pagerduty-fallback-secret.yaml

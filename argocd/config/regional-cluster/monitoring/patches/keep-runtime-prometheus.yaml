@@ -1,6 +1,0 @@
-apiVersion: monitoring.coreos.com/v1
-kind: Prometheus
-metadata:
-  name: monitoring-prometheus
-  namespace: monitoring
-$patch: delete
