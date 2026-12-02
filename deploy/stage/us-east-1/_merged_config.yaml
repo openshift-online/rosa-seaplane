@@ -424,5 +424,10 @@ applications:
 
 # Per-region fields: Can be overridden at region level in <env>/<region>.yaml
 # These are now part of the regional_cluster stanza above.
+    thanos:
+      receive:
+        replicas: 3
+        replicationFactor: 2
+
 provision_mcs:
   mc01: {}

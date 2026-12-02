@@ -34,6 +34,10 @@ cluster_lifecycle:
 
 applications:
   regional-cluster:
+    thanos:
+      receive:
+        replicas: 3
+        replicationFactor: 2
     seaplane:
       ecrMirror:
         # SSM parameters are provisioned for int in rosa-seaplane-internal.
