@@ -27,6 +27,8 @@ staging-2:
       ...
 ```
 
+> **Status (2026-12-03):** the environments minted today (stage, integration, and the ephemeral dev and CI pools) are all in `us-east-1` and share one payer account and organization, each with its own OU and org-admin role (`rosa-seaplane-internal/infra/environments/*/env.hcl`). No production environment is minted yet.
+
 ## Context
 
 In order to provide a secure but repeatable environment that can be appropriately governed we need to define the structure of how we will group AWS Accounts within our payer-account structure per-environment as well as how to define the criteria for the scope of the individual pipelines. Specific implementation details on the pipelines may change from the illustrative examples contained within this document, but the definition of what pipeline to use for what actions, and which context those pipelines will be running under is the important bits here.
@@ -44,6 +46,8 @@ There are three main classes of pipelines that will run from the central account
 - Account Provisioning
 
 Each of these pipelines should be idempotent. They should be run at regular intervals that will ensure that there is no configuration drift. However as we build these individual pipelines as independent pieces they should be able to be run out-of-band at any time in order to do things like apply updates, create new regions, etc.
+
+> **Status (2026-12-03):** the minting and bootstrapping pipelines are not implemented. Account minting, bootstrap roles and account configuration are Terragrunt units in `rosa-seaplane-internal/infra`, applied by an engineer with `make apply ENV=<env>` (`rosa-seaplane-internal/Makefile`); nothing runs them on a schedule. CI for that repository runs validation and `terraform test` only (`rosa-seaplane-internal/ci/terraform-validate.sh`). The `rosa-seaplane-control-account-minter` role for CodePipeline exists but no pipeline uses it (`rosa-seaplane-internal/infra/modules/control-account/iam-minter.tf`). Regional and Management Cluster provisioning runs from per-cluster CodePipelines triggered by Git pushes, not on a schedule (see [CodePipeline Cluster Lifecycle](codepipeline-cluster-lifecycle.md)).
 
 ### Account Minting Pipeline
 
@@ -159,6 +163,8 @@ sequenceDiagram
 
 - This solution will implement a least-privileged access model, as well as short-lived AWS IAM role credentials for all operations.
 
+> **Status (2026-12-03):** stage, integration and the ephemeral CI pool also have `e2e` IAM users for CI. Their access keys are static and created manually outside Terraform; the users can only `sts:AssumeRole` into the account-admin or CI role (`rosa-seaplane-internal/infra/modules/control-account/e2e-user.tf`, `rosa-seaplane-internal/infra/modules/account-bootstrap-roles/e2e-users.tf`).
+
 ### Performance
 
 - Care should be taken that any pipelines that can run in parallel during new-region creation can be. Our goal is to create a new region within an hour. For example, we can parallelize RC and MC cluster creation using a fan-out pattern, and then come back after those jobs are completed to register the MCs with the seaplane-operator on the RC.
@@ -169,6 +175,8 @@ sequenceDiagram
   - **Account Minting Pipeline**: One run per day per "central account" environment - all static accounts are managed by a single terraform so we run once per day to reconcile and ensure there's no configuration drift. Additional runs when new regions are added or when account-level tags are updated will also be done, but these will be infrequent.
   - **Account Bootstrapping Pipeline**: 1:1 with all managed Accounts, so ~40 Prod AWS regions, ~4 stage AWS regions, 1-2 int regions, and a handful of dev regions \* 6 accounts = ~80-120 pipeline runs per day. Potentially more in the future as we scale regions if this pipeline is reused. Changes are infrequent.
   - **Account Provisioning Pipeline**: 1:1 with all managed Accounts. Estimating ~10 MCs per region with ~1 weekly configuration change, this amounts to ~400 weekly runs (10 MCs × 40 regions). Additional daily reconcile on all other accounts (RC, DR, Log Storage, etc) where changes are much less frequent.
+
+> **Status (2026-12-03):** no daily reconcile runs exist today; see the status note under [Design](#design).
 
 ### Operability
 

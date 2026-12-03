@@ -2,7 +2,9 @@
 
 In ROSA Seaplane, the Regional Cluster and the Management Cluster are private. The only access to them will happen through ZOA processes.
 
-This module creates an **ECS Fargate bastion task definition** that can be used to launch ephemeral bastion containers for accessing private EKS clusters. The bastion shares the ECS cluster created by the `ecs-bootstrap` module. This bastion should only be leveraged in the following scenarios:
+> **Status (2026-12-03):** the bastion is enabled for both RC and MC in the stage, integration and ephemeral configurations (`enable_bastion: true` in `config/<env>/defaults.yaml`). Its task role has an EKS access entry with `AmazonEKSClusterAdminPolicy` (`jumphost-task.tf`).
+
+This module creates an **ECS Fargate bastion task definition** that can be used to launch ephemeral bastion containers for accessing private EKS clusters. The bastion runs in its own dedicated ECS cluster (`<cluster_id>-bastion`), separate from the `ecs-bootstrap` cluster. This bastion should only be leveraged in the following scenarios:
 
 - Emergency break-glass access to the Regional or Management Cluster (note that this is a temporary solution for break-glass that is not adequate since it has no auditing, etc.).
 - Development purposes where a developer needs to access the Regional or Management Cluster for debugging purposes.

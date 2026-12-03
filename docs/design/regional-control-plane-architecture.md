@@ -56,6 +56,8 @@ This means the operator's CRDs are not stored in etcd — PostgreSQL is the sole
 - **Fleet querying**: SQL queries over cluster state (e.g. degraded clusters, clusters by region, placement utilization) without building a separate reporting layer.
 - **Multi-AZ**: RDS synchronous standby provides zero acknowledged-write loss on failover.
 
+> **Status (2026-12-03):** no standby instance is deployed today. The `seaplane-db` module creates an Aurora PostgreSQL cluster with a single writer instance and no reader or standby instance (`terraform/modules/seaplane-db/main.tf`).
+
 For detailed internals (schema, invariants, watch mechanism, race catalog), see [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md).
 
 ## Alternatives Considered

@@ -151,6 +151,8 @@ ALB (HTTPS:443, wildcard cert: *.sre.<regional_domain>)
 └── Default             → fixed-response 404
 ```
 
+> **Status (2026-12-03):** the `sre-ui-alb` module routes four hosts today: `grafana`, `argocd`, `prometheus` and `thanos` (Thanos query frontend, host `thanos.sre.*`) (`terraform/modules/sre-ui-alb/alb.tf`). Thanos Ruler, Alertmanager and the ZOA Console are not behind the ALB. The Argo CD target group uses HTTPS to the `argocd-server` Service on port 443 (`server.insecure: false` in `argocd/config/shared/argocd/values.yaml`); the Prometheus target group binds the `monitoring-prometheus` Service on port 9090.
+
 ### DNS Scheme
 
 Uses the existing regional zone hierarchy:
@@ -203,6 +205,8 @@ Same architecture deployed **per MC account**, exposing ArgoCD and Prometheus:
 - Wildcard cert: `*.sre.<mc-name>.<region>.<env>.<domain>`
 - ALB lives in the MC VPC (no cross-VPC connectivity needed)
 - Can be extended to more MC services later by adding entries to the services map
+
+> **Status (2026-12-03):** not implemented. The `sre-ui-alb` module is instantiated only in the regional cluster (`terraform/config/regional-cluster/main.tf`); management clusters have no SRE ALB.
 
 ## OIDC Configuration
 
