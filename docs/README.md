@@ -65,6 +65,7 @@ Detailed architecture and rationale for key technical decisions:
 | [Konflux onboarding](konflux-onboarding.md)                                 | Onboard Seaplane images to Konflux CI/CD                                               |
 | [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)            | Logging operand pin; Grafana `rhel10/grafana`                                          |
 | [Argo CD Red Hat images](argocd-redhat-images.md)                           | GitOps 1.22 pin on argo-helm 10.9.6                                                    |
+| [AWS non-add-on image exceptions](aws-non-addon-image-exceptions.md)        | ROSAENG-67996 written exceptions (AWS-built)                                           |
 | [Remaining helper images](ancillary-helper-images.md)                       | Leftover chart helpers after the midstream image pins                                  |
 
 ### Reference
