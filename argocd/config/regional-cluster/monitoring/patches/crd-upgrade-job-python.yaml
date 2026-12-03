@@ -8,10 +8,8 @@ spec:
     spec:
       initContainers:
         - name: busybox
-          command:
-            - python3
-            - -c
           args:
+            - -c
             - |
               import bz2
               from pathlib import Path
