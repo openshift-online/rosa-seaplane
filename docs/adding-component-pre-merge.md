@@ -42,8 +42,8 @@ The override is configured via env vars in the CI config:
 
 | Variable                           | Description                                                                                                                                                                             |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ROSA_REGIONAL_COMPONENT_NAME`     | Component name for logging (e.g., `platform-api`).                                                                                                                                      |
-| `ROSA_REGIONAL_HELM_VALUES_FILE`   | Path to the target file in this repo (e.g., `argocd/config/regional-cluster/platform-api/values.yaml`).                                                                                 |
+| `ROSA_REGIONAL_COMPONENT_NAME`     | Component name for logging (e.g., `seaplane-api`).                                                                                                                                      |
+| `ROSA_REGIONAL_HELM_VALUES_FILE`   | Path to the target file in this repo (e.g., `argocd/config/regional-cluster/seaplane-api/values.yaml`).                                                                                 |
 | `ROSA_REGIONAL_HELM_OVERRIDE_YAML` | Inline YAML fragment to deep-merge into the target file. Use `IMAGE_REPO` and `IMAGE_TAG` as placeholders — they are replaced with the actual image reference from the image-push step. |
 | `ROSA_REGIONAL_QUAY_DEST_REPO`     | Public quay.io repository for the CI-built image.                                                                                                                                       |
 
@@ -114,7 +114,7 @@ Create a **public** repository under `quay.io/rrp-dev-ci/` for the component. Gr
 
 ### Step 2: Add CI config in openshift/release to your repository's job config
 
-Edit `ci-operator/config/<repo>/<org>-<repo>-<branch>.yaml`, e.g. [here](https://github.com/openshift/release/pull/76818/changes#diff-e1f3e71b4382080dfc304ae3b05b7cc97e95f2bf6cf49d744c4901fdc55274e1) for [rosa-platform-api](https://github.com/openshift-online/rosa-platform-api):
+Edit `ci-operator/config/<repo>/<org>-<repo>-<branch>.yaml`, e.g. [here](https://github.com/openshift/release/pull/76818/changes#diff-e1f3e71b4382080dfc304ae3b05b7cc97e95f2bf6cf49d744c4901fdc55274e1) for [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api):
 
 ```yaml
 images:
@@ -140,7 +140,7 @@ tests:
 Where:
 
 - `<pipeline-image-name>` — the `to` field from your `images` section (used as the dependency name)
-- `<component-name>` — the component's directory name under `argocd/config/<regional|management>-cluster/` in this repo (e.g., `platform-api`)
+- `<component-name>` — the component's directory name under `argocd/config/<regional|management>-cluster/` in this repo (e.g., `seaplane-api`)
 - `ROSA_REGIONAL_QUAY_DEST_REPO` — the public quay.io repo from step 1
 
 ### Step 3: Regenerate and submit
@@ -164,7 +164,7 @@ On any PR in the component repo:
 
 Consumers of the `rosa-seaplane-ephemeral-e2e` workflow, from simplest to most involved:
 
-- **Single-image Helm component** — one image deep-merged into an ArgoCD values file. The canonical example is [`rosa-platform-api`](https://github.com/openshift-online/rosa-platform-api), covered step by step in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
+- **Single-image Helm component** — one image deep-merged into an ArgoCD values file. The canonical example is [`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api), covered step by step in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
 - **Multi-image / Terraform component (ZOA)** — multiple images injected into a Terraform defaults file.
 - **HyperShift (pre-merge + nightly)** — two images, plus an OCP payload matrix across presubmit and periodic flows.
 

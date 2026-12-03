@@ -34,22 +34,19 @@ suites:
         doc: Container image tag of the platform-api deployment (SHA or
           SHA@sha256:<digest> form, as produced by Konflux).
         source:
-          file: argocd/config/regional-cluster/platform-api/values.yaml
+          file: argocd/config/regional-cluster/seaplane-api/values.yaml
           key: seaplane-api.app.image.tag
       - name: seaplane-operator-chart-revision
         doc: Git source revision of the vendored seaplane-operator chart.
         source:
-          file: argocd/config/regional-cluster/hyperfleet/Chart.sources.yaml
+          file: argocd/config/regional-cluster/seaplane-operator/Chart.sources.yaml
           key: sources.0.revision
-          previous_file: argocd/config/regional-cluster/hyperfleet/values.yaml
-          previous_key: seaplane.source.targetRevision
       - name: seaplane-operator-image-tag
         doc: Container image tag of the seaplane-operator deployment (SHA or
           SHA@sha256:<digest> form, as produced by Konflux).
         source:
-          file: argocd/config/regional-cluster/hyperfleet/values.yaml
+          file: argocd/config/regional-cluster/seaplane-operator/values.yaml
           key: seaplane-operator.image.tag
-          previous_key: seaplane.helmValues.image.tag
 
   zoa:
     repo: https://github.com/openshift-online/rosa-seaplane-zoa.git

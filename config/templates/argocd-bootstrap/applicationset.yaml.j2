@@ -42,7 +42,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ '{{ if eq .path.basename "hyperfleet" }}seaplane{{ else }}{{ .path.basename }}{{ end }}' }}'
+        namespace: '{{ '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else }}{{ .path.basename }}{{ end }}' }}'
         server: '{{ '{{ .server }}' }}'
       syncPolicy:
         automated:
@@ -61,7 +61,7 @@ spec:
       sources:
       - helm:
           ignoreMissingValueFiles: true
-          releaseName: '{{ '{{ if eq .path.basename "hyperfleet" }}seaplane-operator{{ else if eq .path.basename "platform-api" }}seaplane-api{{ else }}{{ .path.basename }}{{ end }}' }}'
+          releaseName: '{{ '{{ .path.basename }}' }}'
           valueFiles:
           - values.yaml
           - values-{{ '{{ .metadata.labels.cluster_type }}' }}.yaml

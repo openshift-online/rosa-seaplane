@@ -1811,7 +1811,7 @@ class TestMainIntegration:
 
     def test_platform_api_dependency_values_are_component_scoped(self):
         values = load_yaml(
-            PROJECT_ROOT / "argocd/config/regional-cluster/platform-api/values.yaml"
+            PROJECT_ROOT / "argocd/config/regional-cluster/seaplane-api/values.yaml"
         )
         assert set(values) == {"global", "seaplane-api"}
         component_values = values["seaplane-api"]
@@ -1845,6 +1845,13 @@ class TestMainIntegration:
         content = appset_file.read_text()
         assert "GENERATED FILE" in content
         assert "templatePatch: |" in content
+        assert "name: '{{ .path.basename }}'" in content
+        assert (
+            'namespace: \'{{ if eq .path.basename "seaplane-operator" }}seaplane'
+            '{{ else if eq .path.basename "seaplane-api" }}platform-api'
+            '{{ else }}{{ .path.basename }}{{ end }}\''
+        ) in content
+        assert "releaseName: '{{ .path.basename }}'" in content
         assert (
             '{{ if or (eq .path.basename "cert-manager") '
             '(eq .path.basename "monitoring") }}'
@@ -1853,7 +1860,7 @@ class TestMainIntegration:
         assert "- SkipDryRunOnMissingResource=true" in content
         assert "{{ else }}" in content
 
-    def test_hyperfleet_values_are_regional_cluster_specific(self, tmp_path):
+    def test_seaplane_operator_values_are_regional_cluster_specific(self, tmp_path):
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={},
@@ -3158,8 +3165,8 @@ class TestUpdateDocs:
         assert "My custom description" in content
 
 
-PLATFORM_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "platform-api"
-HYPERFLEET_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "hyperfleet"
+SEAPLANE_API_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-api"
+SEAPLANE_OPERATOR_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-operator"
 
 
 def _authz_values(tmp_path, env, overrides=None, eph_prefix="", region="us-east-1"):
@@ -3192,20 +3199,20 @@ def _helm_platform(tmp_path, overrides):
     # Helm's YAML decoder may coerce an unquoted decimal containing 8 or 9.
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
-        [helm, "template", "authz-test", str(PLATFORM_CHART), "-f", str(values)],
+        [helm, "template", "authz-test", str(SEAPLANE_API_CHART), "-f", str(values)],
         check=True, capture_output=True, text=True,
     ).stdout
     resources = list(yaml.safe_load_all(rendered))
     return resources, rendered
 
 
-def _helm_hyperfleet(tmp_path, overrides=None):
+def _helm_seaplane_operator(tmp_path, overrides=None):
     helm = shutil.which("helm")
     assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
     values = tmp_path / "helm-values.yaml"
     values.write_text(yaml.safe_dump(overrides or {}, default_style='"'))
     rendered = subprocess.run(
-        [helm, "template", "seaplane-operator", str(HYPERFLEET_CHART),
+        [helm, "template", "seaplane-operator", str(SEAPLANE_OPERATOR_CHART),
          "--namespace", "seaplane", "-f", str(values)],
         check=True, capture_output=True, text=True,
     ).stdout
@@ -3264,19 +3271,19 @@ class TestPlatformAPIChart:
         assert env["AUTHZ_REGIONAL_TABLE"]["value"] == tables["regional"]
 
     def test_chart_uses_component_owned_pinned_dependency(self):
-        chart = load_yaml(PLATFORM_CHART / "Chart.yaml")
-        source = load_yaml(PLATFORM_CHART / "Chart.sources.yaml")["sources"][0]
-        assert chart["name"] == "platform-api"
+        chart = load_yaml(SEAPLANE_API_CHART / "Chart.yaml")
+        source = load_yaml(SEAPLANE_API_CHART / "Chart.sources.yaml")["sources"][0]
+        assert chart["name"] == "seaplane-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
         assert chart["dependencies"][0]["alias"] == "seaplane-api"
         assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
         assert len(source["revision"]) == 40
-        assert not list((PLATFORM_CHART / "templates").glob("*.yaml"))
+        assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
 
 
-class TestHyperfleetChart:
+class TestSeaplaneOperatorChart:
     def test_vendored_dependency_renders_operator_without_child_application(self, tmp_path):
-        resources, _ = _helm_hyperfleet(tmp_path, {
+        resources, _ = _helm_seaplane_operator(tmp_path, {
             "seaplane-operator": {
                 "awsRegion": "us-east-1",
                 "baseDomain": "us-east-1.example.com",

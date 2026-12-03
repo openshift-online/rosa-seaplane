@@ -2,9 +2,9 @@
 
 This repo provisions the authz DynamoDB tables and API IAM, delivers table names,
 and seeds the first grants directly into DynamoDB from CI. See the API
-repo's [runtime](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/README.md),
-[management](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/management.md),
-and [storage](https://github.com/openshift-online/rosa-platform-api/blob/main/docs/authz/storage-contract.md)
+repo's [runtime](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/README.md),
+[management](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/management.md),
+and [storage](https://github.com/openshift-online/rosa-seaplane-api/blob/main/docs/authz/storage-contract.md)
 contracts for permission and API behavior.
 
 ## Prepare the deployment
@@ -27,14 +27,14 @@ contracts for permission and API behavior.
    - `applications.regional-cluster.seaplane-api.app.image`, pointing to a built,
      available API image that reads `AUTHZ_*_TABLE`.
    - The platform-api dependency revision in
-     `argocd/config/regional-cluster/platform-api/Chart.sources.yaml`, pointing to
+     `argocd/config/regional-cluster/seaplane-api/Chart.sources.yaml`, pointing to
      an API revision whose chart reads the authz table names.
    - Use a compatible operator image. Configured image pins remain unverified.
 5. Render and inspect before deployment:
 
    ```sh
    uv run scripts/render.py
-   helm template platform-api argocd/config/regional-cluster/platform-api \
+    helm template seaplane-api argocd/config/regional-cluster/seaplane-api \
      --set global.aws_region=us-east-1 \
      -f deploy/ephemeral/us-east-1/argocd-values-regional-cluster.yaml
    ```

@@ -1,6 +1,6 @@
 apiVersion: v2
-name: platform-api
-description: A Helm chart that deploys an ArgoCD Application for platform-api
+name: seaplane-api
+description: A wrapper chart that renders the vendored platform API dependency directly
 type: application
 version: 0.1.0
 appVersion: "0.1.0"

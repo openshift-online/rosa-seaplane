@@ -228,8 +228,8 @@ The Platform API implements per-account rate limiting using the GCRA (Generic Ce
 | `scripts/bootstrap-argocd.sh`                              | Threads Valkey endpoint from Terraform outputs to ECS bootstrap env vars    |
 | `terraform/modules/ecs-bootstrap/main.tf`                  | Writes `redis_endpoint` annotation on the ArgoCD cluster secret             |
 | `config/templates/argocd-bootstrap/applicationset.yaml.j2` | Reads `redis_endpoint` annotation into Helm valuesObject                    |
-| `argocd/config/regional-cluster/platform-api/values.yaml`  | Rate limit config (routes, rates, burst), Valkey endpoint                   |
-| `argocd/config/regional-cluster/platform-api/`             | Argo CD Application wrapper (deployment chart in rosa-seaplane-api)         |
+| `argocd/config/regional-cluster/seaplane-api/values.yaml`  | Rate limit config (routes, rates, burst), Valkey endpoint                   |
+| `argocd/config/regional-cluster/seaplane-api/`             | Argo CD chart wrapper for the vendored API chart in rosa-seaplane-api       |
 | `argocd/config/regional-cluster/alerting-rules/templates/` | PrometheusRule CRs for rate limit alerts                                    |
 | `docs/design/rate-limiting-architecture.md`                | ADR: rate limiting design decisions                                         |
 

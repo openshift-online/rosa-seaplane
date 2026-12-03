@@ -195,9 +195,9 @@ Expected output:
 ```
 NAMESPACE   NAME                  SYNC STATUS   HEALTH STATUS
 argocd      argocd                Synced        Healthy
-argocd      seaplane            Synced        Healthy
+argocd      seaplane-api        Synced        Healthy
+argocd      seaplane-operator   Synced        Healthy
 argocd      monitoring          Synced        Healthy
-argocd      platform-api        Synced        Healthy
 argocd      root                Synced        Healthy
 argocd      storageclass        Synced        Healthy
 ```

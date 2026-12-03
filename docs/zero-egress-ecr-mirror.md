@@ -149,7 +149,7 @@ applications:
     ecrCredsSync:
       ecrRepository: "<account>.dkr.ecr.<region>.amazonaws.com/<repository>"
       awsRegion: "<region>"
-      # Must match applications.regional-cluster.seaplane-operator.ecrMirror.baseSecretName
+      # Must match ecr_mirror_base_secret_name from Step 1 (SSM-sourced).
       sourceSecrets: "base-pull-secret"
 ```
 
