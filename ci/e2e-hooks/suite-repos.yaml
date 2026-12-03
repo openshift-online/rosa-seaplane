@@ -36,8 +36,6 @@ suites:
         source:
           file: argocd/config/regional-cluster/platform-api/values.yaml
           key: seaplane-api.app.image.tag
-          # Legacy values key used only to read the PR base revision.
-          previous_key: platformApi.app.image.tag
       - name: seaplane-operator-chart-revision
         doc: Git source revision of the vendored seaplane-operator chart.
         source:
