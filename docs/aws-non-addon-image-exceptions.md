@@ -5,9 +5,6 @@ Type 3 images HyperFleet already runs on EKS that have **no** usable
 `public.ecr.aws` sources until a catalog image exists or a Konflux rebuild
 is explicitly taken up. This is not a pin.
 
-Inventory classification:
-[image-compliance sheet](https://docs.google.com/spreadsheets/d/1VpxD9tj8Rv1llYtcjE6sSiwFmYeG4PmjrYajkHUezgg/edit?gid=0#gid=0).
-
 Owner is the ROSA Seaplane team. Review by **2027-03-03** (or earlier if a
 Red Hat catalog image ships).
 
