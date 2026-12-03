@@ -2186,7 +2186,7 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
-    def test_monitoring_kustomize_presync_hooks(self):
+    def test_monitoring_kustomize_presync_hooks_and_crd_upgrade_job(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
             "patches/certificate-root-presync.yaml",
@@ -2203,7 +2203,10 @@ class TestMainIntegration:
         for cluster_type in ("regional-cluster", "management-cluster"):
             monitoring = REAL_ARGOCD_CONFIG_DIR / cluster_type / "monitoring"
             kustomization = load_yaml(monitoring / "kustomization.yaml")
-            assert kustomization["resources"] == ["resources/cert-manager-resources.yaml"]
+            assert kustomization["resources"] == [
+                "resources/cert-manager-resources.yaml",
+                "resources/crd-upgrade-job.yaml",
+            ]
             assert "helmCharts" not in kustomization
 
             resources = list(
@@ -2227,7 +2230,35 @@ class TestMainIntegration:
                 ["certManager"]["enabled"]
                 is True
             )
+            crd_upgrade_image = values["kube-prometheus-stack"]["crds"]["upgradeJob"]["image"][
+                "busybox"
+            ]
+            assert crd_upgrade_image == {
+                "registry": "registry.access.redhat.com",
+                "repository": "hi/python",
+                "tag": "3.15-fips",
+                "pullPolicy": "IfNotPresent",
+            }
 
+            crd_upgrade_job = load_yaml(monitoring / "resources/crd-upgrade-job.yaml")
+            assert crd_upgrade_job["kind"] == "Job"
+            assert crd_upgrade_job["metadata"]["name"] == "monitoring-upgrade"
+            assert crd_upgrade_job["metadata"]["namespace"] == "monitoring"
+            assert crd_upgrade_job["metadata"]["annotations"]["helm.sh/hook"] == (
+                "pre-install,pre-upgrade,pre-rollback"
+            )
+            init_container = crd_upgrade_job["spec"]["template"]["spec"][
+                "initContainers"
+            ][0]
+            assert init_container["name"] == "python-decompress"
+            assert init_container["image"] == (
+                "registry.access.redhat.com/hi/python:3.15-fips"
+            )
+            assert "command" not in init_container
+            assert init_container["args"][0] == "-c"
+            assert "import bz2" in init_container["args"][1]
+            assert 'Path("/crds/crds.bz2").read_bytes()' in init_container["args"][1]
+            assert 'Path("/tmp/crds.yaml").write_bytes(' in init_container["args"][1]
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"
