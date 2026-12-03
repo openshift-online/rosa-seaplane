@@ -100,9 +100,20 @@ def load_registry(path: Path) -> dict[str, Any]:
         return yaml.load(f, Loader=_UniqueKeyLoader) or {}
 
 
-def load_registry_at(base: str) -> dict[str, Any]:
-    """Load the pin registry as it existed at the comparison base."""
-    content = run(["git", "show", f"{base}:{REGISTRY_FILE_REL}"])
+def registry_path_in_repo(path: Path) -> str:
+    """Return a registry file path in the repo-relative form required by git."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(REPO_ROOT).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"registry path must be inside the repository: {path}") from exc
+
+
+def load_registry_at(
+    base: str, registry_path: str = REGISTRY_FILE_REL
+) -> dict[str, Any]:
+    """Load the selected pin registry as it existed at the comparison base."""
+    content = run(["git", "show", f"{base}:{registry_path}"])
     return yaml.load(content, Loader=_UniqueKeyLoader) or {}
 
 
@@ -242,7 +253,9 @@ def changed_files(base: str) -> set[str]:
     return {line for line in out.splitlines() if line}
 
 
-def pin_changed(pin: dict, changed: set[str]) -> bool:
+def pin_changed(
+    pin: dict, changed: set[str], registry_path: str = REGISTRY_FILE_REL
+) -> bool:
     """Has anything that feeds this pin changed between base and HEAD?
 
     For source-file pins: the source file (or, for ArgoCD values, an env
@@ -250,8 +263,8 @@ def pin_changed(pin: dict, changed: set[str]) -> bool:
     registry file itself, since that is where the value lives.
     """
     if "ref" in pin:
-        return REGISTRY_FILE_REL in changed
-    if REGISTRY_FILE_REL in changed:
+        return registry_path in changed
+    if registry_path in changed:
         # Source selectors can move files or keys; compare logical pins against
         # their selector in the base registry when the registry itself changes.
         return True
@@ -329,9 +342,12 @@ def main() -> int:
         # can produce spurious failures the caller asked to skip.
         base = None
     changed = changed_files(base) if base else set()
+    registry_path = REGISTRY_FILE_REL
     try:
-        base_registry = load_registry_at(base) if base else None
-    except (RuntimeError, yaml.YAMLError) as exc:
+        if base and args.registry.resolve() != DEFAULT_REGISTRY.resolve():
+            registry_path = registry_path_in_repo(args.registry)
+        base_registry = load_registry_at(base, registry_path) if base else None
+    except (RuntimeError, ValueError, yaml.YAMLError) as exc:
         fail(f"cannot load base pin registry: {exc}")
         return 1
     if base is None:
@@ -372,7 +388,7 @@ def main() -> int:
             continue
         bumped: dict[str, dict] = {}
         for p in pins:
-            if not pin_changed(p, changed):
+            if not pin_changed(p, changed, registry_path):
                 continue
             old_pin = find_pin(base_registry, suite, p["name"])
             if "ref" in p:

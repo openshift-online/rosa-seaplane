@@ -1852,6 +1852,8 @@ class TestMainIntegration:
             '{{ else }}{{ .path.basename }}{{ end }}\''
         ) in content
         assert "releaseName: '{{ .path.basename }}'" in content
+        assert "dynamodbRegion:" not in content
+        assert "dynamodbPrefix:" not in content
         assert (
             '{{ if or (eq .path.basename "cert-manager") '
             '(eq .path.basename "monitoring") }}'
