@@ -1,0 +1,21 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: monitoring-upgrade
+  namespace: monitoring
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: busybox
+          command:
+            - python3
+            - -c
+          args:
+            - |
+              import bz2
+              from pathlib import Path
+
+              Path("/tmp/crds.yaml").write_bytes(
+                  bz2.decompress(Path("/crds/crds.bz2").read_bytes())
+              )

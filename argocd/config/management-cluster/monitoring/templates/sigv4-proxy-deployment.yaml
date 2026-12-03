@@ -18,7 +18,7 @@ spec:
       serviceAccountName: sigv4-proxy
       containers:
         - name: sigv4-proxy
-          image: public.ecr.aws/aws-observability/aws-sigv4-proxy:1.11
+          image: public.ecr.aws/aws-observability/aws-sigv4-proxy:1.13
           args:
             - --name
             - execute-api

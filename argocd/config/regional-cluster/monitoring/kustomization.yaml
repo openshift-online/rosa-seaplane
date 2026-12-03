@@ -1,12 +1,14 @@
-# Patch only the four cert-manager resources emitted by kube-prometheus-stack
-# 72.6.2. All other monitoring resources come from the runtime-configured Helm
-# source in the ApplicationSet.
+# Replace the CRD upgrade Job and patch the four cert-manager resources emitted
+# by kube-prometheus-stack 72.6.2. All other monitoring resources come from the
+# runtime-configured Helm source in the ApplicationSet.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - resources/cert-manager-resources.yaml
+  - resources/crd-upgrade-job.yaml
 patches:
   - path: patches/certificate-admission-presync.yaml
   - path: patches/certificate-root-presync.yaml
   - path: patches/issuer-root-presync.yaml
   - path: patches/issuer-self-signed-presync.yaml
+  - path: patches/crd-upgrade-job-python.yaml

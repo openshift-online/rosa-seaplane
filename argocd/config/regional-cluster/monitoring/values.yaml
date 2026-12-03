@@ -33,6 +33,12 @@ kube-prometheus-stack:
           repository: hi/kubectl
           tag: "1.35"
           sha: ae70d11bcfa0a4eb2b2ccf99471329691dddebd452537f821109d496fe533e15
+        # The Kustomize Job replacement uses this Python image for bz2 support.
+        busybox:
+          registry: registry.access.redhat.com
+          repository: hi/python
+          tag: 3.15-fips
+          pullPolicy: IfNotPresent
 
   defaultRules:
     create: false

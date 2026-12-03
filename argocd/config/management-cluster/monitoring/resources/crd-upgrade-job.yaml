@@ -1,0 +1,67 @@
+# Mirrors the kube-prometheus-stack 72.6.2 CRD upgrade Job. Argo CD uses this
+# later Kustomize-source resource in preference to the Helm-rendered Job; the
+# command override is isolated in patches/crd-upgrade-job-python.yaml.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: monitoring-upgrade
+  namespace: monitoring
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade,pre-rollback
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/instance: monitoring
+    app.kubernetes.io/version: "72.6.2"
+    app.kubernetes.io/part-of: monitoring
+    chart: kube-prometheus-stack-72.6.2
+    release: monitoring
+    heritage: Helm
+    app: monitoring-operator
+    app.kubernetes.io/name: monitoring-prometheus-operator
+    app.kubernetes.io/component: crds-upgrade
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      imagePullSecrets:
+        - name: pull-secret
+      serviceAccountName: monitoring-upgrade
+      initContainers:
+        - name: busybox
+          image: registry.access.redhat.com/hi/python:3.15-fips
+          imagePullPolicy: IfNotPresent
+          workingDir: /tmp/
+          command:
+            - sh
+          args:
+            - -c
+            - bzcat /crds/crds.bz2 > /tmp/crds.yaml
+          volumeMounts:
+            - mountPath: /crds/
+              name: crds
+            - mountPath: /tmp/
+              name: tmp
+      containers:
+        - name: kubectl
+          image: registry.access.redhat.com/hi/kubectl:1.35@sha256:ae70d11bcfa0a4eb2b2ccf99471329691dddebd452537f821109d496fe533e15
+          imagePullPolicy: IfNotPresent
+          command:
+            - kubectl
+          args:
+            - apply
+            - --server-side
+            - --force-conflicts
+            - --filename
+            - /tmp/crds.yaml
+          volumeMounts:
+            - mountPath: /tmp/
+              name: tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: crds
+          configMap:
+            name: monitoring-upgrade
+      restartPolicy: OnFailure
