@@ -11,4 +11,3 @@ patches:
   - path: patches/certificate-root-presync.yaml
   - path: patches/issuer-root-presync.yaml
   - path: patches/issuer-self-signed-presync.yaml
-  - path: patches/crd-upgrade-job-python.yaml

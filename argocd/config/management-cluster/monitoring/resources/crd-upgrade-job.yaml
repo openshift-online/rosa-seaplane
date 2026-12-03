@@ -1,6 +1,4 @@
-# Mirrors the kube-prometheus-stack 72.6.2 CRD upgrade Job. Argo CD uses this
-# later Kustomize-source resource in preference to the Helm-rendered Job; its
-# Python entrypoint arguments are isolated in patches/crd-upgrade-job-python.yaml.
+# Replaces the kube-prometheus-stack 72.6.2 CRD upgrade Job from the Helm source.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -29,13 +27,19 @@ spec:
         - name: pull-secret
       serviceAccountName: monitoring-upgrade
       initContainers:
-        - name: busybox
+        - name: python-decompress
           image: registry.access.redhat.com/hi/python:3.15-fips
           imagePullPolicy: IfNotPresent
           workingDir: /tmp/
           args:
             - -c
-            - bzcat /crds/crds.bz2 > /tmp/crds.yaml
+            - |
+              import bz2
+              from pathlib import Path
+
+              Path("/tmp/crds.yaml").write_bytes(
+                  bz2.decompress(Path("/crds/crds.bz2").read_bytes())
+              )
           volumeMounts:
             - mountPath: /crds/
               name: crds
