@@ -79,7 +79,7 @@ spec:
               dns_zone_operator_role_arn: '{{ .metadata.annotations.dns_zone_operator_role_arn }}'
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
               git_revision: '{{ .metadata.annotations.git_revision }}'
-            platform-api:
+            seaplane-api:
               targetGroup:
                 arn: '{{ .metadata.annotations.api_target_group_arn }}'
               app:

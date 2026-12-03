@@ -1813,8 +1813,8 @@ class TestMainIntegration:
         values = load_yaml(
             PROJECT_ROOT / "argocd/config/regional-cluster/platform-api/values.yaml"
         )
-        assert set(values) == {"global", "platform-api"}
-        component_values = values["platform-api"]
+        assert set(values) == {"global", "seaplane-api"}
+        component_values = values["seaplane-api"]
         assert {"app", "authz", "limits", "probes", "rateLimit"} <= set(
             component_values
         )
@@ -3184,7 +3184,7 @@ def _helm_platform(tmp_path, overrides):
     overrides = copy.deepcopy(overrides)
     overrides.setdefault("global", {}).setdefault("aws_region", "us-east-1")
     overrides.setdefault("global", {}).setdefault("aws_account_id", "012345678901")
-    tables = overrides.setdefault("platform-api", {}).setdefault("authz", {}).setdefault("tables", {})
+    tables = overrides.setdefault("seaplane-api", {}).setdefault("authz", {}).setdefault("tables", {})
     tables.setdefault("policies", "test-authz-policies")
     tables.setdefault("global", "test-authz-global")
     tables.setdefault("regional", "test-authz-regional")
@@ -3239,7 +3239,7 @@ class TestPlatformAPIChart:
         }
         resources, _ = _helm_platform(tmp_path, {
             "global": {"aws_region": "eu-west-2", "aws_account_id": "012345678901"},
-            "platform-api": {"authz": {"tables": tables}},
+            "seaplane-api": {"authz": {"tables": tables}},
         })
         deployment = _resource(resources, "Deployment", "platform-api")
         container = deployment["spec"]["template"]["spec"]["containers"][0]
@@ -3255,7 +3255,7 @@ class TestPlatformAPIChart:
         monkeypatch.delenv("BUILD_ID", raising=False)
         values = _authz_values(tmp_path, env_name)
         resources, _ = _helm_platform(tmp_path, values)
-        tables = values["platform-api"]["authz"]["tables"]
+        tables = values["seaplane-api"]["authz"]["tables"]
         deployment = _resource(resources, "Deployment", "platform-api")
         container = deployment["spec"]["template"]["spec"]["containers"][0]
         env = {entry["name"]: entry for entry in container["env"]}
@@ -3268,6 +3268,7 @@ class TestPlatformAPIChart:
         source = load_yaml(PLATFORM_CHART / "Chart.sources.yaml")["sources"][0]
         assert chart["name"] == "platform-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
+        assert chart["dependencies"][0]["alias"] == "seaplane-api"
         assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
         assert len(source["revision"]) == 40
         assert not list((PLATFORM_CHART / "templates").glob("*.yaml"))

@@ -6,7 +6,7 @@ global:
   aws_account_id: ""
   management_clusters: ""
 
-platform-api:
+seaplane-api:
   # Namespace to deploy into
   namespace: platform-api
 

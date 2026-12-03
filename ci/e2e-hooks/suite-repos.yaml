@@ -35,10 +35,9 @@ suites:
           SHA@sha256:<digest> form, as produced by Konflux).
         source:
           file: argocd/config/regional-cluster/platform-api/values.yaml
-          key: platform-api.app.image.tag
-          previous_keys:
-            - seaplane-api.app.image.tag
-            - platformApi.app.image.tag
+          key: seaplane-api.app.image.tag
+          # Legacy values key used only to read the PR base revision.
+          previous_key: platformApi.app.image.tag
       - name: seaplane-operator-chart-revision
         doc: Git source revision of the vendored seaplane-operator chart.
         source:
