@@ -4,26 +4,14 @@
 #
 # Consumed by:
 #   - scripts/check_e2e_pins.py (ci/check-e2e-pins.sh) — presubmit enforcing
-#     the pin rules below
-#   - the rosa-hyperfleet-e2e-env step (ROSAENG-75288) — resolves suite repo
+#     the pin rules
+#   - the rosa-seaplane-e2e-env step (ROSAENG-75288) — resolves suite repo
 #     checkouts for the parallel e2e runner
 #
-# Pin rules (enforced by check-e2e-pins):
-#   P1 resolved like the deployment: config keys are read from the rendered
-#      deploy/<env>/<region>/_merged_config.yaml; ArgoCD values are the base
-#      values.yaml overlaid by deploy/<env>/<region>/argocd-values-*.yaml
-#      (env layer wins).
-#   P2 newest-pin-wins: a pin may only be bumped to a commit that is a
-#      descendant of the previous value (single line of history).
-#      Multiple pins of the same suite may bump together (they share a
-#      repo, so ancestry is checked per pin).  Pins with an explicit
-#      `bump_together: <group>` MUST move together: if one member bumps,
-#      all members must bump in the same change (e.g. zoa's
-#      lambda/runner/boundary images, built from one commit).
-#   P3 full 40-char SHAs (optionally @sha256:<digest>). Short tags and branch
-#      names fail the check — unless an entry sets `enforce: false`, which
-#      reports a warning instead. Use temporarily for legacy pins and remove
-#      as soon as they are re-pinned.
+# Pin rules P1–P3 (resolution like the deployment, newest-pin-wins with
+# bump_together groups, full-SHA/SHA@digest format with enforce: false
+# waivers) are documented in docs/e2e-ci.md — see "Pin registry and pin
+# rules". The rollback escape hatch is the PR label "skip-pin-ancestry".
 # =============================================================================
 
 suites:

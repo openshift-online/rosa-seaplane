@@ -2,6 +2,8 @@
 
 CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system (Prow + ci-operator). The job configuration lives in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
 
+The restructured e2e flow (one environment, repo-owned suites run in parallel) is documented in [docs/e2e-ci.md](docs/e2e-ci.md) — pin rules, the `e2e.env` and suite entry-point contracts, platform hooks, and operational knobs.
+
 ## Jobs
 
 | Job                                                                                                                                                                               | Schedule                 | Description                                                                                                                                    |
@@ -10,17 +12,24 @@ CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system 
 | [`terraform-validate`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-terraform-validate)       | Pre-submit               | Runs `terraform validate` on all root modules                                                                                                  |
 | [`helm-lint`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-helm-lint)                         | Pre-submit               | Lints Helm charts                                                                                                                              |
 | [`check-rendered-files`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-check-rendered-files)   | Pre-submit               | Verifies rendered deploy files are up to date                                                                                                  |
+| [`check-helm-locks`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-check-helm-locks)           | Pre-submit               | Verifies Helm dependency lock files are up to date                                                                                             |
+| [`check-e2e-pins`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-check-e2e-pins)               | Pre-submit               | Enforces the e2e suite pin registry rules (see [docs/e2e-ci.md](../docs/e2e-ci.md)); `skip-pin-ancestry` PR label bypasses the ancestry check  |
 | [`unit-tests`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-unit-tests)                       | Pre-submit               | Runs [`ci/run-unit-tests.sh`](run-unit-tests.sh) — render script tests, promtool rule tests, and Helm dependency lock checks                   |
 | [`on-demand-e2e`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-on-demand-e2e)                 | Pre-submit (manual)      | End-to-end: provisions ephemeral environment using PR rosa-seaplane branch, runs tests, tears down. Trigger with `/test on-demand-e2e` on a PR |
 | [`nightly-ephemeral`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-ephemeral)                  | Daily at 04:00 UTC       | End-to-end: provisions ephemeral environment using `main` rosa-seaplane branch, runs tests, tears down                                         |
 | [`nightly-integration`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration)              | Daily at 04:00 UTC       | Runs e2e tests against a standing integration environment                                                                                      |
 | [`nightly-stage`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage)                          | Daily at 04:00 UTC       | Runs e2e tests against a standing stage environment                                                                                            |
+| [`on-demand-e2e-v2`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-on-demand-e2e-v2)           | Pre-submit (manual)      | v2 parallel e2e flow — same as `on-demand-e2e` but with repo-owned suites run in parallel. Trigger with `/test on-demand-e2e-v2`               |
+| [`nightly-integration-v2`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration-v2)        | Daily at 08:00 UTC       | v2 parallel e2e flow against the standing integration environment (informing; offset from the 04:00 legacy jobs)                               |
+| [`nightly-stage-v2`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage-v2)                    | Daily at 08:00 UTC       | v2 parallel e2e flow against the standing stage environment (informing; offset from the 04:00 legacy jobs)                                     |
 | [`e2e-rosa-seaplane` (OCP 5.0)](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-hypershift-release-5.0-periodics-e2e-rosa-seaplane) | Daily at 08:00 UTC       | Cross-repo: HyperShift nightly runs rosa-seaplane e2e against OCP 5.0 nightly release images (config in `openshift/hypershift`)                |
 | [`e2e-rosa-seaplane` (OCP 5.1)](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-hypershift-release-5.1-periodics-e2e-rosa-seaplane) | Daily at 08:00 UTC       | Cross-repo: HyperShift nightly runs rosa-seaplane e2e against OCP 5.1 nightly release images (config in `openshift/hypershift`)                |
 | `nightly-m6i` (planned)                                                                                                                                                           | Mon/Wed/Fri at 05:00 UTC | Nightly ephemeral with `m6i.large` instance types — validates general-purpose Intel machines                                                   |
 | `nightly-c6i` (planned)                                                                                                                                                           | Tue/Thu/Sat at 05:00 UTC | Nightly ephemeral with `c6i.xlarge` instance types — validates compute-optimized Intel machines                                                |
 
 > **Note:** `nightly-m6i` and `nightly-c6i` are pending periodic job definitions in [openshift/release](https://github.com/openshift/release). Scripts and override files are ready in this repo.
+>
+> **Note:** The v2 jobs (`on-demand-e2e-v2`, `nightly-integration-v2`, `nightly-stage-v2`) land with [openshift/release#89865](https://github.com/openshift/release/pull/89865); until it merges the links above 404. They run alongside — not instead of — the legacy jobs; see [docs/e2e-ci.md](../docs/e2e-ci.md).
 
 ## Load Testing (Planned)
 
@@ -149,6 +158,8 @@ Not every job needs every profile. The table below shows which profiles each job
 | `on-demand-e2e`       | `rrp-central`, `rrp-rc`, `rrp-mc` |
 | `nightly-integration` | `rrp-rc`, `rrp-customer`          |
 | `nightly-stage`       | `rrp-rc`, `rrp-customer`          |
+
+The v2 jobs (`on-demand-e2e-v2`, `nightly-integration-v2`, `nightly-stage-v2`) mount the same Vault secrets and use the same profiles as their v1 counterparts — the int/stage variant steps mount the `integration-creds` / `stage-creds` groups of the same collection.
 
 ### How profiles are loaded
 
