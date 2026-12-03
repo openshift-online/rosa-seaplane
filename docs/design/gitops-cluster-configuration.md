@@ -152,7 +152,7 @@ spec:
 
 2. **Hash Override Mechanism**:
    - **Integration**: Uses `'{{ .metadata.annotations.git_revision }}'` from cluster secret (typically main branch)
-   - **Staging/Production**: Uses hardcoded commit hash (e.g., `826fa76d08fc2ce87c863196e52d5a4fa9259a82`) rendered from `config.yaml`
+   - **Staging/Production**: Uses hardcoded commit hash (e.g., `826fa76d08fc2ce87c863196e52d5a4fa9259a82`) rendered from `config.yaml` (not set for stage today; see the status note above)
 
 3. **Dual Source Strategy**:
    - **Charts**: Pinned to specific commits for staging/production stability

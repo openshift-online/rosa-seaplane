@@ -96,7 +96,7 @@ For detailed internals (schema, invariants, watch mechanism, race catalog), see 
 
 ### Reliability
 
-- **Resiliency**: RDS Multi-AZ synchronous standby provides zero acknowledged-write loss on failover. A continuous production verifier checks correctness invariants on live data. See [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md) for the invariant catalog.
+- **Resiliency**: RDS Multi-AZ synchronous standby provides zero acknowledged-write loss on failover (see the status note under [Why PostgreSQL](#why-postgresql): one writer instance, no standby today). A continuous production verifier checks correctness invariants on live data. See [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md) for the invariant catalog.
 - **Observability**: The operator exposes standard controller-runtime metrics. The compactor logs tombstone deletion counts and compaction horizon advances.
 
 ### Performance
