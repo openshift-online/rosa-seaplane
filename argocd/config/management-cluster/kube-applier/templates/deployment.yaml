@@ -68,12 +68,7 @@ spec:
             {{- end }}
             {{- with .Values.kubeApplier.config.dynamoLookbackMax }}
             {{- if . }}
-            - --dynamo-lookback-max={{ . }}
-            {{- end }}
-            {{- end }}
-            {{- with .Values.kubeApplier.config.informerResyncPeriod }}
-            {{- if . }}
-            - --informer-resync-period={{ . }}
+            - --dynamo-max-lookback={{ . }}
             {{- end }}
             {{- end }}
           ports:
