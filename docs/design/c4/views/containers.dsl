@@ -1,10 +1,12 @@
 # =====================================================================
 # Container view — regular user flow only. SRE/ZOA, alerting (Slack/
-# PagerDuty/SNS), and CI (Prow) are deliberately out of scope here; they
-# still relate to `seaplane` as a whole (see model/relationships.dsl)
-# and get their own scoped container view later instead of being
-# crammed into this one. Konflux is also hidden — transitively related
-# via ECR, not a direct neighbour of anything shown at this level.
+# PagerDuty/SNS), CI (Prow) and the Central account's provisioning
+# pipeline are deliberately out of scope here; they still relate to
+# `seaplane` (or, for Slack, to `central`) at System Context (see
+# model/relationships.dsl) and get their own scoped container view later
+# instead of being crammed into this one. Konflux is also hidden —
+# transitively related via the image registries, not a direct neighbour
+# of anything shown at this level.
 # ZOA-tagged relationships are excluded by tag (see model/relationships.dsl)
 # so the ZOA-flavoured mc<->rc arrows don't leak in alongside the
 # "Desire"-tagged kube-applier one.
@@ -25,7 +27,7 @@ container seaplane "Containers" "How a customer's request to create and run a ho
     include rhSso
     include customerIam
     include globalState
-    include ecr
+    include registries
     include configRepo
     include route53Public
     exclude "customerAdmin -> rhSso"
