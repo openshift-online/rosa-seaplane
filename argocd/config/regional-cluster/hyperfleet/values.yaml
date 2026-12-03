@@ -9,7 +9,7 @@ seaplane:
 
   source:
     repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: ed478ef1075fa4c21631ca40aa7668e0c9415400
+    targetRevision: 16d2568b8a553f333820b20a9325340d431dee0f
     path: seaplane-operator/charts
 
   syncPolicy:
@@ -20,7 +20,7 @@ seaplane:
   helmValues:
     image:
       repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-operator
-      tag: "ed478ef1075fa4c21631ca40aa7668e0c9415400@sha256:29ea2a888486a9051564dd48c86030869053914ae0426683678b0fe28bf10fa4"
+      tag: "16d2568b8a553f333820b20a9325340d431dee0f@sha256:2d44e493f2c94df0f036c4fa1f6161b687a0180cb6767f1f1fd6a39fa99fb9f1"
       pullPolicy: Always
 
     replicaCount: 2
