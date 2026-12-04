@@ -41,7 +41,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ .path.basename }}'
+        namespace: '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else }}{{ .path.basename }}{{ end }}'
         server: '{{ .server }}'
       syncPolicy:
         automated:
@@ -60,6 +60,7 @@ spec:
       sources:
       - helm:
           ignoreMissingValueFiles: true
+          releaseName: '{{ .path.basename }}'
           valueFiles:
           - values.yaml
           - values-{{ .metadata.labels.cluster_type }}.yaml
@@ -86,22 +87,23 @@ spec:
                   oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
               rateLimit:
                 redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
-            # Seaplane Operator values (keys must match chart's values.yaml structure)
-            seaplane:
-              oidcS3Bucket: '{{ .metadata.annotations.oidc_bucket_name }}'
-              oidcIssuerBaseUrl: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
-              helmValues:
-                ecrMirror:
-                  # enabled is set explicitly per environment in config — requires human opt-in.
-                  # All other fields come from SSM via cluster secret annotations so that
-                  # sensitive ECR config is not stored in git and cannot change via ArgoCD
-                  # auto-sync alone.
-                  enabled: False
-                  registryAccount: '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}'
-                  registryRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'
-                  repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
-                  sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
-                  baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
+            # Values for the vendored seaplane-operator dependency.
+            seaplane-operator:
+
+              awsRegion: '{{ .metadata.labels.aws_region }}'
+              baseDomain: 'us-east-1.stg0.rosa.devshift.org'
+
+              ecrMirror:
+                # enabled is set explicitly per environment in config — requires human opt-in.
+                # All other fields come from SSM via cluster secret annotations so that
+                # sensitive ECR config is not stored in git and cannot change via ArgoCD
+                # auto-sync alone.
+                enabled: False
+                registryAccount: '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}'
+                registryRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'
+                repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
+                sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
+                baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
 
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:

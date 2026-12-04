@@ -1,0 +1,10 @@
+apiVersion: v2
+name: seaplane-operator
+description: A wrapper chart that renders the vendored seaplane-operator dependency directly
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+dependencies:
+  - name: seaplane-operator
+    version: 0.1.0
+    repository: git+https://github.com/openshift-online/rosa-seaplane-api.git

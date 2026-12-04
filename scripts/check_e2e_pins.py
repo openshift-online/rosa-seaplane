@@ -100,31 +100,48 @@ def load_registry(path: Path) -> dict[str, Any]:
         return yaml.load(f, Loader=_UniqueKeyLoader) or {}
 
 
+def registry_path_in_repo(path: Path) -> str:
+    """Return a registry file path in the repo-relative form required by git."""
+    resolved = path.resolve()
+    try:
+        return resolved.relative_to(REPO_ROOT).as_posix()
+    except ValueError as exc:
+        raise ValueError(f"registry path must be inside the repository: {path}") from exc
+
+
+def load_registry_at(
+    base: str, registry_path: str = REGISTRY_FILE_REL
+) -> dict[str, Any]:
+    """Load the selected pin registry as it existed at the comparison base."""
+    content = run(["git", "show", f"{base}:{registry_path}"])
+    return yaml.load(content, Loader=_UniqueKeyLoader) or {}
+
+
+def find_pin(registry: dict[str, Any], suite: str, name: str) -> dict[str, Any] | None:
+    """Find a logical pin in a registry revision, independent of its selector."""
+    suite_config = (registry.get("suites") or {}).get(suite) or {}
+    return next(
+        (pin for pin in suite_config.get("pins", []) if pin.get("name") == name),
+        None,
+    )
+
+
 def load_yaml(path: Path) -> dict[str, Any]:
     with open(path) as f:
         return yaml.safe_load(f) or {}
 
 
 def dig(data: Any, dotted_key: str) -> Any:
-    """Fetch a nested value by dotted key ('a.b.c')."""
+    """Fetch a nested value by dotted key ('a.b.c'), with numeric list indexes."""
     cur = data
     for part in dotted_key.split("."):
-        if not isinstance(cur, dict) or part not in cur:
+        if isinstance(cur, dict) and part in cur:
+            cur = cur[part]
+        elif isinstance(cur, list) and part.isdecimal() and int(part) < len(cur):
+            cur = cur[int(part)]
+        else:
             raise KeyError(dotted_key)
-        cur = cur[part]
     return cur
-
-
-def dig_previous(data: Any, source: dict[str, Any]) -> Any:
-    """Resolve the current source key, falling back to its legacy path only
-    when reading a base revision that predates a values-schema rename."""
-    try:
-        return dig(data, source["key"])
-    except KeyError:
-        previous_key = source.get("previous_key")
-        if previous_key is None:
-            raise
-        return dig(data, previous_key)
 
 
 def merged_overlay(base: dict, overlay: dict) -> dict:
@@ -236,7 +253,9 @@ def changed_files(base: str) -> set[str]:
     return {line for line in out.splitlines() if line}
 
 
-def pin_changed(pin: dict, changed: set[str]) -> bool:
+def pin_changed(
+    pin: dict, changed: set[str], registry_path: str = REGISTRY_FILE_REL
+) -> bool:
     """Has anything that feeds this pin changed between base and HEAD?
 
     For source-file pins: the source file (or, for ArgoCD values, an env
@@ -244,7 +263,11 @@ def pin_changed(pin: dict, changed: set[str]) -> bool:
     registry file itself, since that is where the value lives.
     """
     if "ref" in pin:
-        return REGISTRY_FILE_REL in changed
+        return registry_path in changed
+    if registry_path in changed:
+        # Source selectors can move files or keys; compare logical pins against
+        # their selector in the base registry when the registry itself changes.
+        return True
     source = pin.get("source", {})
     if source.get("file", "").startswith("argocd/"):
         # Any env overlay layer can change the effective value.
@@ -319,6 +342,14 @@ def main() -> int:
         # can produce spurious failures the caller asked to skip.
         base = None
     changed = changed_files(base) if base else set()
+    registry_path = REGISTRY_FILE_REL
+    try:
+        if base and args.registry.resolve() != DEFAULT_REGISTRY.resolve():
+            registry_path = registry_path_in_repo(args.registry)
+        base_registry = load_registry_at(base, registry_path) if base else None
+    except (RuntimeError, ValueError, yaml.YAMLError) as exc:
+        fail(f"cannot load base pin registry: {exc}")
+        return 1
     if base is None:
         warn("offline mode — P2 change detection skipped")
 
@@ -357,10 +388,11 @@ def main() -> int:
             continue
         bumped: dict[str, dict] = {}
         for p in pins:
-            if not pin_changed(p, changed):
+            if not pin_changed(p, changed, registry_path):
                 continue
+            old_pin = find_pin(base_registry, suite, p["name"])
             if "ref" in p:
-                old_val = previous_pin_value(p, base)
+                old_val = previous_pin_value(old_pin, base) if old_pin else None
                 try:
                     new_val = resolve_config_pin(p, None)
                 except (KeyError, FileNotFoundError):
@@ -370,7 +402,7 @@ def main() -> int:
                 continue
             if p["source"]["file"].startswith("config/"):
                 for env_dir in env_dirs:
-                    old_val = previous_pin_value(p, base, env_dir)
+                    old_val = previous_pin_value(old_pin, base, env_dir) if old_pin else None
                     try:
                         new_val = resolve_config_pin(p, env_dir)
                     except (KeyError, FileNotFoundError):
@@ -381,7 +413,7 @@ def main() -> int:
             else:
                 # ArgoCD pins: raw-to-raw comparison (base file vs HEAD file,
                 # no overlay asymmetry); ancestry uses the resolved new value.
-                old_val = previous_pin_value(p, base)
+                old_val = previous_pin_value(old_pin, base) if old_pin else None
                 try:
                     new_raw = current_raw_pin_value(p)
                     new_val = resolve_config_pin(p, env_dirs[0])
@@ -456,13 +488,15 @@ def current_raw_pin_value(pin: dict) -> Any:
     return dig(data, source["key"])
 
 
-def previous_pin_value(pin: dict, base: str, env_dir: Path | None = None) -> Any:
+def previous_pin_value(pin: dict | None, base: str, env_dir: Path | None = None) -> Any:
     """Resolve a pin's value at the base commit, through the SAME
     resolution pipeline as the new value, so the P2 comparison is symmetric:
     - config/ pins: rendered merged config at base (per env)
     - argocd/ pins: raw values file at base (compared raw-to-raw at HEAD)
     - inline refs: the ref itself
     """
+    if pin is None:
+        return None
     source = pin.get("source", {})
     if "ref" in pin:
         return pin["ref"]
@@ -475,10 +509,10 @@ def previous_pin_value(pin: dict, base: str, env_dir: Path | None = None) -> Any
                 + "/_merged_config.yaml"
             content = run(["git", "show", f"{base}:{merged_path}"])
             data = yaml.safe_load(content) or {}
-            return dig_previous(data, source)
+            return dig(data, source["key"])
         content = run(["git", "show", f"{base}:{source['file']}"])
         data = yaml.safe_load(content) or {}
-        return dig_previous(data, source)
+        return dig(data, source["key"])
     except (KeyError, RuntimeError, yaml.YAMLError) as exc:
         warn(f"cannot resolve previous value for {pin.get('name', '?')}: {exc}")
         return None

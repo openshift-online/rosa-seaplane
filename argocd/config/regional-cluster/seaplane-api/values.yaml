@@ -75,8 +75,8 @@ seaplane-api:
     scrapeTimeout: 10s
     labels: {}
 
+  # Authz DynamoDB table names are injected from the regional config.
   authz:
-    # Rendered from regional_cluster.authz_tables: {policies, global, regional}. Required.
     tables: {}
 
   # Rate Limiting configuration
@@ -154,19 +154,3 @@ seaplane-api:
       periodSeconds: 5
       timeoutSeconds: 3
       failureThreshold: 3
-
-seaplane:
-  applicationName: seaplane-api
-  namespace: argocd
-  targetNamespace: platform-api
-  project: default
-
-  source:
-    repoURL: https://github.com/openshift-online/rosa-seaplane-api.git
-    targetRevision: 7bcf587aac8196a3bc2459e67a2475cc5a4c94e8
-    path: seaplane-api/charts
-
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true

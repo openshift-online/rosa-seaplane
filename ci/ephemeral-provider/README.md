@@ -73,7 +73,7 @@ Deep-merges a YAML fragment into a specific file in the repo before the ephemera
 
 ```bash
 ./ci/ephemeral-provider/main.py \
-  --provision-override-file argocd/config/regional-cluster/platform-api/values.yaml:override.yaml \
+  --provision-override-file argocd/config/regional-cluster/seaplane-api/values.yaml:override.yaml \
   ...
 ```
 

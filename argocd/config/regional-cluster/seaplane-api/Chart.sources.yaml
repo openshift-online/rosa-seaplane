@@ -1,0 +1,6 @@
+sources:
+  - name: platform-api
+    version: 0.2.0
+    repository: https://github.com/openshift-online/rosa-seaplane-api.git
+    revision: 8731e1c5238f12aad8ed66d257445b0c14fa09a3
+    chartPath: seaplane-api/charts

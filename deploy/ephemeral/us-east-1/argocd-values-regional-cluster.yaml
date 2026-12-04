@@ -13,7 +13,6 @@ eksNodePool:
     family: AL2023
     id: ami-021c3e6039b24a779
   rootVolumeSize: 50Gi
-baseDomain: us-east-1.eph-dev0.rosa.devshift.org
 seaplane-api:
   authz:
     tables:
@@ -30,10 +29,10 @@ seaplane-api:
     readTimeoutSeconds: 30
     writeTimeoutSeconds: 30
     idleTimeoutSeconds: 60
-seaplane:
+seaplane-operator:
+  baseDomain: us-east-1.eph-dev0.rosa.devshift.org
   ecrMirror:
     enabled: true
-  oidcS3Bucket: hypershift--regional-oidc-ssm:///infra/us-east-1/rc/account_id
 pagerduty:
   enabled: false
 grafana:

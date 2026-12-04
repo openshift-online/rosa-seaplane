@@ -132,7 +132,7 @@ def main():
         help="Deep-merge a YAML override file into a repo file before committing. "
              "Format: <target-path>:<override-file>. Can be specified multiple times. "
              "List items are matched by 'name' key. "
-             "Example: argocd/config/regional-cluster/platform-api/values.yaml:override.yaml",
+             "Example: argocd/config/regional-cluster/seaplane-api/values.yaml:override.yaml",
     )
     parser.add_argument(
         "--save-regional-state",

@@ -52,17 +52,18 @@ Detailed architecture and rationale for key technical decisions:
 
 ### How-To Guides
 
-| Document                                                             | Topic                                          |
-| -------------------------------------------------------------------- | ---------------------------------------------- |
-| [Provision a New Environment](environment-provisioning.md)           | Pipeline-based environment provisioning        |
-| [Provisioning a Development Environment](development-environment.md) | Ephemeral dev environments                     |
-| [Provision a Hosted Cluster](hostedcluster-provisioning.md)          | Create and access a ROSA HCP cluster           |
-| [Hosted Cluster Teardown](hostedcluster-teardown.md)                 | Admin-only manual teardown and force cleanup   |
-| [Adding Alerting Rules](adding-alerting-rules.md)                    | Platform alerting and recording rules          |
-| [Platform API Authorization](platform-api-authorization.md)          | Configure Cedar authorization for Platform API |
-| [Konflux onboarding](konflux-onboarding.md)                          | Onboard Seaplane images to Konflux CI/CD       |
-| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)     | Logging operand pin; Grafana OSS exception     |
-| [Argo CD Red Hat images](argocd-redhat-images.md)                    | GitOps 1.22 pin on argo-helm 10.9.6            |
+| Document                                                                    | Topic                                                                                  |
+| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [Provision a New Environment](environment-provisioning.md)                  | Pipeline-based environment provisioning                                                |
+| [Provisioning a Development Environment](development-environment.md)        | Ephemeral dev environments                                                             |
+| [Provision a Hosted Cluster](hostedcluster-provisioning.md)                 | Create and access a ROSA HCP cluster                                                   |
+| [Hosted Cluster Teardown](hostedcluster-teardown.md)                        | Admin-only manual teardown and force cleanup                                           |
+| [Adding Alerting Rules](adding-alerting-rules.md)                           | Platform alerting and recording rules                                                  |
+| [Platform API Authorization](platform-api-authorization.md)                 | Configure Cedar authorization for Platform API                                         |
+| [Regional Chart Ownership Migration](regional-chart-ownership-migration.md) | Transfer existing regional workloads from child Applications to direct chart ownership |
+| [Konflux onboarding](konflux-onboarding.md)                                 | Onboard Seaplane images to Konflux CI/CD                                               |
+| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)            | Logging operand pin; Grafana OSS exception                                             |
+| [Argo CD Red Hat images](argocd-redhat-images.md)                           | GitOps 1.22 pin on argo-helm 10.9.6                                                    |
 
 ### Reference
 
@@ -90,7 +91,7 @@ Each module has its own README with usage, inputs, outputs, and architecture:
 ### ArgoCD Helm Chart Documentation
 
 - [`seaplane`](../argocd/config/regional-cluster/seaplane/) - Seaplane Operator (postgres-based cluster lifecycle controller)
-- [`platform-api`](../argocd/config/regional-cluster/platform-api/README.md) - Platform API
+- [`seaplane-api`](../argocd/config/regional-cluster/seaplane-api/README.md) - Platform API
 - [`thanos`](../argocd/config/regional-cluster/thanos/) - Thanos platform resources (CRs, S3 secret, Pod Identity SA, ALB TargetGroupBinding) plus app-of-apps Application that installs the upstream operator
 - [`thanos-operator`](../argocd/config/regional-cluster/thanos-operator/) - Thin wrapper chart that delivers the Thanos operator via OCI-packaged Helm subchart
 

@@ -120,7 +120,7 @@ repurposed for the mirror.
 ```yaml
 applications:
   regional-cluster:
-    seaplane:
+    seaplane-operator:
       ecrMirror:
         enabled: true
 ```
@@ -149,7 +149,7 @@ applications:
     ecrCredsSync:
       ecrRepository: "<account>.dkr.ecr.<region>.amazonaws.com/<repository>"
       awsRegion: "<region>"
-      # Must match applications.regional-cluster.seaplane.ecrMirror.baseSecretName
+      # Must match ecr_mirror_base_secret_name from Step 1 (SSM-sourced).
       sourceSecrets: "base-pull-secret"
 ```
 
@@ -270,7 +270,7 @@ applications:
           - sourcePrefix: source-registry.example.com/org/release-image
             registryUri: <ecr-account>.dkr.ecr.<ecr-region>.amazonaws.com/org/component-images
   regional-cluster:
-    seaplane:
+    seaplane-operator:
       ecrMirror:
         enabled: true # all other fields come from SSM — do not set them here
 ```

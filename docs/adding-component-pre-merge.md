@@ -1,6 +1,6 @@
 # Cross-Component E2E Testing
 
-Component repositories (e.g., `rosa-seaplane-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment with their PR-built image deployed.
+Component repositories (e.g., `rosa-platform-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment with their PR-built image deployed.
 
 ## Overview
 
@@ -42,8 +42,8 @@ The override is configured via env vars in the CI config:
 
 | Variable                           | Description                                                                                                                                                                             |
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ROSA_REGIONAL_COMPONENT_NAME`     | Component name for logging (e.g., `platform-api`).                                                                                                                                      |
-| `ROSA_REGIONAL_HELM_VALUES_FILE`   | Path to the target file in this repo (e.g., `argocd/config/regional-cluster/platform-api/values.yaml`).                                                                                 |
+| `ROSA_REGIONAL_COMPONENT_NAME`     | Component name for logging (e.g., `seaplane-api`).                                                                                                                                      |
+| `ROSA_REGIONAL_HELM_VALUES_FILE`   | Path to the target file in this repo (e.g., `argocd/config/regional-cluster/seaplane-api/values.yaml`).                                                                                 |
 | `ROSA_REGIONAL_HELM_OVERRIDE_YAML` | Inline YAML fragment to deep-merge into the target file. Use `IMAGE_REPO` and `IMAGE_TAG` as placeholders — they are replaced with the actual image reference from the image-push step. |
 | `ROSA_REGIONAL_QUAY_DEST_REPO`     | Public quay.io repository for the CI-built image.                                                                                                                                       |
 
@@ -140,7 +140,7 @@ tests:
 Where:
 
 - `<pipeline-image-name>` — the `to` field from your `images` section (used as the dependency name)
-- `<component-name>` — the component's directory name under `argocd/config/<regional|management>-cluster/` in this repo (e.g., `platform-api`)
+- `<component-name>` — the component's directory name under `argocd/config/<regional|management>-cluster/` in this repo (e.g., `seaplane-api`)
 - `ROSA_REGIONAL_QUAY_DEST_REPO` — the public quay.io repo from step 1
 
 ### Step 3: Regenerate and submit

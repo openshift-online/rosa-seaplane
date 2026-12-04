@@ -25,15 +25,16 @@ contracts for permission and API behavior.
    - `regional_cluster.authz_tables` only if the provisioned tables differ from the
      default `<deployment_name>-authz-{policies,global,regional}`.
    - `applications.regional-cluster.seaplane-api.app.image`, pointing to a built,
-     available API image that reads `AUTHZ_*_TABLE`, and
-     `seaplane.source.targetRevision` in the platform-api wrapper chart, pointing to
-     the API revision whose chart sets them.
-     Use a compatible operator image. Configured image pins remain unverified.
+     available API image that reads `AUTHZ_*_TABLE`.
+   - The platform-api dependency revision in
+     `argocd/config/regional-cluster/seaplane-api/Chart.sources.yaml`, pointing to
+     an API revision whose chart reads the authz table names.
+   - Use a compatible operator image. Configured image pins remain unverified.
 5. Render and inspect before deployment:
 
    ```sh
    uv run scripts/render.py
-   helm template platform-api argocd/config/regional-cluster/platform-api \
+    helm template seaplane-api argocd/config/regional-cluster/seaplane-api \
      --set global.aws_region=us-east-1 \
      -f deploy/ephemeral/us-east-1/argocd-values-regional-cluster.yaml
    ```
@@ -53,9 +54,11 @@ are `GetItem`, `BatchGetItem`, `Query`, `PutItem`, `DeleteItem`, and
 `ConditionCheckItem`. There is no scan, table administration, or operator role
 expansion. Runtime IAM does not grant management API authority.
 
-The wrapper forwards `regional_cluster.authz_tables` to the API chart
-(rosa-seaplane-api `seaplane-api/charts`), which sets `AUTHZ_{POLICY,GLOBAL,REGIONAL}_TABLE`. Env changes roll the Deployment. ServiceMonitor scrapes
-port 9090 at `/metrics`.
+The regional-cluster `platform-api` chart aliases its vendored API dependency as
+`seaplane-api` and passes it `regional_cluster.authz_tables`
+(`seaplane-api/charts` in `rosa-seaplane-api`), which sets
+`AUTHZ_{POLICY,GLOBAL,REGIONAL}_TABLE`. Env changes roll the Deployment.
+ServiceMonitor scrapes port 9090 at `/metrics`.
 
 ## Enroll AWS accounts
 

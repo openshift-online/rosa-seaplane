@@ -1809,18 +1809,16 @@ class TestMainIntegration:
         )
         assert values_file.exists()
 
-    def test_platform_api_wrapper_values_match_flat_component_schema(self):
+    def test_platform_api_dependency_values_are_component_scoped(self):
         values = load_yaml(
-            PROJECT_ROOT / "argocd/config/regional-cluster/platform-api/values.yaml"
+            PROJECT_ROOT / "argocd/config/regional-cluster/seaplane-api/values.yaml"
         )
-        assert {"global", "seaplane", "seaplane-api"} <= set(values)
+        assert set(values) == {"global", "seaplane-api"}
         component_values = values["seaplane-api"]
         assert {"app", "authz", "limits", "probes", "rateLimit"} <= set(
             component_values
         )
         assert not {"app", "authz", "limits"} & set(values)
-        revision = values["seaplane"]["source"]["targetRevision"]
-        assert re.fullmatch(r"[0-9a-f]{40}", revision)
 
     def test_argocd_bootstrap_applicationset(self, tmp_path):
         deploy_dir = self._run_main(
@@ -1847,6 +1845,15 @@ class TestMainIntegration:
         content = appset_file.read_text()
         assert "GENERATED FILE" in content
         assert "templatePatch: |" in content
+        assert "name: '{{ .path.basename }}'" in content
+        assert (
+            'namespace: \'{{ if eq .path.basename "seaplane-operator" }}seaplane'
+            '{{ else if eq .path.basename "seaplane-api" }}platform-api'
+            '{{ else }}{{ .path.basename }}{{ end }}\''
+        ) in content
+        assert "releaseName: '{{ .path.basename }}'" in content
+        assert "dynamodbRegion:" not in content
+        assert "dynamodbPrefix:" not in content
         assert (
             '{{ if or (eq .path.basename "cert-manager") '
             '(eq .path.basename "monitoring") }}'
@@ -1854,6 +1861,45 @@ class TestMainIntegration:
         )
         assert "- SkipDryRunOnMissingResource=true" in content
         assert "{{ else }}" in content
+
+    def test_seaplane_operator_values_are_regional_cluster_specific(self, tmp_path):
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={},
+            environments={
+                "staging": {
+                    "defaults": {
+                        "applications": {
+                            "regional-cluster": {
+                                "seaplane-operator": {
+                                    "baseDomain": "us-east-1.staging.example.com",
+                                },
+                            },
+                        },
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+
+        regional_appset = (
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-bootstrap-regional-cluster"
+            / "applicationset.yaml"
+        ).read_text()
+        management_appset = (
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-bootstrap-management-cluster"
+            / "applicationset.yaml"
+        ).read_text()
+
+        assert "awsRegion: '{{ .metadata.labels.aws_region }}'" in regional_appset
+        assert "baseDomain: 'us-east-1.staging.example.com'" in regional_appset
+        assert "baseDomain:" not in management_appset
 
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster
@@ -3121,7 +3167,8 @@ class TestUpdateDocs:
         assert "My custom description" in content
 
 
-PLATFORM_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "platform-api"
+SEAPLANE_API_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-api"
+SEAPLANE_OPERATOR_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-operator"
 
 
 def _authz_values(tmp_path, env, overrides=None, eph_prefix="", region="us-east-1"):
@@ -3141,15 +3188,34 @@ def _authz_values(tmp_path, env, overrides=None, eph_prefix="", region="us-east-
 
 def _helm_platform(tmp_path, overrides):
     helm = shutil.which("helm")
-    assert helm, "Helm is required for authz delivery checks. Use the CI-pinned CLI."
+    assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
     values = tmp_path / "helm-values.yaml"
     overrides = copy.deepcopy(overrides)
     overrides.setdefault("global", {}).setdefault("aws_region", "us-east-1")
+    overrides.setdefault("global", {}).setdefault("aws_account_id", "012345678901")
+    tables = overrides.setdefault("seaplane-api", {}).setdefault("authz", {}).setdefault("tables", {})
+    tables.setdefault("policies", "test-authz-policies")
+    tables.setdefault("global", "test-authz-global")
+    tables.setdefault("regional", "test-authz-regional")
     # Quote strings explicitly: PyYAML treats 012345678901 as a string while
     # Helm's YAML decoder may coerce an unquoted decimal containing 8 or 9.
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
-        [helm, "template", "authz-test", str(PLATFORM_CHART), "-f", str(values)],
+        [helm, "template", "authz-test", str(SEAPLANE_API_CHART), "-f", str(values)],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    resources = list(yaml.safe_load_all(rendered))
+    return resources, rendered
+
+
+def _helm_seaplane_operator(tmp_path, overrides=None):
+    helm = shutil.which("helm")
+    assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
+    values = tmp_path / "helm-values.yaml"
+    values.write_text(yaml.safe_dump(overrides or {}, default_style='"'))
+    rendered = subprocess.run(
+        [helm, "template", "seaplane-operator", str(SEAPLANE_OPERATOR_CHART),
+         "--namespace", "seaplane", "-f", str(values)],
         check=True, capture_output=True, text=True,
     ).stdout
     resources = list(yaml.safe_load_all(rendered))
@@ -3160,58 +3226,79 @@ def _resource(resources, kind, name):
     return next(r for r in resources if r["kind"] == kind and r["metadata"]["name"] == name)
 
 
-class TestPlatformAPIChartWrapper:
-    def test_application_source_and_child_values(self, tmp_path):
+class TestPlatformAPIChart:
+    def test_vendored_dependency_renders_workload_without_child_application(self, tmp_path):
         resources, _ = _helm_platform(tmp_path, {})
-        app = _resource(resources, "Application", "seaplane-api")
-        assert app["metadata"]["name"] == "seaplane-api"
-        source = app["spec"]["source"]
-        assert source["repoURL"] == "https://github.com/openshift-online/rosa-seaplane-api.git"
-        assert source["path"] == "seaplane-api/charts"
-        revision = source["targetRevision"]
-        assert len(revision) == 40 and set(revision) <= set("0123456789abcdef")
-        assert app["spec"]["destination"]["namespace"] == "platform-api"
-        assert app["spec"]["syncPolicy"]["automated"] == {"prune": True, "selfHeal": True}
+        kinds = {resource["kind"] for resource in resources}
+        assert "Application" not in kinds
 
-        child_values = yaml.safe_load(source["helm"]["values"])
-        wrapper_values = load_yaml(PLATFORM_CHART / "values.yaml")
-        component_values = wrapper_values["seaplane-api"]
-        assert child_values["app"] == component_values["app"]
-        assert child_values["probes"]["readiness"] == {
-            "initialDelaySeconds": 5,
-            "periodSeconds": 5,
-            "timeoutSeconds": 3,
-            "failureThreshold": 3,
+        deployment = _resource(resources, "Deployment", "platform-api")
+        assert deployment["metadata"]["namespace"] == "platform-api"
+        assert _resource(resources, "Service", "platform-api")["metadata"]["namespace"] == "platform-api"
+        assert _resource(resources, "ServiceAccount", "platform-api-sa")["metadata"]["namespace"] == "platform-api"
+        assert deployment["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
+            "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-api:"
+        )
+
+    def test_authz_table_names_and_globals_render_in_dependency(self, tmp_path):
+        tables = {
+            "policies": "policies-eu-west-2",
+            "global": "global-eu-west-2",
+            "regional": "regional-eu-west-2",
         }
-        assert child_values["global"]["aws_region"] == "us-east-1"
-        assert "seaplane" not in child_values
-        assert "seaplane-api" not in child_values
-
-    def test_environment_values_and_globals_are_forwarded(self, tmp_path):
-        tables = {"policies": "p", "global": "g", "regional": "r"}
         resources, _ = _helm_platform(tmp_path, {
             "global": {"aws_region": "eu-west-2", "aws_account_id": "012345678901"},
             "seaplane-api": {"authz": {"tables": tables}},
         })
-        app = _resource(resources, "Application", "seaplane-api")
-        child_values = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
-        assert child_values["global"]["aws_region"] == "eu-west-2"
-        assert child_values["global"]["aws_account_id"] == "012345678901"
-        assert child_values["authz"]["tables"] == tables
+        deployment = _resource(resources, "Deployment", "platform-api")
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        env = {entry["name"]: entry for entry in container["env"]}
+        assert env["AWS_REGION"]["value"] == "eu-west-2"
+        assert env["AWS_ACCOUNT_ID"]["value"] == "012345678901"
+        assert env["AUTHZ_POLICY_TABLE"]["value"] == tables["policies"]
+        assert env["AUTHZ_GLOBAL_TABLE"]["value"] == tables["global"]
+        assert env["AUTHZ_REGIONAL_TABLE"]["value"] == tables["regional"]
 
-    @pytest.mark.parametrize("env", ["ephemeral", "integration", "stage"])
-    def test_generated_authz_tables_are_forwarded(self, tmp_path, monkeypatch, env):
+    @pytest.mark.parametrize("env_name", ["ephemeral", "integration", "stage"])
+    def test_generated_authz_tables_render(self, tmp_path, monkeypatch, env_name):
         monkeypatch.delenv("BUILD_ID", raising=False)
-        values = _authz_values(tmp_path, env)
+        values = _authz_values(tmp_path, env_name)
         resources, _ = _helm_platform(tmp_path, values)
-        app = _resource(resources, "Application", "seaplane-api")
-        child_values = yaml.safe_load(app["spec"]["source"]["helm"]["values"])
-        assert child_values["authz"] == values["seaplane-api"]["authz"]
+        tables = values["seaplane-api"]["authz"]["tables"]
+        deployment = _resource(resources, "Deployment", "platform-api")
+        container = deployment["spec"]["template"]["spec"]["containers"][0]
+        env = {entry["name"]: entry for entry in container["env"]}
+        assert env["AUTHZ_POLICY_TABLE"]["value"] == tables["policies"]
+        assert env["AUTHZ_GLOBAL_TABLE"]["value"] == tables["global"]
+        assert env["AUTHZ_REGIONAL_TABLE"]["value"] == tables["regional"]
 
-    def test_chart_source_is_component_owned(self):
-        chart = load_yaml(PLATFORM_CHART / "Chart.yaml")
-        assert chart["name"] == "platform-api"
-        assert not list((PLATFORM_CHART / "templates").glob("deployment.yaml"))
+    def test_chart_uses_component_owned_pinned_dependency(self):
+        chart = load_yaml(SEAPLANE_API_CHART / "Chart.yaml")
+        source = load_yaml(SEAPLANE_API_CHART / "Chart.sources.yaml")["sources"][0]
+        assert chart["name"] == "seaplane-api"
+        assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
+        assert chart["dependencies"][0]["alias"] == "seaplane-api"
+        assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
+        assert len(source["revision"]) == 40
+        assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
+
+
+class TestSeaplaneOperatorChart:
+    def test_vendored_dependency_renders_operator_without_child_application(self, tmp_path):
+        resources, _ = _helm_seaplane_operator(tmp_path, {
+            "seaplane-operator": {
+                "awsRegion": "us-east-1",
+                "baseDomain": "us-east-1.example.com",
+            },
+        })
+        kinds = {resource["kind"] for resource in resources}
+        assert "Application" not in kinds
+        statefulset = _resource(resources, "StatefulSet", "seaplane-operator")
+        assert statefulset["metadata"]["namespace"] == "seaplane"
+        assert _resource(resources, "ServiceAccount", "seaplane-operator")["metadata"]["namespace"] == "seaplane"
+        container = statefulset["spec"]["template"]["spec"]["containers"][0]
+        assert "--aws-region=us-east-1" in container["args"]
+        assert "--base-domain=us-east-1.example.com" in container["args"]
 
 
 class TestTargetImageRegistrySSMResolution:
