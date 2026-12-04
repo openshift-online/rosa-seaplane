@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: monitoring-upgrade
+  name: monitoring-crds-upgrade
   namespace: monitoring
   annotations:
     helm.sh/hook: pre-install,pre-upgrade,pre-rollback
@@ -25,7 +25,7 @@ spec:
     spec:
       imagePullSecrets:
         - name: pull-secret
-      serviceAccountName: monitoring-upgrade
+      serviceAccountName: monitoring-crds-upgrade
       initContainers:
         - name: python-decompress
           image: registry.access.redhat.com/hi/python:3.15-fips
@@ -65,5 +65,5 @@ spec:
           emptyDir: {}
         - name: crds
           configMap:
-            name: monitoring-upgrade
+            name: monitoring-crds-upgrade
       restartPolicy: OnFailure

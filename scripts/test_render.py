@@ -2242,7 +2242,7 @@ class TestMainIntegration:
 
             crd_upgrade_job = load_yaml(monitoring / "resources/crd-upgrade-job.yaml")
             assert crd_upgrade_job["kind"] == "Job"
-            assert crd_upgrade_job["metadata"]["name"] == "monitoring-upgrade"
+            assert crd_upgrade_job["metadata"]["name"] == "monitoring-crds-upgrade"
             assert crd_upgrade_job["metadata"]["namespace"] == "monitoring"
             assert crd_upgrade_job["metadata"]["annotations"]["helm.sh/hook"] == (
                 "pre-install,pre-upgrade,pre-rollback"
@@ -2259,6 +2259,9 @@ class TestMainIntegration:
             assert "import bz2" in init_container["args"][1]
             assert 'Path("/crds/crds.bz2").read_bytes()' in init_container["args"][1]
             assert 'Path("/tmp/crds.yaml").write_bytes(' in init_container["args"][1]
+            pod_spec = crd_upgrade_job["spec"]["template"]["spec"]
+            assert pod_spec["serviceAccountName"] == "monitoring-crds-upgrade"
+            assert pod_spec["volumes"][1]["configMap"]["name"] == "monitoring-crds-upgrade"
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"
