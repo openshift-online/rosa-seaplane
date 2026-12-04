@@ -285,7 +285,7 @@ ENV GOCACHE=/tmp/.cache/go-build
 
 # Python packages (awscurl for API Gateway testing, pyyaml for CI override parsing)
 RUN if [ -n "${PROXY_CA_CERT}" ]; then \
-        uv pip install --system --native-tls awscurl pyyaml; \
+        uv pip install --system --native-tls awscurl pyyaml awscrt; \
     else \
-        uv pip install --system awscurl pyyaml; \
+        uv pip install --system awscurl pyyaml awscrt; \
     fi
