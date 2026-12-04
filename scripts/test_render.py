@@ -3215,6 +3215,9 @@ def _helm_seaplane_operator(tmp_path, overrides=None):
     values = tmp_path / "helm-values.yaml"
     overrides = copy.deepcopy(overrides or {})
     overrides.setdefault("global", {}).setdefault("image_registry_account_id", "123456789012")
+    operator_values = overrides.setdefault("seaplane-operator", {})
+    operator_values.setdefault("awsRegion", "us-east-1")
+    operator_values.setdefault("baseDomain", "us-east-1.example.com")
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
         [helm, "template", "seaplane-operator", str(SEAPLANE_OPERATOR_CHART),
