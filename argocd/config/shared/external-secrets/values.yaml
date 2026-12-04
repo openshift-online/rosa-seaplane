@@ -9,16 +9,14 @@ external-secrets:
   # Install CRDs
   installCRDs: true
 
-  # Konflux UBI rebuilds for ROSAENG-68001. Chart default is
-  # ghcr.io/external-secrets/external-secrets (one image, three
-  # deployments). Sheet rows pin each deployment separately.
-  # Tag matches vendored chart appVersion (2.14.0). Do not use
-  # latest: pullPolicy is IfNotPresent, so a floating tag can
-  # leave nodes on different builds. Digest can go in the tag
-  # (tag@sha256:…) once Konflux publishes these repos.
+  # Catalog operand for ROSAENG-68001. One binary, three deployments
+  # (controller, webhook, cert-controller), same as the upstream chart.
+  # Published tag is v2.12.0 (no v2.14). Chart stays 2.14.0: values and
+  # deployment args match 2.12; CRD extras in 2.14 are unused.
+  # Digest lives in the tag: this chart has no image.digest field.
   image:
-    repository: quay.io/redhat-user-workloads/rosa-tenant/external-secrets-operator
-    tag: v2.14.0
+    repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+    tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
 
   # Service account configuration
   serviceAccount:
@@ -56,13 +54,13 @@ external-secrets:
     create: true
     replicaCount: 1
     image:
-      repository: quay.io/redhat-user-workloads/rosa-tenant/external-secrets-webhook
-      tag: v2.14.0
+      repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+      tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
 
   # Cert controller for webhook certificates
   certController:
     create: true
     replicaCount: 1
     image:
-      repository: quay.io/redhat-user-workloads/rosa-tenant/external-secrets-cert-controller
-      tag: v2.14.0
+      repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+      tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
