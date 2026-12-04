@@ -1,6 +1,6 @@
 apiVersion: v2
 name: kube-applier
-description: kube-applier-aws controller for Management Cluster - DynamoDB-backed GitOps applier
+description: kube-applier controller chart, vendored from rosa-seaplane-kube-applier
 type: application
 version: 0.1.0
 appVersion: "latest"
@@ -13,4 +13,8 @@ keywords:
 maintainers:
   - name: ROSA Regional Platform Team
 sources:
-  - https://github.com/openshift-online/rosa-seaplane
+  - https://github.com/openshift-online/rosa-seaplane-kube-applier
+dependencies:
+  - name: kube-applier
+    version: 0.1.0
+    repository: git+https://github.com/openshift-online/rosa-seaplane-kube-applier.git

@@ -1,0 +1,6 @@
+dependencies:
+- name: kube-applier
+  version: 0.1.0
+  repository: git+https://github.com/openshift-online/rosa-seaplane-kube-applier.git
+digest: sha256:f129e792efc3610ea2c45ec9cd810b474da089f469ff2e11ca28d68bd9f8ebec
+generated: '2026-12-04T18:48:51.714914+00:00'

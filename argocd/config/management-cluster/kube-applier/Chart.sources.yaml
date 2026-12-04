@@ -1,0 +1,6 @@
+sources:
+  - name: kube-applier
+    version: 0.1.0
+    repository: https://github.com/openshift-online/rosa-seaplane-kube-applier.git
+    revision: 5de52ad21d9825df6863212805ce4a9f22e6205c
+    chartPath: charts/kube-applier

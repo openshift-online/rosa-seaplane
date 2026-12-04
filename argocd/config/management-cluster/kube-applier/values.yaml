@@ -2,52 +2,53 @@
 # Runs one controller per Management Cluster, reading desires from DynamoDB
 # and applying them to the local Kubernetes cluster.
 
-kubeApplier:
-  # Container image configuration
-  image:
-    # Set a registry to use an external registry. Empty uses the shared private ECR account.
-    registry: ""
-    repository: "rosa-seaplane-kube-applier"
-    tag: "3cebe09f2b9818df38f17f197e8516597e94e5d3"
-    pullPolicy: IfNotPresent
-  # Deployment configuration
-  deployment:
-    replicas: 2
-    resources:
-      requests:
-        cpu: "100m"
-        memory: "128Mi"
-      limits:
-        cpu: "500m"
-        memory: "256Mi"
+# Values for the vendored kube-applier dependency.
+kube-applier:
+  kubeApplier:
+    # Container image configuration
+    image:
+      # Set a registry to use an external registry. Empty uses the shared private ECR account.
+      registry: ""
+      repository: "rosa-seaplane-kube-applier"
+      tag: "3cebe09f2b9818df38f17f197e8516597e94e5d3"
+      pullPolicy: IfNotPresent
+    # Deployment configuration
+    deployment:
+      replicas: 2
+      resources:
+        requests:
+          cpu: "100m"
+          memory: "128Mi"
+        limits:
+          cpu: "500m"
+          memory: "256Mi"
 
-  # Controller configuration
-  # managementCluster and awsRegion are injected at runtime from global.cluster_name
-  # and global.aws_region via the ArgoCD ApplicationSet valuesObject.
-  config:
-    # Optional: override DynamoDB endpoint (e.g. for LocalStack in dev)
-    awsEndpointUrl: ""
-    metricsListenAddress: ":8081"
-    healthzListenAddress: ":8083"
-    leaderElectionId: "kube-applier"
-    logVerbosity: 4
-    exitOnPanic: true
-    # seaplane-dynamo watcher timings. Empty strings omit flags (module defaults).
-    dynamoPollInterval: ""
-    dynamoRelistInterval: ""
-    dynamoLookbackMax: ""
-    informerResyncPeriod: ""
+    # Controller configuration
+    # managementCluster and awsRegion are injected at runtime from global.cluster_name
+    # and global.aws_region via the ApplicationSet valuesObject.
+    config:
+      # Optional: override DynamoDB endpoint (e.g. for LocalStack in dev)
+      awsEndpointUrl: ""
+      metricsListenAddress: ":8081"
+      healthzListenAddress: ":8083"
+      leaderElectionId: "kube-applier"
+      logVerbosity: 4
+      exitOnPanic: true
+      # seaplane-dynamo watcher timings. Empty strings omit flags (module defaults).
+      dynamoPollInterval: ""
+      dynamoRelistInterval: ""
+      dynamoLookbackMax: ""
 
-  serviceAccount:
-    name: kube-applier
+    serviceAccount:
+      name: kube-applier
 
-  # Metrics configuration
-  metrics:
-    serviceMonitor:
-      # Set to true when Prometheus Operator is deployed in the cluster
-      enabled: false
-      interval: "30s"
-      scrapeTimeout: "10s"
+    # Metrics configuration
+    metrics:
+      serviceMonitor:
+        # Set to true when Prometheus Operator is deployed in the cluster
+        enabled: false
+        interval: "30s"
+        scrapeTimeout: "10s"
 
 # Global values injected by the ArgoCD ApplicationSet valuesObject.
 # These are not set here — they are always provided at runtime.

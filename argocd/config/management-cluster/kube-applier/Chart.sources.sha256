@@ -1,0 +1,2 @@
+# SHA-256 of the normalized uncompressed tar payload (gzip output can vary by toolchain).
+6c65788acbd912d10f9abd4391a42703b846976fe85f7e1a8038b9afb9bb30f3  charts/kube-applier-0.1.0.tgz
