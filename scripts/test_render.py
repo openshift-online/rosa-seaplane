@@ -3191,6 +3191,7 @@ def _helm_platform(tmp_path, overrides):
     assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
     values = tmp_path / "helm-values.yaml"
     overrides = copy.deepcopy(overrides)
+    overrides.setdefault("global", {}).setdefault("image_registry_account_id", "123456789012")
     overrides.setdefault("global", {}).setdefault("aws_region", "us-east-1")
     overrides.setdefault("global", {}).setdefault("aws_account_id", "012345678901")
     tables = overrides.setdefault("seaplane-api", {}).setdefault("authz", {}).setdefault("tables", {})
@@ -3212,7 +3213,9 @@ def _helm_seaplane_operator(tmp_path, overrides=None):
     helm = shutil.which("helm")
     assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
     values = tmp_path / "helm-values.yaml"
-    values.write_text(yaml.safe_dump(overrides or {}, default_style='"'))
+    overrides = copy.deepcopy(overrides or {})
+    overrides.setdefault("global", {}).setdefault("image_registry_account_id", "123456789012")
+    values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
         [helm, "template", "seaplane-operator", str(SEAPLANE_OPERATOR_CHART),
          "--namespace", "seaplane", "-f", str(values)],
@@ -3237,8 +3240,23 @@ class TestPlatformAPIChart:
         assert _resource(resources, "Service", "platform-api")["metadata"]["namespace"] == "platform-api"
         assert _resource(resources, "ServiceAccount", "platform-api-sa")["metadata"]["namespace"] == "platform-api"
         assert deployment["spec"]["template"]["spec"]["containers"][0]["image"].startswith(
-            "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-api:"
+            "123456789012.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:"
         )
+
+    def test_full_quay_image_repo_override_is_preserved(self, tmp_path):
+        resources, _ = _helm_platform(tmp_path, {
+            "seaplane-api": {
+                "app": {
+                    "image": {
+                        "repository": "quay.io/rrp-dev-ci/platform-api",
+                        "tag": "ci-123",
+                    },
+                },
+            },
+        })
+        deployment = _resource(resources, "Deployment", "platform-api")
+        image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
+        assert image == "quay.io/rrp-dev-ci/platform-api:ci-123"
 
     def test_authz_table_names_and_globals_render_in_dependency(self, tmp_path):
         tables = {
@@ -3299,6 +3317,25 @@ class TestSeaplaneOperatorChart:
         container = statefulset["spec"]["template"]["spec"]["containers"][0]
         assert "--aws-region=us-east-1" in container["args"]
         assert "--base-domain=us-east-1.example.com" in container["args"]
+        assert container["image"].startswith(
+            "123456789012.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-operator:"
+        )
+
+    def test_full_quay_image_repo_override_applies_to_operator_and_compactor(self, tmp_path):
+        resources, _ = _helm_seaplane_operator(tmp_path, {
+            "seaplane-operator": {
+                "image": {
+                    "repository": "quay.io/rrp-dev-ci/seaplane-operator",
+                    "tag": "ci-456",
+                },
+            },
+        })
+        statefulset = _resource(resources, "StatefulSet", "seaplane-operator")
+        operator_image = statefulset["spec"]["template"]["spec"]["containers"][0]["image"]
+        compactor = _resource(resources, "Deployment", "seaplane-db-compactor")
+        compactor_image = compactor["spec"]["template"]["spec"]["containers"][0]["image"]
+        assert operator_image == "quay.io/rrp-dev-ci/seaplane-operator:ci-456"
+        assert compactor_image == operator_image
 
 
 class TestTargetImageRegistrySSMResolution:
