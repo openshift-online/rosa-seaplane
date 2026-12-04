@@ -15,7 +15,9 @@ if [[ "$CLUSTER_TYPE" != "management-cluster" && "$CLUSTER_TYPE" != "regional-cl
     exit 1
 fi
 
-TERRAFORM_DIR="terraform/config/${CLUSTER_TYPE}"
+# TERRAFORM_DIR may be overridden for roots outside terraform/config/<cluster-type>
+# (e.g. the hypershift-conformance profile).
+TERRAFORM_DIR="${TERRAFORM_DIR:-terraform/config/${CLUSTER_TYPE}}"
 
 # Read terraform outputs BEFORE assuming role
 # (terraform state is in central account, so we need central account creds to read it)

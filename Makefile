@@ -1,4 +1,4 @@
-.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
+.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env hypershift-eks-mc-up hypershift-eks-mc-down hypershift-eks-kubeconfig hypershift-eks-hc-create hypershift-eks-hc-delete hypershift-eks-conformance hypershift-eks-gather hypershift-eks-mc-list hypershift-eks-hc-list int-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
 
 # =============================================================================
 # Local tool management
@@ -293,6 +293,52 @@ ephemeral-zoa-e2e-smoke: ## Run zoa's smoke e2e suite (fast ~2min) against an ep
 
 ephemeral-dump-env: ## Dump EKS must-gather and DB state from an ephemeral env (CLUSTER=rc|mc)
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh dump-env $(CLUSTER)
+
+# =============================================================================
+# HyperShift conformance on EKS (CI profile: hypershift-conformance)
+# =============================================================================
+# Per-run public EKS management cluster without a regional cluster. Same targets
+# locally and in Prow; see ci/hypershift-conformance/README.md.
+# ID: 1-8 lowercase letters/digits. BRANCH defaults to main unless set here.
+
+HYPERSHIFT_EKS_ARGS = ID="$(ID)" REPO="$(REPO)" BRANCH="$(if $(filter command line,$(origin BRANCH)),$(BRANCH),)" HO_IMAGE="$(HO_IMAGE)" \
+	RELEASE_IMAGE="$(RELEASE_IMAGE)" CPO_IMAGE="$(CPO_IMAGE)" TEST_SUITE="$(TEST_SUITE)" TEST_ARGS="$(TEST_ARGS)"
+# HYPERSHIFT_EKS_CONTAINER=1 runs the target inside the CI image (plain aws CLI, CI tool
+# versions, static rrp-* credentials), the way Prow runs it.
+# Only the rrp-* profiles a target uses are resolved for the container (one SAML call each).
+HYPERSHIFT_EKS_RUN = $(if $(filter 1 true,$(HYPERSHIFT_EKS_CONTAINER)),HYPERSHIFT_EKS_PROFILES="$(HYPERSHIFT_EKS_PROFILES)" ./scripts/hypershift-conformance/container.sh,)
+HYPERSHIFT_EKS_PROFILES = rrp-central rrp-rc rrp-mc rrp-customer
+hypershift-eks-kubeconfig hypershift-eks-gather hypershift-eks-mc-list hypershift-eks-hc-list: HYPERSHIFT_EKS_PROFILES = rrp-mc
+hypershift-eks-hc-create hypershift-eks-hc-delete: HYPERSHIFT_EKS_PROFILES = rrp-central rrp-mc rrp-customer
+hypershift-eks-mc-up: HYPERSHIFT_EKS_PROFILES = rrp-central rrp-rc rrp-mc
+hypershift-eks-conformance: HYPERSHIFT_EKS_PROFILES = none
+
+hypershift-eks-mc-up: ## Create the per-run HyperShift conformance MC (ID required; REPO/BRANCH/HO_IMAGE optional)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/mc.sh up
+
+hypershift-eks-mc-down: ## Delete leftover HostedClusters and destroy the HyperShift conformance MC (ID required)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/mc.sh down
+
+hypershift-eks-kubeconfig: ## Write a 12h token kubeconfig for the HyperShift conformance MC (ID required)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/kubeconfig.sh
+
+hypershift-eks-hc-create: ## Create the HostedCluster with the hypershift CLI (ID, RELEASE_IMAGE required; CPO_IMAGE optional)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/hc.sh create
+
+hypershift-eks-hc-delete: ## Delete the HostedCluster, its guest infra, OIDC provider and base-domain zone (ID required)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/hc.sh delete
+
+hypershift-eks-conformance: ## Run OCP conformance against the HostedCluster (ID required; TEST_SUITE/TEST_SKIPS/TEST_ARGS optional)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/conformance.sh
+
+hypershift-eks-gather: ## Collect MC and guest diagnostics into ARTIFACT_DIR (ID required; best effort)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/gather.sh
+
+hypershift-eks-mc-list: ## List HyperShift conformance MCs, including runs with Terraform state but no cluster (read-only)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/list.sh mc
+
+hypershift-eks-hc-list: ## List HostedClusters and NodePools on each HyperShift conformance MC (ID optional; read-only)
+	@$(HYPERSHIFT_EKS_ARGS) $(HYPERSHIFT_EKS_RUN) ./scripts/hypershift-conformance/list.sh hc
 
 # =============================================================================
 # Integration Environment
