@@ -24,9 +24,18 @@ locals {
     ]
   ])
 
-  # Seaplane Aurora, ElastiCache (Valkey), and fleet DB are RC-only; MC break-glass is account-local (EKS/MC AWS).
-  breakglass_aws_write_state_mutations = var.target_type == "rc"
-
+  # EC2 start/stop/reboot on RC and MC (node/instance ops). RC-only: Aurora maintenance apply +
+  # writer reboot (seaplane-db), ElastiCache node reboot (rate-limit Valkey).
+  breakglass_aws_write_ec2_actions = [
+    "ec2:RebootInstances",
+    "ec2:StartInstances",
+    "ec2:StopInstances",
+  ]
+  breakglass_aws_write_rc_only_actions = [
+    "rds:ApplyPendingMaintenanceAction",
+    "rds:RebootDBInstance",
+    "elasticache:RebootCacheCluster",
+  ]
   zoa_lambda_function_arns = [
     aws_lambda_function.api.arn,
     aws_lambda_function.worker.arn,
@@ -74,7 +83,7 @@ resource "aws_iam_role_policy_attachment" "zoa_bg_aws_write_readonly" {
 }
 
 resource "aws_iam_role_policy" "zoa_bg_aws_write_mutations" {
-  count = local.breakglass_aws_write_state_mutations ? 1 : 0
+  count = var.target_type == "rc" ? 1 : 0
   name  = "breakglass-write-mutations"
   role  = aws_iam_role.zoa_bg_aws_write.id
 
@@ -83,13 +92,26 @@ resource "aws_iam_role_policy" "zoa_bg_aws_write_mutations" {
     Statement = [{
       Sid    = "StateChangeMutationsRC"
       Effect = "Allow"
-      Action = [
-        "ec2:RebootInstances",
-        "ec2:StartInstances",
-        "ec2:StopInstances",
-        "rds:RebootDBCluster",
-        "elasticache:RebootCacheCluster",
-      ]
+      Action = concat(
+        local.breakglass_aws_write_ec2_actions,
+        local.breakglass_aws_write_rc_only_actions,
+      )
+      Resource = "*"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "zoa_bg_aws_write_mutations_mc" {
+  count = var.target_type == "mc" ? 1 : 0
+  name  = "breakglass-write-mutations"
+  role  = aws_iam_role.zoa_bg_aws_write.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid      = "StateChangeMutationsMC"
+      Effect   = "Allow"
+      Action   = local.breakglass_aws_write_ec2_actions
       Resource = "*"
     }]
   })
