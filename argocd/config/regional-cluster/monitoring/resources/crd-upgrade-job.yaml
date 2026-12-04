@@ -31,6 +31,8 @@ spec:
           image: registry.access.redhat.com/hi/python:3.15-fips
           imagePullPolicy: IfNotPresent
           workingDir: /tmp/
+          command:
+            - python3
           args:
             - -c
             - |

@@ -2254,7 +2254,7 @@ class TestMainIntegration:
             assert init_container["image"] == (
                 "registry.access.redhat.com/hi/python:3.15-fips"
             )
-            assert "command" not in init_container
+            assert init_container["command"] == ["python3"]
             assert init_container["args"][0] == "-c"
             assert "import bz2" in init_container["args"][1]
             assert 'Path("/crds/crds.bz2").read_bytes()' in init_container["args"][1]
