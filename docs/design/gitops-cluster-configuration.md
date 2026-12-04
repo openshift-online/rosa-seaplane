@@ -245,6 +245,8 @@ git:
   revision: "826fa76d08fc2ce87c863196e52d5a4fa9259a82"
 ```
 
+Run `uv run scripts/render.py` to regenerate the ApplicationSets under `deploy/<environment>/<region>/argocd-bootstrap-<cluster_type>/`. Commit the source configuration and regenerated `deploy/` files together, then push the commit to the pipeline's tracked branch. Changes to those ApplicationSet paths match the pipeline's file filters and trigger deployment. ArgoCD reads the rendered ApplicationSets from that branch.
+
 ## Cross-Cutting Concerns
 
 ### Operability

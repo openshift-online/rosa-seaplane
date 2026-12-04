@@ -101,6 +101,8 @@ aws ssm put-parameter --profile "$RC_PROFILE" --region "$REGION" \
 
 Set `dns.shard0_account_id` to `ssm:///infra/<region>/dns00/account_id` in the environment or region configuration. The RC build exits before Terraform if the configured SSM reference cannot be resolved.
 
+If `dns.domain` is empty and no shard account is provisioned, explicitly set `dns.shard0_account_id: ""` in the region configuration to clear any inherited reference. The RC build attempts to resolve a configured shard SSM reference even when the domain is empty. The standard MC provisioning pipeline requires a DNS-enabled RC that supplies the DNS zone operator role.
+
 ### 2.2 MC OU path SSM parameter
 
 The RC pipeline reads the regional AWS Organizations OU path for cross-account trust, including `aws:PrincipalOrgPaths` for the DNS zone operator. It checks `/infra/<region>/ou-path` first in the RC account and target AWS region, then `/infra/<environment>/<region>/ou-path` and `/infra/region-ou-path` for legacy environments. The RC build requires one of these parameters even when DNS is disabled.
