@@ -43,7 +43,7 @@ After ECS bootstrap completes, ArgoCD takes over cluster management:
 1. **Install Karpenter**: ArgoCD deploys the `karpenter` Application, installing Karpenter via Helm
 2. **Create eks-nodepool Application**: ArgoCD deploys the `eks-nodepool` Application, which applies the `EC2NodeClass` and cluster-type-specific workloads `NodePool`
 
-**Note**: The current `EC2NodeClass` uses Bottlerocket FIPS AMIs selected via name filter (`bottlerocket-aws-k8s-1.34-fips-x86_64-*`), since Karpenter's alias system [does not support FIPS variants](https://github.com/aws/karpenter-provider-aws/issues/8198).
+**Note**: The `workloads` `EC2NodeClass` uses the AMI pinned by `worker_node_ami` in `config/defaults.yaml` (a custom RHEL-based AMI, `amiFamily: AL2023`), which is set for every environment today. Only when `worker_node_ami` is null does it fall back to Bottlerocket FIPS AMIs selected via name filter (`bottlerocket-aws-k8s-1.34-fips-x86_64-*`), since Karpenter's alias system [does not support FIPS variants](https://github.com/aws/karpenter-provider-aws/issues/8198).
 
 ## Security Features
 

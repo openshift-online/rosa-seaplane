@@ -143,8 +143,8 @@ v1 defaults to one shard because one shard and account are expected to handle cu
 **Account naming and discovery:**
 
 - The DNS shard account is minted by [rosa-seaplane-internal](https://github.com/openshift-online/rosa-seaplane-internal) as `rosa-seaplane-<env>-dns-<regionshort>-0N` (shard 0 = `...-00`).
-- Its account ID is published to SSM Parameter Store at `/infra/<region>/dns-0N/account_id` (shard 0 = `/infra/<region>/dns-00/account_id`).
-- The RC provisioning pipeline resolves this SSM parameter and passes it to Terraform as `dns_shard_account_id`. When empty, zone shards and the operator role stay in the RC account, which preserves the pre-shard-account behavior for environments that have not yet enabled it.
+- Its account ID is published to SSM Parameter Store in the RC account at `/infra/<region>/dns0N/account_id` (shard 0 = `/infra/<region>/dns00/account_id`), referenced from config as `dns.shard0_account_id`.
+- The RC provisioning pipeline resolves this SSM parameter and passes it to Terraform as `dns_shard0_account_id`. There is no fallback to the RC account: when DNS is enabled (`environment_domain` set) and the ID is empty, the RC Terraform fails a precondition and asks for the DNS shard account to be minted first.
 
 ### Cross-Account Access
 

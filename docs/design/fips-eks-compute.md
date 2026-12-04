@@ -4,7 +4,7 @@
 
 ## Summary
 
-All EKS clusters in the ROSA Seaplane use self-managed Karpenter with an `EC2NodeClass` (`fips`)
+All EKS clusters in the ROSA Seaplane use self-managed Karpenter with an `EC2NodeClass` (`workloads`)
 and a cluster-type-specific `NodePool` for platform and application workloads. A dedicated
 `karpenter-bootstrap` managed node group (m7i.xlarge, 2 nodes, scheduled via the
 `system-cluster-critical` PriorityClass) provides stable capacity for Karpenter itself, CoreDNS, and

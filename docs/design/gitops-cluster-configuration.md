@@ -104,10 +104,10 @@ spec:
           targetRevision: "{{ .metadata.annotations.git_revision }}" # From cluster secret
 ```
 
-**Staging/Production (Hash-Pinned Config)**:
+**Example with a pinned chart revision**
 
 ```yaml
-# deploy/staging/eu-west-1/argocd-bootstrap-management-cluster/applicationset.yaml
+# Example output when git.revision is a commit SHA
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
@@ -126,7 +126,7 @@ spec:
                 - path: argocd/config/{{ .metadata.labels.cluster_type }}/*
                 - path: argocd/config/shared/*
               repoURL: "{{ .metadata.annotations.git_repo }}"
-              # Staging/Prod: Uses pinned commit hash from config.yaml
+              # Uses the pinned commit from git.revision
               revision: 826fa76d08fc2ce87c863196e52d5a4fa9259a82
   template:
     spec:
@@ -148,14 +148,14 @@ spec:
 
 **Key Implementation Details**:
 
-1. **Rendered ApplicationSets**: The render script creates environment-specific ApplicationSets with hardcoded commit hashes for staging/production, enabling hash-based versioning.
+1. **Rendered ApplicationSets**: The [ApplicationSet template](../../config/templates/argocd-bootstrap/applicationset.yaml.j2) uses `git.revision` to pin chart discovery and chart sources when a pin is configured.
 
 2. **Hash Override Mechanism**:
-   - **Integration**: Uses `'{{ .metadata.annotations.git_revision }}'` from cluster secret (typically main branch)
-   - **Staging/Production**: Uses hardcoded commit hash (e.g., `826fa76d08fc2ce87c863196e52d5a4fa9259a82`) rendered from `config.yaml`
+   - **Integration and stage** both inherit `git.revision: main` from the [base configuration](../../config/defaults.yaml) and use the cluster secret's `git_revision` annotation. See the [rendered stage ApplicationSet](../../deploy/stage/us-east-1/argocd-bootstrap-management-cluster/applicationset.yaml).
+   - **Pinned deployments** set `git.revision` to a commit SHA in the environment or region configuration.
 
 3. **Dual Source Strategy**:
-   - **Charts**: Pinned to specific commits for staging/production stability
+   - **Charts**: Use the configured pin when present and the cluster secret revision by default.
    - **Values**: Always use cluster secret revision for latest environment configuration
 
 4. **GitHub Workaround**: The `replace "github.com" "github.com:443"` in the values source avoids ArgoCD issues with duplicate repository references.
@@ -230,40 +230,22 @@ sequenceDiagram
 
 - **Zero External Dependencies**: No ongoing external access required for cluster configuration management
 - **Audit Trail Preservation**: All changes tracked through Git commits, including ArgoCD's own updates
-- **Version Control**: ArgoCD version pinning through the same `config_revision` mechanism used for other applications
+- **Version Control**: ArgoCD uses the same `git.revision` chart pinning as other applications managed by the ApplicationSet
 - **Cluster Independence**: Each cluster's ArgoCD operates independently, enabling autonomous regional operations without cross-cluster dependencies
 
 ## Progressive Deployment Strategy
 
-### Sector-Based Release Management
+### Release Management by Environment
 
-The architecture enables sophisticated deployment patterns through sector configuration:
+To validate a specific chart revision, set `git.revision` in `config/<environment>/defaults.yaml` for the whole environment or in `config/<environment>/<region>.yaml` for one region. For example, a stage-only pin would use the following configuration.
 
 ```yaml
-# Sector progression example
-region_deployments:
-  # Integration: Always HEAD for rapid development
-  - name: "us-east-1"
-    aws_region: "us-east-1"
-    sector: "integration"
-    # No config_revision = follows HEAD of repository
-
-  # Staging: Pinned commits for QA validation
-  - name: "eu-west-1"
-    aws_region: "eu-west-1"
-    sector: "staging"
-    config_revision:
-      management-cluster: "826fa76d08fc2ce87c863196e52d5a4fa9259a82"
-      regional-cluster: "826fa76d08fc2ce87c863196e52d5a4fa9259a82"
-
-  # Production: Promoted commits with explicit approval
-  - name: "eu-west-1"
-    aws_region: "eu-west-1"
-    sector: "production"
-    config_revision:
-      management-cluster: "7f8a9b2c15e4d3c6f9a8b7e6d5c4b3a2f1e0d9c8"
-      regional-cluster: "7f8a9b2c15e4d3c6f9a8b7e6d5c4b3a2f1e0d9c8"
+# config/stage/defaults.yaml (example)
+git:
+  revision: "826fa76d08fc2ce87c863196e52d5a4fa9259a82"
 ```
+
+Run `uv run scripts/render.py` to regenerate the ApplicationSets under `deploy/<environment>/<region>/argocd-bootstrap-<cluster_type>/`. Commit the source configuration and regenerated `deploy/` files together, then push the commit to the pipeline's tracked branch. Changes to those ApplicationSet paths match the pipeline's file filters and trigger deployment. ArgoCD reads the rendered ApplicationSets from that branch.
 
 ## Cross-Cutting Concerns
 
