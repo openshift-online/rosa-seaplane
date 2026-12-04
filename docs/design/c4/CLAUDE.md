@@ -197,8 +197,8 @@ Also useful: the top-level `/Users/jmelisba/work/git/rosa-seaplane-c4-model/CLAU
 `hyperfleet-operator`/`hyperfleet-db` internally) rather than guessing from prose. This resolved a
 real kube-applier-placement dispute once (see below). For in-progress/unmerged ADRs on a feature
 branch not checked out locally, read via `git show <remote>/<branch>:<path>` rather than checking
-out (avoids disturbing the working tree, and the local branch of the same name may have diverged
-from the fork, as happened with `rosa-seaplane-zoa`'s `feat/zoa-boundary`).
+out. This avoids disturbing the working tree and reads from the remote-tracking ref even if the
+local branch has diverged.
 
 ## Resolved modelling decisions worth knowing before re-deriving them
 
@@ -216,12 +216,10 @@ from the fork, as happened with `rosa-seaplane-zoa`'s `feat/zoa-boundary`).
 - **ZOA Trusted Actions target the Kubernetes API server directly** (an impersonated, ephemeral
   ServiceAccount with scoped RBAC), not `ArgoCD (RC)` as an earlier discarded model assumed.
   The ZOA Lambdas themselves authenticate through an EKS cluster-admin access entry, which they use
-  to create that per-execution RBAC. Modelled as `kubeApiServer` on both `rc` and `mc`. Originally
-  grounded in the "ZOA Boundary" feature branch (`slopezz/feat/zoa-boundary`, since merged), which
-  also surfaced the **Central** account (for ZOA, the SSM discovery registry; it is also the
-  per-environment control account running the provisioning pipelines) and the **Boundary** ECS
-  Fargate jump-container (one per RC/MC VPC, SRE connects via SSM before running any Trusted
-  Action).
+  to create that per-execution RBAC. Modelled as `kubeApiServer` on both `rc` and `mc`. The
+  **Central** account hosts the SSM discovery registry for ZOA and runs the environment's
+  provisioning pipelines. Each RC and MC VPC has a **Boundary** ECS Fargate jump-container that
+  SREs connect to via SSM before running a Trusted Action.
 - **Docs vs. code naming still doesn't agree.** `rosa-seaplane-api` uses `hyperfleet-operator`/
   `hyperfleet-db` internally, and a separate repo (`rosa-hyperfleet-kube-applier`) holds the actual
   kube-applier implementation. This model uses the current "Seaplane" names per the
