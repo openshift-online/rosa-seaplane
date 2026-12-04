@@ -10,7 +10,7 @@ rc = container "Regional Cluster (RC)" "The region's always-on control plane: ex
     desireTables = component "Desire DynamoDB Tables" "Cross-account tables, in the RC account, that bridge the desire loop between the Operator and each MC's kube-applier — the only desired-state channel between RC and MC; their VPCs are not connected (no peering or Transit Gateway)." "Database"
     authzTables  = component "Authz DynamoDB Tables" "Regional tables, in the RC account, holding customers' Cedar policies and their global and regional attachments; read on every Platform API call to authorize the caller. No cross-region replicas." "Database"
     argoCdRc     = component "ArgoCD (RC)" "GitOps controller that self-manages RC with automated sync, prune and self-heal: deploys and updates RC's own components, including itself, from Helm charts and image references in the Config Git Repo (some component charts are fetched from their own repos at pinned commits)."
-    alertmanager = component "Alertmanager" "Routes firing Prometheus alerts (via Thanos Ruler) to receivers: every alert goes to a regional SNS topic that any number of subscribers can consume independently, and warning and critical alerts also page PagerDuty when it is enabled."
+    alertmanager = component "Alertmanager" "Routes every firing Prometheus alert from Thanos Ruler to a regional SNS topic for independent subscribers. It also routes warning and critical alerts to the PagerDuty receiver."
 
     argoCdRc -> platformApi "Deploys and manages the lifecycle of"
     argoCdRc -> operator "Deploys and manages the lifecycle of"

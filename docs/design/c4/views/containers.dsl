@@ -4,9 +4,8 @@
 # pipeline are deliberately out of scope here; they still relate to
 # `seaplane` (or, for Slack, to `central`) at System Context (see
 # model/relationships.dsl) and get their own scoped container view later
-# instead of being crammed into this one. Konflux is also hidden —
-# transitively related via the image registries, not a direct neighbour
-# of anything shown at this level.
+# instead of being crammed into this one. Konflux is deliberately omitted
+# from the customer flow. It relates to Seaplane through the image registries.
 # ZOA-tagged relationships are excluded by tag (see model/relationships.dsl)
 # so the ZOA-flavoured mc<->rc arrows don't leak in alongside the
 # "Desire"-tagged kube-applier one.

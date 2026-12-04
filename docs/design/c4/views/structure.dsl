@@ -5,7 +5,8 @@
 
 systemContext seaplane "SystemContext" "People and external systems around ROSA Seaplane." {
     include *
-    # konflux is transitively related (konflux -> registries -> seaplane), not a direct neighbour of seaplane, so pull it in explicitly
+    # Konflux and Seaplane's Argo CD components both point to the image registries.
+    # Include Konflux explicitly to show both relationships.
     include konflux
     # slack is reached only via central (its pipeline-failure notifier), not from seaplane, so pull it in explicitly too
     include slack

@@ -32,7 +32,7 @@ central -> seaplane "Applies Terraform to the RC and MC accounts and bootstraps 
 seaplane.rc.platformApi -> rhSso "Validates Red Hat token during account bootstrap" "" "Planned"
 seaplane.rc.platformApi -> globalState "Reads and writes global identity, policy and attachment state in" "" "Planned"
 central -> slack "Sends RC/MC provisioning-pipeline failure notifications to" "EventBridge + Lambda (feature-flagged)"
-seaplane.rc.alertmanager -> pagerDuty "Pages on-call with warning and critical alerts via" "feature-flagged; off in all current environments"
+seaplane.rc.alertmanager -> pagerDuty "Routes warning and critical alerts to" "PagerDuty integration key (placeholder in every checked-in environment)"
 seaplane.rc.alertmanager -> snsSubscribers "Publishes every regional alert to" "regional SNS topic (live; no subscriptions defined in code)"
 customerIam -> seaplane.rc.platformApi "Issues SigV4 credentials used to authenticate requests to"
 route53Public -> seaplane.rc "Delegates regional DNS zones to"
