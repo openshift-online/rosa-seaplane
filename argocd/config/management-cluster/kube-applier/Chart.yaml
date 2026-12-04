@@ -17,4 +17,4 @@ sources:
 dependencies:
   - name: kube-applier
     version: 0.1.0
-    repository: git+https://github.com/rrp-bot/rosa-seaplane-kube-applier.git
+    repository: git+https://github.com/openshift-online/rosa-seaplane-kube-applier.git
