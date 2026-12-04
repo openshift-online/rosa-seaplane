@@ -7,7 +7,9 @@
 # Boundary ECS task, the shared data store, the Kubernetes API server
 # Trusted Actions target) get their own Component-level view next.
 #
-# Break-glass is not modelled — still an unimplemented stub upstream.
+# ZOA break-glass shipped on 2026-12-03 (rosa-seaplane-zoa#185, infra in
+# #1054) and is not modelled yet. The legacy ECS bastion is deliberately
+# not modelled: ZOA break-glass replaces it and it is due to be removed.
 # The manual-approval Trusted Action workflow is implemented in code
 # but disabled in product today, so it's left out too, consistent with
 # how this model treats other not-yet-real capabilities.

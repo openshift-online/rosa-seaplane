@@ -10,9 +10,10 @@
 # same reasoning that already keeps kube-applier's per-resource
 # reconciles and RC's Postgres-level detail out of these diagrams.
 #
-# MC also has a ZOA Lambda/Boundary slice (model/containers.dsl) — `sre`
-# and the `zoa*` components are excluded here with `include *` pulling
-# them in otherwise; they get their own dedicated view instead
+# MC also has a ZOA Lambda/Boundary slice
+# (model/containers.dsl) — `sre` and the `zoa*` components are
+# excluded here with `include *` pulling them in otherwise; they get
+# their own dedicated view instead
 # (views/zoa-components.dsl), same scoping discipline as
 # views/rc-components.dsl. `kubeApiServer` stays IN this view (unlike
 # the other zoa* components): it's shared, not ZOA-exclusive —

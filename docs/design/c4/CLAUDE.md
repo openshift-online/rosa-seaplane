@@ -92,25 +92,30 @@ Flag and explain (then offer the correct alternative) rather than silently compl
 - `workspace.dsl`: one software system, `seaplane` = "ROSA Seaplane (Region)". Containers nested
   inside it via `!include model/containers.dsl`.
 - `model/people-external.dsl`: people (End User, Customer Admin, SRE — End User/Customer Admin
-  nested under a `group "Customer"` inside `group "People"`) + external systems (Konflux, Amazon
-  ECR, Config Git Repo, Slack, PagerDuty, SNS Alert Subscribers [planned], Customer AWS IAM/STS, Red
-  Hat SSO, ROSA Global State, Route 53, Prow, Telemeter [no ADR yet, confirmed verbally], Central
-  [ZOA's cross-region SSM discovery registry]).
+  nested under a `group "Customer"` inside `group "People"`) + external systems (Konflux, Container
+  Image Registries [`registries`: quay.io, registry.redhat.io, public.ecr.aws, shared ECR], Config
+  Git Repo, Slack, PagerDuty [off in all current environments], SNS Alert Subscribers [planned],
+  Customer AWS IAM/STS, Red Hat SSO [planned — no RH-token code], ROSA Global State [planned —
+  authz state is regional, in RC], Route 53, Prow, Telemeter [no ADR yet, confirmed verbally],
+  Central [per-environment control account: provisioning pipelines, environment DNS zone, ZOA's
+  SSM discovery registry]).
 - `model/containers.dsl`: three containers inside `seaplane`. `rc` (Regional Cluster) is decomposed
   into: `platformApi`, `operator` (Seaplane/HyperFleet Operator), `seaplaneDb` (Postgres),
-  `desireTables` (Desire DynamoDB Tables), `argoCdRc`, `alertmanager`, plus a ZOA slice
+  `desireTables` (Desire DynamoDB Tables), `authzTables` (Authz DynamoDB Tables), `argoCdRc`,
+  `alertmanager`, plus a ZOA slice
   (`zoaAccessLambda`/`zoaApiLambda`/`zoaWorkerLambda`/`zoaBoundary`/`zoaDataStore`/`kubeApiServer`).
-  `mc` (Management Cluster) is decomposed into: `kubeApplier`, `hyperShiftOperator`, `argoCdMc`,
-  plus a ZOA slice of `zoaApiLambda`/`zoaWorkerLambda`/`zoaBoundary`/`kubeApiServer` — no Access
-  Lambda or Data Store on MC; those are RC-only and shared cross-account (MC's Lambdas write to
-  RC's `zoaDataStore` directly). `customerHostedCluster` stays coarse. Reference components from outside their block via the full hierarchical path (e.g.
+  `mc` (Management Cluster) is decomposed into: `kubeApplier`, `hyperShiftOperator`,
+  `argoCdMc`, plus a ZOA slice of `zoaApiLambda`/`zoaWorkerLambda`/`zoaBoundary`/`kubeApiServer`
+  — no Access Lambda or Data Store on MC; those are RC-only and shared cross-account (MC's
+  Lambdas assume a role in the RC account to reach RC's `zoaDataStore`). `customerHostedCluster` stays coarse. Reference components from outside their block via the full hierarchical path (e.g.
   `seaplane.rc.platformApi`) — `!identifiers hierarchical` scopes a short name to the block where
   it's declared.
 - `model/relationships.dsl`: relationships point at the specific component that owns them, not the
   whole container/system, wherever that's known. Things deliberately left at a coarser level:
   Terraform-modules reads (provisioning-pipeline concern, not an app component), `route53Public`
-  (infra/network-layer), `slack` (unresolved — its real source, the central CodeBuild pipeline,
-  isn't modelled). `mc -> rc.desireTables` (never `rc.operator` — see kube-applier gap below) and
+  (infra/network-layer). `slack` hangs off `central` (its CodeBuild failure notifier), and the
+  provisioning pipeline is `central -> seaplane` at System Context only. `mc -> rc.desireTables`
+  (never `rc.operator` — see kube-applier gap below) and
   `mc.hyperShiftOperator -> customerHostedCluster` are the two most load-bearing re-points.
   `!impliedRelationships true` (set in `workspace.dsl`) means re-pointing a relationship down to a
   component automatically keeps coarser views' arrows working — but when two distinct child
@@ -129,11 +134,14 @@ Flag and explain (then offer the correct alternative) rather than silently compl
   SRE/ZOA and alerting/CI excluded on purpose, pending separate scoped views (now built — see ZOA
   views below; alerting still pending).
 - `views/rc-components.dsl` / `views/mc-components.dsl`: Component-level views for RC/MC, `include
-*`, each excluding the other's ZOA slice and `sre` (kube-applier/HyperShift's `kubeApiServer`
+*`, each excluding its ZOA slice and `sre` (kube-applier/HyperShift's `kubeApiServer`
   stays included on MC's view — it's shared with the regular flow, not ZOA-exclusive).
   `exclude "customerAdmin -> rhSso"` in both — see the auto-layout lesson below.
-- `views/zoa-containers.dsl` / `views/zoa-components.dsl`: SRE/ZOA-scoped views. Break-glass and the
-  disabled manual-approval Trusted Action workflow are deliberately not modelled (not real yet).
+- `views/zoa-containers.dsl` / `views/zoa-components.dsl`: SRE/ZOA-scoped views. ZOA break-glass
+  (shipped 2026-12-03, rosa-seaplane-zoa#185) is not modelled yet; the disabled manual-approval Trusted Action
+  workflow is deliberately not modelled (not real yet).
+  The legacy ECS bastion is deliberately not modelled either: ZOA break-glass replaces it and it is
+  due to be removed. Don't re-add it.
 - `views/styles.dsl`: `Container`, `Serverless`, `EKS`, `Database` tags are live; `Component`, `AWS`,
   `CI` still unused. `Planned`/`Experimental` are lifecycle tags for design-vs-code mismatches.
 - `Makefile`: containerized rendering (podman by default). PlantUML+Graphviz over Mermaid because
@@ -189,14 +197,16 @@ Also useful: the top-level `/Users/jmelisba/work/git/rosa-seaplane-c4-model/CLAU
 `hyperfleet-operator`/`hyperfleet-db` internally) rather than guessing from prose. This resolved a
 real kube-applier-placement dispute once (see below). For in-progress/unmerged ADRs on a feature
 branch not checked out locally, read via `git show <remote>/<branch>:<path>` rather than checking
-out (avoids disturbing the working tree, and the local branch of the same name may have diverged
-from the fork, as happened with `rosa-seaplane-zoa`'s `feat/zoa-boundary`).
+out. This avoids disturbing the working tree and reads from the remote-tracking ref even if the
+local branch has diverged.
 
 ## Resolved modelling decisions worth knowing before re-deriving them
 
 - **No direct RC<->MC network path, at any level of zoom** — confirmed across
   `kube-applier-architecture.md`, `monitoring-platform.md`, `logging-platform.md`, and
-  `mc-metrics-remote-write.md`: every MC<->RC exchange is MC-initiated, never the reverse. Modelled
+  `mc-metrics-remote-write.md`, and in Terraform (no VPC peering or Transit Gateway): every MC<->RC
+  data exchange is MC-initiated, never the reverse (ZOA's RC-side `ecs:RunTask` into MC accounts is
+  a cross-account AWS API call, not a network path). Modelled
   as `mc -> rc` (Container level) / `mc -> rc.desireTables` (Component level). Transport-level
   detail for metrics/logs (two API Gateways — one for the Platform API, one for "RHOBS") stays
   deferred to a future network/observability view.
@@ -205,11 +215,11 @@ from the fork, as happened with `rosa-seaplane-zoa`'s `feat/zoa-boundary`).
   stale.
 - **ZOA Trusted Actions target the Kubernetes API server directly** (an impersonated, ephemeral
   ServiceAccount with scoped RBAC), not `ArgoCD (RC)` as an earlier discarded model assumed.
-  Modelled as `kubeApiServer` on both `rc` and `mc`. Grounded in the in-progress "ZOA Boundary"
-  feature branch (`rosa-seaplane-zoa` and `rosa-seaplane`, `slopezz/feat/zoa-boundary`, not yet
-  merged), which also surfaced the **Central** account (SSM-only discovery registry) and the
-  **Boundary** ECS Fargate jump-container (one per RC/MC VPC, SRE connects via SSM before running
-  any Trusted Action).
+  The ZOA Lambdas themselves authenticate through an EKS cluster-admin access entry, which they use
+  to create that per-execution RBAC. Modelled as `kubeApiServer` on both `rc` and `mc`. The
+  **Central** account hosts the SSM discovery registry for ZOA and runs the environment's
+  provisioning pipelines. Each RC and MC VPC has a **Boundary** ECS Fargate jump-container that
+  SREs connect to via SSM before running a Trusted Action.
 - **Docs vs. code naming still doesn't agree.** `rosa-seaplane-api` uses `hyperfleet-operator`/
   `hyperfleet-db` internally, and a separate repo (`rosa-hyperfleet-kube-applier`) holds the actual
   kube-applier implementation. This model uses the current "Seaplane" names per the
@@ -223,7 +233,8 @@ from the fork, as happened with `rosa-seaplane-zoa`'s `feat/zoa-boundary`).
   RC. `mc -> rc.desireTables` is the one relationship between them; never point it at `operator`.
 - **PagerDuty and SNS share one real component (Alertmanager)**; Slack doesn't, despite looking
   similar at System Context — Slack's only real wiring is CodeBuild pipeline-failure notifications
-  via EventBridge, unrelated to Alertmanager. Confirmed via `alerting-architecture.md`.
+  via EventBridge in the Central account, unrelated to Alertmanager (modelled as `central -> slack`).
+  Confirmed via `alerting-architecture.md` and `terraform/modules/codebuild-notifications`.
 
 ## Branch / remote state
 
