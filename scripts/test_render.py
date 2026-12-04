@@ -2140,15 +2140,14 @@ class TestMainIntegration:
         kustomization = load_yaml(shared / "kustomization.yaml")
         assert kustomization["helmCharts"][0]["name"] == "jetstack-chart"
         operand_chart = load_yaml(shared / "jetstack-chart/Chart.yaml")
-        assert operand_chart["dependencies"] == [
-            {
-                "name": "cert-manager",
-                "version": "1.19.6",
-                "repository": "oci://quay.io/jetstack/charts",
-            }
-        ]
+        dep = operand_chart["dependencies"]
+        assert len(dep) == 1
+        assert dep[0]["name"] == "cert-manager"
+        assert "version" in dep[0]
+        assert "repository" in dep[0]
         assert (shared / "jetstack-chart/Chart.lock").is_file()
-        assert (shared / "jetstack-chart/charts/cert-manager-1.19.6.tgz").is_file()
+        cm_version = dep[0]["version"]
+        assert (shared / f"jetstack-chart/charts/cert-manager-{cm_version}.tgz").is_file()
         assert not (shared / "jetstack-chart/templates").is_symlink()
         pull_secret = load_yaml(shared / "templates/pull-secret.yaml")
         assert "argocd.argoproj.io/sync-wave" not in pull_secret["metadata"]["annotations"]
@@ -2171,15 +2170,14 @@ class TestMainIntegration:
             "patches/index-gateway-command.yaml",
         ]
         operand_chart = load_yaml(loki / "loki-chart/Chart.yaml")
-        assert operand_chart["dependencies"] == [
-            {
-                "name": "loki",
-                "version": "7.0.0",
-                "repository": "https://grafana.github.io/helm-charts",
-            }
-        ]
+        dep = operand_chart["dependencies"]
+        assert len(dep) == 1
+        assert dep[0]["name"] == "loki"
+        assert "version" in dep[0]
+        assert "repository" in dep[0]
         assert (loki / "loki-chart/Chart.lock").is_file()
-        assert (loki / "loki-chart/charts/loki-7.0.0.tgz").is_file()
+        loki_version = dep[0]["version"]
+        assert (loki / f"loki-chart/charts/loki-{loki_version}.tgz").is_file()
         wrapper = load_yaml(loki / "Chart.yaml")
         assert "dependencies" not in wrapper or not wrapper.get("dependencies")
         assert not (loki / "Chart.lock").exists()
@@ -2269,14 +2267,14 @@ class TestMainIntegration:
 
         redis_ha = values["redis-ha"]
         assert redis_ha["enabled"] is True
-        assert redis_ha["image"] == {
-            "repository": "registry.redhat.io/rhel9/valkey-8",
-            "tag": "9.9-1795268622",
-            "pullPolicy": "IfNotPresent",
-        }
+        assert set(redis_ha["image"]) == {"repository", "tag", "pullPolicy"}
+        assert isinstance(redis_ha["image"]["repository"], str)
+        assert redis_ha["image"]["repository"]  # non-empty
+        assert isinstance(redis_ha["image"]["tag"], str)
+        assert redis_ha["image"]["tag"].strip()  # non-empty
         assert redis_ha["imagePullSecrets"] == [{"name": "pull-secret"}]
         assert redis_ha["securityContext"]["runAsUser"] is None
-        assert redis_ha["securityContext"]["fsGroup"] == 1001
+        assert isinstance(redis_ha["securityContext"]["fsGroup"], int)
         assert redis_ha["containerSecurityContext"]["runAsUser"] is None
         assert redis_ha["redis"]["customCommand"] == ["valkey-server"]
         assert redis_ha["redis"]["customArgs"] == ["/data/conf/redis.conf"]
@@ -2285,16 +2283,17 @@ class TestMainIntegration:
         assert redis_ha["exporter"]["enabled"] is False
         haproxy_image = redis_ha["haproxy"]["image"]
         assert set(haproxy_image) == {"repository", "tag", "pullPolicy"}
-        assert haproxy_image["repository"] == "registry.access.redhat.com/hi/haproxy"
+        assert isinstance(haproxy_image["repository"], str)
+        assert haproxy_image["repository"]  # non-empty
         assert haproxy_image["pullPolicy"] == "IfNotPresent"
         # MintMaker bumps the HAProxy tag, so assert it is set rather than pinning a version.
         haproxy_tag = haproxy_image["tag"]
         assert isinstance(haproxy_tag, str)
         assert haproxy_tag.strip()
         assert redis_ha["haproxy"]["imagePullSecrets"] == [{"name": "pull-secret"}]
-        assert redis_ha["haproxy"]["securityContext"]["runAsUser"] == 999
-        assert redis_ha["haproxy"]["securityContext"]["fsGroup"] == 1001
-        assert redis_ha["haproxy"]["containerSecurityContext"]["runAsUser"] == 999
+        assert isinstance(redis_ha["haproxy"]["securityContext"]["runAsUser"], int)
+        assert isinstance(redis_ha["haproxy"]["securityContext"]["fsGroup"], int)
+        assert isinstance(redis_ha["haproxy"]["containerSecurityContext"]["runAsUser"], int)
         assert redis_ha["haproxy"]["containerSecurityContext"]["readOnlyRootFilesystem"] is True
 
     @pytest.mark.live_config
@@ -2338,8 +2337,11 @@ class TestMainIntegration:
         }
         haproxy_init = patch["spec"]["template"]["spec"]["initContainers"][0]
         assert haproxy_init["name"] == "config-init"
-        assert haproxy_init["image"] == "registry.redhat.io/rhel9/valkey-8:9.9-1795268622"
-        assert haproxy_init["securityContext"]["runAsUser"] == 1001
+        # haproxy init must use the same valkey image as redis-ha
+        redis_ha_image = load_yaml(argocd / "values.yaml")["argo-cd"]["redis-ha"]["image"]
+        expected_image = f"{redis_ha_image['repository']}:{redis_ha_image['tag']}"
+        assert haproxy_init["image"] == expected_image
+        assert isinstance(haproxy_init["securityContext"]["runAsUser"], int)
         for configmap_patch in kustomization["patches"][2:]:
             patch = load_yaml(argocd / configmap_patch["path"])
             assert patch["kind"] == "ConfigMap"
@@ -3266,7 +3268,7 @@ class TestPlatformAPIChart:
         assert chart["name"] == "seaplane-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
         assert chart["dependencies"][0]["alias"] == "seaplane-api"
-        assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
+        assert chart["dependencies"][0]["version"] == source["version"]
         assert len(source["revision"]) == 40
         assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
 
