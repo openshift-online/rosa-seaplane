@@ -1,0 +1,6 @@
+dependencies:
+- name: kube-applier
+  version: 0.1.0
+  repository: git+https://github.com/rrp-bot/rosa-seaplane-kube-applier.git
+digest: sha256:426acd8c959a511cf026d38fbb6eb2825a4bcd23c8004d52ed1bee209c69bda3
+generated: '2026-12-04T18:30:11.050002+00:00'

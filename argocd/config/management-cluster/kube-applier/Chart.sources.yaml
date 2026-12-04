@@ -1,0 +1,6 @@
+sources:
+  - name: kube-applier
+    version: 0.1.0
+    repository: https://github.com/rrp-bot/rosa-seaplane-kube-applier.git
+    revision: 069163d5a8bf145a21a065d6f232df38712411c2
+    chartPath: charts/kube-applier
