@@ -25,6 +25,16 @@ spec:
           directories:
           - path: argocd/config/{{ '{{ .metadata.labels.cluster_type }}' }}/*
           - path: argocd/config/shared/*
+{%- if argocd.exclude_apps %}
+{%- for _app in argocd.exclude_apps.get(cluster_type, []) %}
+          - path: argocd/config/{{ cluster_type }}/{{ _app }}
+            exclude: true
+{%- endfor %}
+{%- for _app in argocd.exclude_apps.get('shared', []) %}
+          - path: argocd/config/shared/{{ _app }}
+            exclude: true
+{%- endfor %}
+{%- endif %}
           repoURL: '{{ '{{ .metadata.annotations.git_repo }}' }}'
           revision: '{% if pinned %}{{ pinned }}{% else %}{{ "{{ .metadata.annotations.git_revision }}" }}{% endif %}'
   # Sync apps independently, as on MCs. Cross-app health gates deadlock fresh
@@ -75,6 +85,7 @@ spec:
               image_registry_account_id: '{{ '{{ .metadata.annotations.image_registry_account_id }}' }}'
 {% if cluster_type == 'management-cluster' %}
               rc_aws_account_id: '{{ '{{ .metadata.annotations.rc_aws_account_id }}' }}'
+              hypershift_operator_image: '{{ '{{ index .metadata.annotations "hypershift_operator_image" | default "" }}' }}'
 {% endif %}
               management_clusters: '{{ '{{ .metadata.annotations.management_clusters }}' }}'
               rhobs_api_url: '{{ '{{ .metadata.annotations.rhobs_api_url }}' }}'

@@ -120,8 +120,16 @@ resource "aws_eks_cluster" "main" {
     # worker subnets can change independently. Updated in place by EKS.
     subnet_ids              = length(var.control_plane_subnet_ids) > 0 ? var.control_plane_subnet_ids : var.private_subnet_ids
     endpoint_private_access = true
-    endpoint_public_access  = false
+    endpoint_public_access  = var.endpoint_public_access
+    public_access_cidrs     = var.endpoint_public_access ? var.public_access_cidrs : null
     security_group_ids      = [var.cluster_security_group_id]
+  }
+
+  lifecycle {
+    precondition {
+      condition     = !var.endpoint_public_access || length(var.public_access_cidrs) > 0
+      error_message = "public_access_cidrs must be set when endpoint_public_access is true."
+    }
   }
 
   enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]

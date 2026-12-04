@@ -40,6 +40,8 @@ resource "aws_iam_role" "dns_operator" {
 }
 
 resource "aws_iam_role_policy" "assume_dns_zone_operator" {
+  count = var.dns_zone_operator_role_arn != "" ? 1 : 0
+
   name = "${var.management_id}-assume-dns-zone-operator"
   role = aws_iam_role.dns_operator.id
 
@@ -53,6 +55,37 @@ resource "aws_iam_role_policy" "assume_dns_zone_operator" {
       ]
       Resource = var.dns_zone_operator_role_arn
     }]
+  })
+}
+
+moved {
+  from = aws_iam_role_policy.assume_dns_zone_operator
+  to   = aws_iam_role_policy.assume_dns_zone_operator[0]
+}
+
+# Direct mode: grant Route53 on zones in this account instead of assuming the
+# RC-side dns-zone-operator role (used by CI profiles without an RC).
+resource "aws_iam_role_policy" "route53_direct" {
+  count = length(var.hosted_zone_ids) > 0 ? 1 : 0
+
+  name = "${var.management_id}-route53-direct"
+  role = aws_iam_role.dns_operator.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["route53:ChangeResourceRecordSets", "route53:ListResourceRecordSets", "route53:GetHostedZone", "route53:ListTagsForResource"]
+        Resource = [for id in var.hosted_zone_ids : "arn:aws:route53:::hostedzone/${id}"]
+      },
+      {
+        # Discovery and change status: not scoped to a hosted zone.
+        Effect   = "Allow"
+        Action   = ["route53:ListHostedZones", "route53:ListHostedZonesByName", "route53:GetChange"]
+        Resource = "*"
+      }
+    ]
   })
 }
 

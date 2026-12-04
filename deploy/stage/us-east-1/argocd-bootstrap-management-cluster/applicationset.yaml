@@ -74,6 +74,7 @@ spec:
               image_registry_account_id: '{{ .metadata.annotations.image_registry_account_id }}'
 
               rc_aws_account_id: '{{ .metadata.annotations.rc_aws_account_id }}'
+              hypershift_operator_image: '{{ index .metadata.annotations "hypershift_operator_image" | default "" }}'
 
               management_clusters: '{{ .metadata.annotations.management_clusters }}'
               rhobs_api_url: '{{ .metadata.annotations.rhobs_api_url }}'

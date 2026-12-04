@@ -76,6 +76,12 @@ variable "rc_aws_account_id" {
   }
 }
 
+variable "hypershift_operator_image" {
+  description = "Optional HyperShift operator image override, written to the ArgoCD cluster-secret annotation hypershift_operator_image (management clusters). Empty (default) keeps the hypershift chart value."
+  type        = string
+  default     = ""
+}
+
 variable "redis_endpoint" {
   description = "ElastiCache Valkey endpoint for Platform API rate limiting"
   type        = string

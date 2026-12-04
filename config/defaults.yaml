@@ -22,6 +22,11 @@ git:
   # @used-by git.bootstrap_revision _context
   bootstrap_revision: main
 
+argocd:
+  # @doc argocd.exclude_apps ArgoCD app directories to skip, keyed by cluster type (regional-cluster, management-cluster) or "shared". Empty for normal environments; CI profiles use it to install only the apps they need.
+  # @used-by argocd.exclude_apps argocd-bootstrap/applicationset.yaml.j2
+  exclude_apps: {}
+
 # @doc deployment_name Logical deployment identifier. Equals aws_region for normal deployments; override in ephemeral/CI to disambiguate multiple deployments in the same region (e.g. "us-east-1-xg4y"). Used for DNS zone naming and resource identification.
 # @used-by deployment_name _context
 # @used-by deployment_name pipeline-management-cluster-inputs/terraform.json.j2

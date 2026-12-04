@@ -1855,6 +1855,92 @@ class TestMainIntegration:
         assert "- SkipDryRunOnMissingResource=true" in content
         assert "{{ else }}" in content
 
+    def test_argocd_exclude_apps_default_renders_no_excludes(self, tmp_path):
+        """Without argocd.exclude_apps, the git generator lists only the two globs."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={},
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {"us-east-1": {"provision_mcs": {}}},
+                }
+            },
+        )
+        content = (
+            deploy_dir / "staging" / "us-east-1" / "argocd-bootstrap-regional-cluster" / "applicationset.yaml"
+        ).read_text()
+        assert "exclude: true" not in content
+
+    def test_argocd_exclude_apps_per_cluster_type_and_shared(self, tmp_path):
+        """argocd.exclude_apps renders git-generator excludes for the matching
+        cluster type plus the shared apps, and nothing for other cluster types."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "111111111111",
+                    "management_cluster_account_id": "222222222222",
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {
+                        "argocd": {
+                            "exclude_apps": {
+                                "management-cluster": ["kube-applier", "monitoring"],
+                                "shared": ["vector"],
+                            }
+                        }
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+        region_dir = deploy_dir / "staging" / "us-east-1"
+        mc = yaml.safe_load(
+            (region_dir / "argocd-bootstrap-management-cluster" / "applicationset.yaml").read_text()
+        )
+        rc = yaml.safe_load(
+            (region_dir / "argocd-bootstrap-regional-cluster" / "applicationset.yaml").read_text()
+        )
+
+        def excludes(appset):
+            dirs = appset["spec"]["generators"][0]["matrix"]["generators"][1]["git"]["directories"]
+            return sorted(d["path"] for d in dirs if d.get("exclude"))
+
+        assert excludes(mc) == [
+            "argocd/config/management-cluster/kube-applier",
+            "argocd/config/management-cluster/monitoring",
+            "argocd/config/shared/vector",
+        ]
+        assert excludes(rc) == ["argocd/config/shared/vector"]
+
+    def test_hypershift_operator_image_annotation_only_on_management_cluster(self, tmp_path):
+        """The optional HO image override is read from the cluster-secret
+        annotation (empty default) and only passed on management clusters."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "111111111111",
+                    "management_cluster_account_id": "222222222222",
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+        region_dir = deploy_dir / "staging" / "us-east-1"
+        mc = (region_dir / "argocd-bootstrap-management-cluster" / "applicationset.yaml").read_text()
+        rc = (region_dir / "argocd-bootstrap-regional-cluster" / "applicationset.yaml").read_text()
+        ref = 'index .metadata.annotations "hypershift_operator_image" | default ""'
+        assert ref in mc
+        assert ref not in rc
+
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster
         annotations (SSM-backed) rather than from config YAML values."""

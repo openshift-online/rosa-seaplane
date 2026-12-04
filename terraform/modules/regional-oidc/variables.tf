@@ -28,3 +28,14 @@ variable "force_destroy" {
   type        = bool
   default     = false
 }
+
+variable "bucket_name" {
+  description = "Override for the OIDC S3 bucket name. Empty (default) keeps hypershift-<regional_id>-oidc-<account_id>."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.bucket_name == "" || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.bucket_name))
+    error_message = "bucket_name must be a valid S3 bucket name (3-63 lowercase letters, numbers, dots, hyphens)."
+  }
+}
