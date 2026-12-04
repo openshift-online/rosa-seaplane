@@ -32,13 +32,23 @@ run "cross_account_consumer_policy" {
   variables {
     account_access_enable_pitr         = false
     account_access_deletion_protection = false
-    account_access_consumer_role_arns  = ["arn:aws:iam::222222222222:role/us-east-1-test1234-platform-api"]
+    account_access_consumer_role_arns  = ["arn:aws:iam::222222222222:role/team/us-east-1-test1234-platform-api"]
   }
 
   assert {
     condition     = output.table_region == "us-west-2"
     error_message = "Consumer configuration must not move the hosting table."
   }
+}
+
+run "reject_wildcard_consumer_from_provisioning_root" {
+  command = plan
+
+  variables {
+    account_access_consumer_role_arns = ["arn:aws:iam::222222222222:role/team/platform-*"]
+  }
+
+  expect_failures = [var.account_access_consumer_role_arns]
 }
 
 run "protected_single_table" {
@@ -83,14 +93,14 @@ run "disposable_table_exact_consumer" {
     environment_id      = "ephemeral-test1234"
     enable_pitr         = false
     deletion_protection = false
-    consumer_role_arns  = ["arn:aws:iam::222222222222:role/us-east-1-test1234-platform-api"]
+    consumer_role_arns  = ["arn:aws:iam::222222222222:role/team/us-east-1-test1234-platform-api"]
   }
 
   assert {
     condition = (
       !aws_dynamodb_table.account_access.deletion_protection_enabled &&
       !one(aws_dynamodb_table.account_access.point_in_time_recovery).enabled &&
-      jsondecode(aws_dynamodb_resource_policy.consumers[0].policy).Statement[0].Condition.ArnEquals["aws:PrincipalArn"] == ["arn:aws:iam::222222222222:role/us-east-1-test1234-platform-api"] &&
+      jsondecode(aws_dynamodb_resource_policy.consumers[0].policy).Statement[0].Condition.ArnEquals["aws:PrincipalArn"] == ["arn:aws:iam::222222222222:role/team/us-east-1-test1234-platform-api"] &&
       toset(jsondecode(aws_dynamodb_resource_policy.consumers[0].policy).Statement[0].Action) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]) &&
       jsondecode(aws_dynamodb_resource_policy.consumers[0].policy).Statement[0].Resource == aws_dynamodb_table.account_access.arn
     )
@@ -108,6 +118,36 @@ run "reject_account_wide_consumer" {
   variables {
     environment_id     = "ephemeral-test1234"
     consumer_role_arns = ["arn:aws:iam::222222222222:root"]
+  }
+
+  expect_failures = [var.consumer_role_arns]
+}
+
+run "reject_star_in_consumer_role_identifier" {
+  command = plan
+
+  module {
+    source = "../../modules/account-access-dynamodb"
+  }
+
+  variables {
+    environment_id     = "ephemeral-test1234"
+    consumer_role_arns = ["arn:aws:iam::222222222222:role/team/platform-*"]
+  }
+
+  expect_failures = [var.consumer_role_arns]
+}
+
+run "reject_question_mark_in_consumer_role_identifier" {
+  command = plan
+
+  module {
+    source = "../../modules/account-access-dynamodb"
+  }
+
+  variables {
+    environment_id     = "ephemeral-test1234"
+    consumer_role_arns = ["arn:aws:iam::222222222222:role/team/platform?"]
   }
 
   expect_failures = [var.consumer_role_arns]

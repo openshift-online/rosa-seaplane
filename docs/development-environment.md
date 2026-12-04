@@ -192,17 +192,22 @@ ARN uses the existing table without provisioning another one. Keep the owner's
 configured ARN empty so subsequent runs continue managing its table state.
 
 Platform API receives a dedicated Pod Identity role for its configured service
-account (`platform-api/platform-api-sa` by default). That role can read/write
-association records and assume only this deployment's installer jump role. The
-jump role can assume customer roles tagged `seaplane-access=true`. Terraform
-disables EKS session tags for this association so they do not propagate through
-the jump and customer roles. The workload trust is restricted to its AWS account
-and EKS cluster; the association selects the namespace and service account.
+account (`platform-api/platform-api-sa` by default). That one role can access
+the configured authz tables, read/write association records, and assume only
+this deployment's installer jump role. The
+operator has a separate Pod Identity role with read-only association-table
+access and permission to assume the same jump role. The jump role trusts both
+regional workload roles and can assume customer roles tagged
+`seaplane-access=true`. Terraform disables EKS session tags for the platform API
+association so they do not propagate through the jump and customer roles. The API
+workload trust is restricted to its AWS account and EKS cluster; the association
+selects the namespace and service account.
 Terraform exports the workload/jump ARNs and table ARN/region, and bootstrap
 writes `account_access_environment_id`, `installer_jump_role_arn`,
 `account_access_table_arn`, and `account_access_table_region` on ArgoCD's cluster
 identity secret. The regional ApplicationSet passes these values to
-`platformApi.installerRole` in the API chart.
+`seaplane-api.installerRole` in the API chart and `seaplane.helmValues.installerRole`
+in the operator chart.
 
 The API chart creates the ConfigMap, read-only mount,
 `INSTALLER_ROLE_CONFIG_FILE` variable, and pod checksum that restarts pods on
@@ -216,10 +221,17 @@ installer-role configuration support. Their pins are in
 `argocd/config/regional-cluster/platform-api/values.yaml`.
 
 Each deployment keeps its own workload and jump roles. Cross-account consumers
-also need their exact workload role ARNs added to the table owner's
+also need both exact workload role ARNs (platform API and operator) added to the table owner's
 `account_access_consumer_role_arns`; same-account consumers need no table resource
 policy. Existing NAT routes and HTTPS egress support cross-region table access;
 the local DynamoDB gateway endpoint handles local traffic. No replicas are created.
+
+The operator creates an internal `PreflightResource` for each Cluster and checks
+that its account association is current and that the two-hop installer-role
+assumption succeeds. Results are asynchronous and stored on the PreflightResource,
+then summarized in `Cluster.status.preflight`. Both checks block HyperShift
+resource rendering by default; the per-check policy is stored in the internal
+resource spec.
 
 Regional teardown preserves this shared table, including when the owning RC is
 removed. After **all** consumers and tests finish, remove their test associations

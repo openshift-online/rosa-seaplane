@@ -109,6 +109,14 @@ spec:
                 sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
                 baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
 
+              installerRole:
+                environmentId: '{{ index .metadata.annotations "account_access_environment_id" | default "" }}'
+                jumpRoleArn: '{{ index .metadata.annotations "installer_jump_role_arn" | default "" }}'
+                accountAccess:
+                  tableArn: '{{ index .metadata.annotations "account_access_table_arn" | default "" }}'
+                  tableRegion: '{{ index .metadata.annotations "account_access_table_region" | default "" }}'
+
+
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:
               kmsKeyArn: '{{ .metadata.annotations.thanos_kms_key_arn }}'

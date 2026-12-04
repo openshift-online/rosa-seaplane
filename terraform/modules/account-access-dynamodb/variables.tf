@@ -26,8 +26,8 @@ variable "consumer_role_arns" {
   default     = []
 
   validation {
-    condition     = alltrue([for arn in var.consumer_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/.+$", arn))])
-    error_message = "consumer_role_arns must contain IAM role ARNs."
+    condition     = alltrue([for arn in var.consumer_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/[^*?]+$", arn))])
+    error_message = "consumer_role_arns must contain exact IAM role ARNs without * or ?."
   }
 }
 

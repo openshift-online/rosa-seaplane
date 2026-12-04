@@ -102,6 +102,7 @@ spec:
                 sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
                 baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
 
+
             # ECR repository details come from SSM-sourced cluster annotations.
             ecr-creds-sync:
               ecrRepository: '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}'

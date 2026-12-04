@@ -24,6 +24,11 @@ variable "account_access_consumer_role_arns" {
   description = "Exact workload role ARNs needing cross-account access."
   type        = list(string)
   default     = []
+
+  validation {
+    condition     = alltrue([for arn in var.account_access_consumer_role_arns : can(regex("^arn:aws[a-z-]*:iam::[0-9]{12}:role/[^*?]+$", arn))])
+    error_message = "account_access_consumer_role_arns must contain exact IAM role ARNs without * or ?."
+  }
 }
 
 variable "environment" {

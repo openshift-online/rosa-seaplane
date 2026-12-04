@@ -42,7 +42,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else if eq .path.basename "ecr-creds-sync" }}hypershift{{ else }}{{ .path.basename }}{{ end }}' }}'
+        namespace: '{{ '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}' }}{{ application_values.get("seaplane-api", {}).get("namespace", "platform-api") }}{{ '{{ else if eq .path.basename "ecr-creds-sync" }}hypershift{{ else }}{{ .path.basename }}{{ end }}' }}'
         server: '{{ '{{ .server }}' }}'
       syncPolicy:
         automated:
@@ -111,6 +111,14 @@ spec:
                 repository: '{{ '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}' }}'
                 sources: '{{ '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}' }}'
                 baseSecretName: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
+{% if cluster_type == 'regional-cluster' %}
+              installerRole:
+                environmentId: '{{ '{{ index .metadata.annotations "account_access_environment_id" | default "" }}' }}'
+                jumpRoleArn: '{{ '{{ index .metadata.annotations "installer_jump_role_arn" | default "" }}' }}'
+                accountAccess:
+                  tableArn: '{{ '{{ index .metadata.annotations "account_access_table_arn" | default "" }}' }}'
+                  tableRegion: '{{ '{{ index .metadata.annotations "account_access_table_region" | default "" }}' }}'
+{% endif %}
 {% if cluster_type == 'management-cluster' %}
             # ECR repository details come from SSM-sourced cluster annotations.
             ecr-creds-sync:

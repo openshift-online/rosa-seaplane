@@ -109,7 +109,7 @@ worker_node_ami:
 worker_node_root_volume_size: 50
 
 regional_cluster:
-  # @doc regional_cluster.authz_tables Same-account regional authz table names, <deployment_name>-authz-*, created by RC terraform. Null creates no tables and leaves API IAM disabled; Helm rejects it.
+  # @doc regional_cluster.authz_tables Same-account regional authz table names, <deployment_name>-authz-*, created by RC terraform. Null creates no tables and omits the authz-table policy from the Platform API role; Helm rejects it.
   # @used-by regional_cluster.authz_tables _context
   # @used-by regional_cluster.authz_tables pipeline-regional-cluster-inputs/terraform.json.j2
   authz_tables:
@@ -134,7 +134,7 @@ regional_cluster:
   # @doc regional_cluster.account_access_deletion_protection Protect the association table from final cleanup until explicitly disabled.
   # @used-by regional_cluster.account_access_deletion_protection pipeline-regional-cluster-inputs/terraform.json.j2
   account_access_deletion_protection: false
-  # @doc regional_cluster.account_access_consumer_role_arns Exact workload-role allowlist for cross-account table consumers. Same-account consumers use only identity policies.
+  # @doc regional_cluster.account_access_consumer_role_arns Exact platform-api and seaplane-operator workload-role allowlist for cross-account table consumers. Same-account consumers use only identity policies.
   # @used-by regional_cluster.account_access_consumer_role_arns pipeline-regional-cluster-inputs/terraform.json.j2
   account_access_consumer_role_arns: []
   # @doc regional_cluster.enable_bastion Enable bastion host for regional cluster access.

@@ -35,6 +35,15 @@ override_resource {
 
 override_resource {
   override_during = plan
+  target          = aws_iam_role.seaplane_operator
+  values = {
+    arn = "arn:aws:iam::111111111111:role/us-east-1-test1234-seaplane-operator"
+    id  = "us-east-1-test1234-seaplane-operator"
+  }
+}
+
+override_resource {
+  override_during = plan
   target          = aws_iam_role.installer_jump
   values = {
     arn = "arn:aws:iam::111111111111:role/us-east-1-test1234-installer-jump"
@@ -111,12 +120,71 @@ run "isolated_two_hop_access" {
 
   assert {
     condition = (
-      jsondecode(aws_iam_role.installer_jump.assume_role_policy).Statement[0].Principal.AWS == aws_iam_role.platform_api.arn &&
+      toset(jsondecode(aws_iam_role.installer_jump.assume_role_policy).Statement[0].Principal.AWS) ==
+      toset([aws_iam_role.platform_api.arn, aws_iam_role.seaplane_operator.arn]) &&
       jsondecode(aws_iam_role.installer_jump.assume_role_policy).Statement[0].Action == "sts:AssumeRole" &&
       jsondecode(aws_iam_role_policy.installer_jump.policy).Statement[0].Action == "sts:AssumeRole" &&
       jsondecode(aws_iam_role_policy.installer_jump.policy).Statement[0].Condition.StringEquals["iam:ResourceTag/seaplane-access"] == "true"
     )
-    error_message = "The jump must trust only the workload and assume only access-tagged customer roles."
+    error_message = "The jump must trust the platform API and operator workload roles and assume only access-tagged customer roles."
+  }
+}
+
+run "authz_and_account_access_share_one_workload_identity" {
+  command = plan
+
+  plan_options {
+    target = [
+      aws_iam_role.platform_api,
+      aws_iam_role_policy.platform_api_authz[0],
+      aws_iam_role_policy.platform_api_account_access,
+      aws_eks_pod_identity_association.platform_api,
+    ]
+  }
+
+  variables {
+    authz_tables = {
+      policies = "test-authz-policies"
+      global   = "test-authz-global"
+      regional = "test-authz-regional"
+    }
+  }
+
+  assert {
+    condition = (
+      aws_eks_pod_identity_association.platform_api.role_arn == aws_iam_role.platform_api.arn &&
+      aws_eks_pod_identity_association.platform_api.namespace == var.platform_api_namespace &&
+      aws_eks_pod_identity_association.platform_api.service_account == var.platform_api_service_account &&
+      aws_iam_role.platform_api.name == "${var.regional_id}-platform-api-authz" &&
+      aws_iam_role_policy.platform_api_authz[0].role == aws_iam_role.platform_api.id
+    )
+    error_message = "Authz-table and installer-account-access permissions must share the existing Platform API role and Pod Identity association."
+  }
+
+  assert {
+    condition = (
+      toset(jsondecode(aws_iam_role_policy.platform_api_authz[0].policy).Statement[0].Resource) ==
+      toset(local.authz_table_arns)
+    )
+    error_message = "The unified Platform API role must retain access only to the configured authz tables."
+  }
+}
+
+run "operator_preflight_permissions" {
+  command = plan
+  plan_options {
+    target = [aws_iam_role_policy.seaplane_operator_preflight, aws_iam_role.installer_jump]
+  }
+
+  assert {
+    condition = (
+      length(jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement) == 2 &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[0].Action == ["dynamodb:GetItem"] &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[0].Resource == var.account_access_table_arn &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[1].Action == ["sts:AssumeRole"] &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[1].Resource == aws_iam_role.installer_jump.arn
+    )
+    error_message = "Operator preflight must read only the configured association table and assume only the configured jump role."
   }
 }
 

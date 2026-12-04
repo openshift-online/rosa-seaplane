@@ -1,4 +1,5 @@
 """Execute shell boundaries with local fakes, without AWS or containers."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,6 +36,33 @@ export -f aws awscurl
         env = {"E2E_CUSTOMER_ACCOUNT_ID": "", "E2E_ACCOUNT_ID": "", "ZOA_DEPLOYMENT_NAME": "", **env}
         result = self.run_shell(script, BASE_URL="https://example.test", AWS_DEFAULT_REGION="us-east-1",
                                 LOG=str(log), REPO_ROOT=str(ROOT), **env)
+        return result, log.read_text().splitlines() if log.exists() else []
+
+    def run_seed_script(self, directory, role_name=None, user_name=None):
+        """Run the direct seed script against a fake AWS CLI and return its write payloads."""
+        directory = Path(directory)
+        fake_bin = directory / "bin"
+        fake_bin.mkdir(parents=True, exist_ok=True)
+        log = directory / "seed-calls"
+        log.unlink(missing_ok=True)
+        fake_aws = fake_bin / "aws"
+        fake_aws.write_text("""#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1 $2 $3" == "dynamodb transact-write-items --cli-input-json" ]]
+printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
+""")
+        fake_aws.chmod(0o755)
+        env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "SEED_LOG": str(log)}
+        env.pop("ROLE_NAME", None)
+        env.pop("USER_NAME", None)
+        if role_name is not None:
+            env["ROLE_NAME"] = role_name
+        if user_name is not None:
+            env["USER_NAME"] = user_name
+        result = subprocess.run(
+            [ROOT / "scripts/dev/seed-authz-grants.sh", "111111111111", "us-east-1-test"],
+            cwd=ROOT, capture_output=True, text=True, env=env,
+        )
         return result, log.read_text().splitlines() if log.exists() else []
 
     def test_ci_enrolls_then_seeds_grants(self):
@@ -159,6 +187,113 @@ export -f aws awscurl
                 result = subprocess.run([ROOT / "scripts/dev/seed-authz-grants.sh", *args], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("usage:", result.stderr)
+
+    def test_seed_script_defaults_to_account_admin_role(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, calls = self.run_seed_script(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(len(calls), 4)
+            self.assertTrue(all(call.startswith("rrp-rc ") for call in calls))
+            self.assert_seed(self.seed_transactions(["seed " + call for call in calls]),
+                             "111111111111", "us-east-1-test")
+
+    def assert_principal_seed(self, calls, principal_arn, lookup_key, ids):
+        account = "111111111111"
+        contents = (
+            'permit(principal, action in Seaplane::Action::"AllActions", resource) '
+            'unless { context.requestLabels.hasTag("authz-deny-probe") };',
+            'permit(principal, action in Seaplane::Action::"PolicyAdmin", resource);',
+        )
+        self.assertEqual(len(calls), 4)
+        rows = []
+        for call in calls:
+            profile, body = call.split(" ", 1)
+            self.assertEqual(profile, "rrp-rc")
+            rows.extend(json.loads(body)["TransactItems"])
+        self.assertEqual(len(rows), 6)
+        decoded = []
+        for item in rows:
+            self.assertEqual(list(item), ["Put"])
+            put = item["Put"]
+            self.assertEqual(put["ConditionExpression"], "attribute_not_exists(pk)")
+            decoded.append({key: value["S"] for key, value in put["Item"].items()} |
+                           {"table": put["TableName"]})
+        for index, policy_id in enumerate(ids):
+            policy, attachment, lookup = decoded[3 * index:3 * index + 3]
+            key = f"ACCOUNT#{account}"
+            self.assertEqual((policy["table"], policy["pk"], policy["sk"]),
+                             ("us-east-1-test-authz-policies", key, f"POLICY#{policy_id}"))
+            self.assertEqual(json.loads(policy["record"]), {
+                "ID": policy_id, "OwnerAccountID": account, "Content": contents[index],
+                "Revision": policy["revision"], "Kind": "custom",
+            })
+            self.assertEqual([(row["table"], row["pk"], row["sk"]) for row in (attachment, lookup)], [
+                ("us-east-1-test-authz-global", key, f"ATTACHMENT#{policy_id}"),
+                ("us-east-1-test-authz-global", lookup_key, f"ATTACHMENT#{policy_id}"),
+            ])
+            for row in (attachment, lookup):
+                self.assertEqual(row["revision"], attachment["revision"])
+                self.assertEqual(json.loads(row["record"]), {
+                    "Policy": {"ID": policy_id, "Kind": "custom"}, "PrincipalARN": principal_arn,
+                    "Scope": "global", "ID": policy_id, "OwnerAccountID": account,
+                    "Region": "", "Revision": attachment["revision"],
+                })
+
+    def assert_role_seed(self, calls, role_name):
+        account = "111111111111"
+        principal_arn = f"arn:aws:iam::{account}:role/{role_name}"
+        lookup_key = f"ACCOUNT#{account}#ROLE#aws/{account}/{role_name}"
+        if role_name == "rosa-seaplane-account-admin":
+            ids = ("e2e-all-actions", "e2e-policy-admin")
+        else:
+            suffix = hashlib.sha256(principal_arn.encode()).hexdigest()
+            ids = (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}")
+        self.assert_principal_seed(calls, principal_arn, lookup_key, ids)
+
+    def test_seed_script_targets_exact_user_name(self):
+        account = "111111111111"
+        user_name = "gbranco"
+        principal_arn = f"arn:aws:iam::{account}:user/{user_name}"
+        lookup_key = f"ACCOUNT#{account}#EXACT#{principal_arn}"
+        suffix = hashlib.sha256(principal_arn.encode()).hexdigest()
+        ids = (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}")
+        with tempfile.TemporaryDirectory() as directory:
+            result, calls = self.run_seed_script(directory, user_name=user_name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_principal_seed(calls, principal_arn, lookup_key, ids)
+
+    def test_seed_script_targets_named_role_with_stable_ids(self):
+        role_name = "rosa-test-developer"
+        with tempfile.TemporaryDirectory() as directory:
+            result, calls = self.run_seed_script(directory, role_name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assert_role_seed(calls, role_name)
+            first_ids = [json.loads(call.split(" ", 1)[1])["TransactItems"][0]["Put"]["Item"]["sk"]["S"]
+                         for call in calls]
+            result, rerun_calls = self.run_seed_script(directory, role_name)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            rerun_ids = [json.loads(call.split(" ", 1)[1])["TransactItems"][0]["Put"]["Item"]["sk"]["S"]
+                         for call in rerun_calls]
+            self.assertEqual(rerun_ids, first_ids)
+
+    def test_seed_script_rejects_invalid_role_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, calls = self.run_seed_script(directory, "team/developer")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("ROLE_NAME must be a valid IAM role name", result.stderr)
+            self.assertEqual(calls, [])
+
+    def test_seed_script_rejects_invalid_user_name_and_two_targets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, calls = self.run_seed_script(directory, user_name="bad/name")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("USER_NAME must be a valid IAM user name", result.stderr)
+            self.assertEqual(calls, [])
+
+            result, calls = self.run_seed_script(directory, role_name="developer", user_name="gbranco")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("set only one of ROLE_NAME or USER_NAME", result.stderr)
+            self.assertEqual(calls, [])
 
     def test_ci_rejects_customer_account_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

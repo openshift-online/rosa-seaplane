@@ -225,6 +225,12 @@ state_path.write_text(json.dumps(state))
         push["filePaths"]["excludes"] = []
         return pipeline
 
+    def test_regional_pipeline_watches_association_table_terraform(self):
+        pipeline = self._pipeline_with_api_defaults()
+        includes = pipeline["triggers"][0]["gitConfiguration"]["push"][0]["filePaths"]["includes"]
+        self.assertTrue(any("account-access-dynamodb-provisioning/**" in path for path in includes))
+        self.assertTrue(any("account-access-dynamodb}" in path for path in includes))
+
     def test_create_has_scope_logs_and_only_destroy_pipeline_variable(self):
         for cluster_type in ("regional", "management"):
             with self.subTest(cluster_type=cluster_type):

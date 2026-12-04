@@ -18,7 +18,7 @@
   "account_access_enable_pitr": {{ regional_cluster.account_access_enable_pitr | default(true) | tojson }},
   "account_access_deletion_protection": {{ regional_cluster.account_access_deletion_protection | default(true) | tojson }},
   "account_access_consumer_role_arns": {{ regional_cluster.account_access_consumer_role_arns | default([]) | tojson }},
-{%- set _platform_api = applications.get('regional-cluster', {}).get('platformApi', {}) %}
+{%- set _platform_api = applications.get('regional-cluster', {}).get('seaplane-api', {}) %}
   "platform_api_namespace": {{ _platform_api.get('namespace', 'platform-api') | tojson }},
   "platform_api_service_account": {{ _platform_api.get('serviceAccount', {}).get('name', 'platform-api-sa') | tojson }},
   "enable_bastion": {{ regional_cluster.enable_bastion | default(false) | tojson }},

@@ -751,7 +751,9 @@ locals {
 }
 
 resource "aws_iam_role" "platform_api" {
-  name = "${var.deployment_name}-platform-api"
+  # Preserve the physical role used by existing pods so its authz policy stays
+  # attached during the migration to the unified workload identity.
+  name = "${var.regional_id}-platform-api-authz"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -770,7 +772,7 @@ resource "aws_iam_role" "platform_api" {
     }]
   })
 
-  tags = merge(local.account_access_tags, { Name = "${var.deployment_name}-platform-api" })
+  tags = merge(local.account_access_tags, { Name = "${var.regional_id}-platform-api-authz" })
 }
 
 resource "aws_eks_pod_identity_association" "platform_api" {
@@ -779,8 +781,14 @@ resource "aws_eks_pod_identity_association" "platform_api" {
   service_account = var.platform_api_service_account
   role_arn        = aws_iam_role.platform_api.arn
 
+  # The role reference above orders association creation after the role.
+  # Explicitly wait for both permission sets before EKS uses the association.
+  depends_on = [
+    aws_iam_role_policy.platform_api_account_access,
+    aws_iam_role_policy.platform_api_authz,
+  ]
+
   # Keep EKS's transitive session tags out of the two-hop customer role chain.
-  # The PoC's jump/customer trust permits AssumeRole without TagSession.
   disable_session_tags = true
 
   tags = merge(local.account_access_tags, { Name = "${var.deployment_name}-platform-api-pod-identity" })
@@ -817,7 +825,7 @@ resource "aws_iam_role" "installer_jump" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { AWS = aws_iam_role.platform_api.arn }
+      Principal = { AWS = [aws_iam_role.platform_api.arn, aws_iam_role.seaplane_operator.arn] }
       Action    = "sts:AssumeRole"
     }]
   })
@@ -882,6 +890,9 @@ resource "aws_eks_pod_identity_association" "seaplane_operator" {
   namespace       = "seaplane"
   service_account = "seaplane-operator"
   role_arn        = aws_iam_role.seaplane_operator.arn
+
+  # Keep EKS session tags out of the two-hop installer role chain.
+  disable_session_tags = true
 
   tags = {
     Name      = "${var.regional_id}-seaplane-operator-pod-identity"
@@ -975,6 +986,31 @@ resource "aws_iam_role_policy" "seaplane_operator_assume_role" {
             "iam:ResourceTag/seaplane-access" = "true"
           }
         }
+      },
+    ]
+  })
+}
+
+# The operator reads the shared account association and uses the same jump-role
+# hop as the platform API to verify customer installer-role assumption.
+resource "aws_iam_role_policy" "seaplane_operator_preflight" {
+  name = "${var.regional_id}-seaplane-operator-preflight"
+  role = aws_iam_role.seaplane_operator.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid      = "ReadInstallerRoleAssociation"
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem"]
+        Resource = var.account_access_table_arn
+      },
+      {
+        Sid      = "AssumeInstallerJumpRole"
+        Effect   = "Allow"
+        Action   = ["sts:AssumeRole"]
+        Resource = aws_iam_role.installer_jump.arn
       },
     ]
   })

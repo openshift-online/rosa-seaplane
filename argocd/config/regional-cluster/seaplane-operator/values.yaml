@@ -6,9 +6,19 @@ seaplane-operator:
 
   image:
     registry: ""
-    repository: quay.io/willkutler/seaplane-operator
-    tag: "dev-1815e670"
+    repository: rosa-seaplane-operator
+    tag: "f477293e8136388184ff0ea3ccbda7904c20907e@sha256:65cca9ab655d8b7ba00d3abbd067d1f4dfce956a48eefed9aeac437d3ef5e4cb"
     pullPolicy: Always
+
+  installerRole:
+    formatVersion: 1
+    environmentId: ""
+    jumpRoleArn: ""
+    installerManagedPolicyArn: arn:aws:iam::aws:policy/service-role/ROSAInstallerPolicy
+    trustTemplateVersion: "1"
+    accountAccess:
+      tableArn: ""
+      tableRegion: ""
 
   awsRegion: ""
   baseDomain: ""

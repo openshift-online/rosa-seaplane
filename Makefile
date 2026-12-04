@@ -144,7 +144,7 @@ terraform-validate: terraform-init terraform-test ## Check formatting, mock plan
 # Global values (aws_region, environment, cluster_type) are injected by the
 # ApplicationSet at deploy time, so we supply stubs here for linting, plus
 # the authz table names the platform-api chart requires.
-HELM_LINT_SET := --set global.aws_region=us-east-1 --set global.environment=lint --set global.cluster_type=lint --set global.cluster_name=lint --set seaplane-api.authz.tables.policies=lint-policies --set seaplane-api.authz.tables.global=lint-global --set seaplane-api.authz.tables.regional=lint-regional --set seaplane-operator.awsRegion=us-east-1 --set seaplane-operator.baseDomain=lint.example.com
+HELM_LINT_SET := --set global.aws_region=us-east-1 --set global.environment=lint --set global.cluster_type=lint --set global.cluster_name=lint --set seaplane-api.authz.tables.policies=lint-policies --set seaplane-api.authz.tables.global=lint-global --set seaplane-api.authz.tables.regional=lint-regional --set-string seaplane-api.installerRole.environmentId=lint --set-string seaplane-api.installerRole.jumpRoleArn=arn:aws:iam::111111111111:role/lint-jump --set-string seaplane-api.installerRole.accountAccess.tableArn=arn:aws:dynamodb:us-east-1:111111111111:table/lint --set-string seaplane-api.installerRole.accountAccess.tableRegion=us-east-1 --set seaplane-operator.awsRegion=us-east-1 --set seaplane-operator.baseDomain=lint.example.com --set-string seaplane-operator.installerRole.environmentId=lint --set-string seaplane-operator.installerRole.jumpRoleArn=arn:aws:iam::111111111111:role/lint-jump --set-string seaplane-operator.installerRole.accountAccess.tableArn=arn:aws:dynamodb:us-east-1:111111111111:table/lint --set-string seaplane-operator.installerRole.accountAccess.tableRegion=us-east-1
 helm-lint: ## Lint all Helm charts
 	@echo "🔍 Linting Helm charts..."
 	@failed=false; \
@@ -272,8 +272,8 @@ ephemeral-post-account-shell: ## Allowlist a customer AWS account with the platf
 ephemeral-delete-account-shell: ## Revoke an allowlisted customer AWS account (ACCOUNT_ID=<12-digit-id> required)
 	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh delete-account
 
-ephemeral-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
-	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh seed-authz
+ephemeral-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID required; optional ROLE_NAME or USER_NAME)
+	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ROLE_NAME="$(ROLE_NAME)" USER_NAME="$(USER_NAME)" ./scripts/dev/ephemeral-env.sh seed-authz
 
 ephemeral-seed-platform-feature-gate-shell: ## Grant platform account feature-gate management (ACCOUNT_ID=<12-digit-id> required)
 	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh seed-platform-feature-gate
