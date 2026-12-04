@@ -11,9 +11,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/instance: monitoring
-    app.kubernetes.io/version: "72.6.2"
     app.kubernetes.io/part-of: monitoring
-    chart: kube-prometheus-stack-72.6.2
     release: monitoring
     heritage: Helm
     app: monitoring-operator
