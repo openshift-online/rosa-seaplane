@@ -4,7 +4,7 @@
 
 ## Summary
 
-All AWS services deployed in Regional Cluster (RC) and Management Cluster (MC) accounts emit operational logs to Amazon CloudWatch Logs. Each log group is Terraform-managed with 365-day retention and KMS encryption at rest, satisfying FedRAMP Moderate controls AU-09 (protection of audit information) and AU-11 (audit record retention).
+All AWS services deployed in Regional Cluster (RC) and Management Cluster (MC) accounts emit operational logs to Amazon CloudWatch Logs. Each log group is Terraform-managed with at least 365 days of retention and KMS encryption at rest, satisfying FedRAMP Moderate controls AU-09 (protection of audit information) and AU-11 (audit record retention).
 
 ## Scope
 
@@ -16,7 +16,7 @@ This document covers **AWS infrastructure-level logs** — logs produced by AWS 
 | ------- | ------------------------------- | -------------------------------------------------------------------------- |
 | AU-02   | Audit events defined and logged | API Gateway access logs capture caller identity, method, status, latency   |
 | AU-09   | Protection of audit information | KMS encryption (customer-managed key with auto-rotation) on all log groups |
-| AU-11   | Audit record retention          | 365-day `retention_in_days` on all Terraform-managed log groups            |
+| AU-11   | Audit record retention          | `retention_in_days` of at least 365 on all Terraform-managed log groups    |
 
 ## Regional Cluster Account
 
@@ -33,15 +33,17 @@ This document covers **AWS infrastructure-level logs** — logs produced by AWS 
 
 ## Management Cluster Account
 
-| AWS Service              | Log Group Name                                 | Terraform Module | Log Level                                               | Retention | KMS                            |
-| ------------------------ | ---------------------------------------------- | ---------------- | ------------------------------------------------------- | --------- | ------------------------------ |
-| EKS Control Plane        | `/aws/eks/${cluster_id}/cluster`               | `eks-cluster`    | api, audit, authenticator, controllerManager, scheduler | 365 days  | `aws_kms_key.cloudwatch_logs`  |
-| ECS Bootstrap            | `/ecs/${cluster_id}/bootstrap`                 | `ecs-bootstrap`  | Container stdout/stderr                                 | 365 days  | `aws_kms_key.bootstrap_logs`   |
-| ECS Bastion              | `/ecs/${cluster_id}/bastion`                   | `bastion`        | Container stdout/stderr + ECS Exec                      | 365 days  | `aws_kms_key.bastion_logs`     |
-| ZOA API Lambda           | `/aws/lambda/${cluster_id}-zoa-api`            | `zoa-lambda`     | Lambda stdout/stderr                                    | 365 days  | `aws_kms_key.lambda_logs`      |
-| ZOA Worker Lambda        | `/aws/lambda/${cluster_id}-zoa-worker`         | `zoa-lambda`     | Lambda stdout/stderr                                    | 365 days  | `aws_kms_key.lambda_logs`      |
-| ZOA Boundary (container) | `/ecs/${cluster_id}/zoa-boundary`              | `zoa-lambda`     | Container stdout/stderr                                 | 365 days  | RC ZOA key (`zoa_kms_key_arn`) |
-| ZOA Boundary (ECS Exec)  | `/ecs/${cluster_id}/zoa-boundary/ssm-sessions` | `zoa-lambda`     | ECS Exec session transcripts                            | 365 days  | RC ZOA key (`zoa_kms_key_arn`) |
+| AWS Service              | Log Group Name                                 | Terraform Module | Log Level                                               | Retention         | KMS                            |
+| ------------------------ | ---------------------------------------------- | ---------------- | ------------------------------------------------------- | ----------------- | ------------------------------ |
+| EKS Control Plane        | `/aws/eks/${cluster_id}/cluster`               | `eks-cluster`    | api, audit, authenticator, controllerManager, scheduler | 365 days          | `aws_kms_key.cloudwatch_logs`  |
+| ECS Bootstrap            | `/ecs/${cluster_id}/bootstrap`                 | `ecs-bootstrap`  | Container stdout/stderr                                 | 365 days          | `aws_kms_key.bootstrap_logs`   |
+| ECS Bastion              | `/ecs/${cluster_id}/bastion`                   | `bastion`        | Container stdout/stderr + ECS Exec                      | 365 days          | `aws_kms_key.bastion_logs`     |
+| ZOA API Lambda           | `/aws/lambda/${cluster_id}-zoa-api`            | `zoa-lambda`     | Lambda stdout/stderr                                    | 365 days          | `aws_kms_key.lambda_logs`      |
+| ZOA Worker Lambda        | `/aws/lambda/${cluster_id}-zoa-worker`         | `zoa-lambda`     | Lambda stdout/stderr                                    | 365 days          | `aws_kms_key.lambda_logs`      |
+| ZOA Boundary (container) | `/ecs/${cluster_id}/zoa-boundary`              | `zoa-lambda`     | Container stdout/stderr                                 | At least 365 days | RC ZOA key (`zoa_kms_key_arn`) |
+| ZOA Boundary (ECS Exec)  | `/ecs/${cluster_id}/zoa-boundary/ssm-sessions` | `zoa-lambda`     | ECS Exec session transcripts                            | At least 365 days | RC ZOA key (`zoa_kms_key_arn`) |
+
+Both Boundary log groups use the greater of 365 days and `boundary_log_retention_days`.
 
 ## KMS Key Pattern
 
