@@ -36,7 +36,6 @@ kubeApplier:
     dynamoPollInterval: ""
     dynamoRelistInterval: ""
     dynamoLookbackMax: ""
-    informerResyncPeriod: ""
 
   serviceAccount:
     name: kube-applier
@@ -60,3 +59,20 @@ global:
   rc_aws_account_id: ""
   environment: ""
   cluster_type: ""
+
+seaplane:
+  applicationName: kube-applier-controller
+  namespace: argocd
+  targetNamespace: kube-applier
+  project: default
+
+  source:
+    repoURL: https://github.com/rrp-bot/rosa-seaplane-kube-applier.git
+    # Pinned to the chart flag correction; update when the chart is merged upstream.
+    targetRevision: 069163d5a8bf145a21a065d6f232df38712411c2
+    path: charts/kube-applier
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
