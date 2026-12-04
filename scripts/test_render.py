@@ -73,57 +73,10 @@ def _create_config_structure(
     config_dir = tmp_path / "config"
     config_dir.mkdir(exist_ok=True)
 
-    # Start with base required fields (mirrors real config/defaults.yaml)
-    base_defaults = {
-        "platform_image": "example.invalid/platform:test",
-        "worker_node_root_volume_size": 50,
-        "aws": {
-            "account_id": "",
-            "management_cluster_account_id": "000000000000",
-        },
-        "dns": {
-            "domain": "",
-        },
-        "terraform_tags": {
-            "app_code": "infra",
-            "service_phase": "dev",
-            "cost_center": "000",
-        },
-        "regional_cluster": {
-            "enable_bastion": False,
-            "node_instance_families": ["m8i", "m7i"],
-            "zoa_lambda_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
-            "zoa_runner_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
-            "zoa_boundary_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
-            "zoa_lambda_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-lambda",
-            "zoa_runner_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-runner",
-            "zoa_boundary_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-boundary",
-            "zoa_boundary_session_idle_timeout_seconds": 3600,
-            "zoa_boundary_session_stale_creating_seconds": 900,
-            "zoa_boundary_session_max_duration_hours": 4,
-            "zoa_lambda_api_concurrency": 50,
-            "zoa_lambda_worker_concurrency": 10,
-            "zoa_lambda_access_concurrency": 10,
-        },
-        "management_cluster_defaults": {
-            "enable_bastion": False,
-            "node_instance_families": ["m8i", "m7i"],
-            "hcp_slot_count": 0,
-        },
-        "observability": {
-            "pagerduty": {
-                "enabled": False,
-                "escalation_policy_id": "",
-            },
-        },
-        "applications": {
-            "regional-cluster": {
-                "maestro": {
-                    "iotLogLevel": "WARN",
-                },
-            },
-        },
-    }
+    # Load the current live defaults.yaml as base so that tests automatically
+    # adapt when config values change (image tags, concurrency, instance
+    # families, etc.) without requiring parallel test file updates.
+    base_defaults = load_yaml(PROJECT_ROOT / "config" / "defaults.yaml")
 
     # Merge test-provided defaults on top
     if global_defaults:
@@ -1809,6 +1762,7 @@ class TestMainIntegration:
         )
         assert values_file.exists()
 
+    @pytest.mark.live_config
     def test_platform_api_dependency_values_are_component_scoped(self):
         values = load_yaml(
             PROJECT_ROOT / "argocd/config/regional-cluster/seaplane-api/values.yaml"
@@ -2084,6 +2038,7 @@ class TestMainIntegration:
         # enabled must reflect the management_cluster_defaults flag.
         assert "enabled: True" in content or "enabled: true" in content
 
+    @pytest.mark.live_config
     @pytest.mark.parametrize("revision", ["main", "a" * 40])
     def test_regional_bootstrap_does_not_gate_cross_app_dependencies(self, tmp_path, revision):
         deploy_dir = self._run_main(
@@ -2168,6 +2123,7 @@ class TestMainIntegration:
         ).read_text()
         assert "  namespace: seaplane" in dsn
 
+    @pytest.mark.live_config
     def test_cert_manager_shared_chart_and_secret_ownership(self):
         placeholder = (
             REAL_ARGOCD_CONFIG_DIR
@@ -2203,6 +2159,7 @@ class TestMainIntegration:
         )["aws-load-balancer-controller"]
         assert controller["enableCertManager"] is True
 
+    @pytest.mark.live_config
     def test_loki_kustomize_operand_chart(self):
         loki = REAL_ARGOCD_CONFIG_DIR / "regional-cluster/loki"
         kustomization = load_yaml(loki / "kustomization.yaml")
@@ -2232,6 +2189,7 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
+    @pytest.mark.live_config
     def test_monitoring_kustomize_presync_hooks_and_argo_managed_crds(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
@@ -2278,6 +2236,7 @@ class TestMainIntegration:
             assert crds["upgradeJob"]["enabled"] is False
             assert not (monitoring / "resources/crd-upgrade-job.yaml").exists()
 
+    @pytest.mark.live_config
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"
         values = yaml.safe_load(values_file.read_text())["argo-cd"]
@@ -2338,6 +2297,7 @@ class TestMainIntegration:
         assert redis_ha["haproxy"]["containerSecurityContext"]["runAsUser"] == 999
         assert redis_ha["haproxy"]["containerSecurityContext"]["readOnlyRootFilesystem"] is True
 
+    @pytest.mark.live_config
     def test_argocd_kustomize_operand_patches_haproxy_helper(self):
         argocd = REAL_ARGOCD_CONFIG_DIR / "shared/argocd"
         kustomization = load_yaml(argocd / "kustomization.yaml")
@@ -2385,6 +2345,7 @@ class TestMainIntegration:
             assert patch["kind"] == "ConfigMap"
             assert patch["$patch"] == "delete"
 
+    @pytest.mark.live_config
     def test_argocd_helm_post_renderer_uses_kustomize_patch_file(self):
         argocd = REAL_ARGOCD_CONFIG_DIR / "shared/argocd"
         post_renderer = (argocd / "patches/helm-post-renderer.sh").read_text()
@@ -2455,6 +2416,7 @@ class TestMainIntegration:
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
                 },
+                "image_registry_account_id": "",
             },
             environments={
                 "staging": {
@@ -3122,6 +3084,7 @@ class TestCheckDocs:
         )
         assert check_docs(config, tpl) == 0
 
+    @pytest.mark.live_config
     def test_real_config(self):
         """Verify the actual project config passes the check."""
         config_dir = PROJECT_ROOT / "config"
@@ -3235,6 +3198,7 @@ def _resource(resources, kind, name):
     return next(r for r in resources if r["kind"] == kind and r["metadata"]["name"] == name)
 
 
+@pytest.mark.live_config
 class TestPlatformAPIChart:
     def test_vendored_dependency_renders_workload_without_child_application(self, tmp_path):
         resources, _ = _helm_platform(tmp_path, {})
@@ -3307,6 +3271,7 @@ class TestPlatformAPIChart:
         assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
 
 
+@pytest.mark.live_config
 class TestSeaplaneOperatorChart:
     def test_vendored_dependency_renders_operator_without_child_application(self, tmp_path):
         resources, _ = _helm_seaplane_operator(tmp_path, {
@@ -3344,6 +3309,7 @@ class TestSeaplaneOperatorChart:
         assert compactor_image == operator_image
 
 
+@pytest.mark.live_config
 class TestTargetImageRegistrySSMResolution:
     synthetic_registry_account_id = "123456789012"
     parameter_reference = "ssm:///infra/image-registry/account_id"
@@ -3454,6 +3420,7 @@ fi
         assert '"$DEPLOY_CONFIG_FILE"' in mc
 
 
+@pytest.mark.live_config
 class TestECRMirrorConfigSSMResolution:
     """resolve_ecr_mirror_config_from_target must distinguish a genuinely
     missing SSM parameter (mirror not configured — all vars empty) from a
