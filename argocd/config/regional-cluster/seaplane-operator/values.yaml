@@ -6,7 +6,7 @@ seaplane-operator:
 
   image:
     repository: quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-operator
-    tag: "16d2568b8a553f333820b20a9325340d431dee0f@sha256:2d44e493f2c94df0f036c4fa1f6161b687a0180cb6767f1f1fd6a39fa99fb9f1"
+    tag: "0a1685b3d16af0fa8e12bb3191fcdf47f9b85c95@sha256:3fdceae2d0b36f5ce89316cc5bffefa9ebe69f0eeb093751d95b5d14c9fb0d60"
     pullPolicy: Always
 
   awsRegion: ""
