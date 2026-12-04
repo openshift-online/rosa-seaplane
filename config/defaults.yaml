@@ -350,6 +350,9 @@ applications:
       # @doc applications.regional-cluster.seaplane-operator.baseDomain DNS base domain for HostedClusters (deployment_name.dns.domain).
       # @used-by applications.regional-cluster.seaplane-operator.baseDomain _context
       baseDomain: "{% if dns.domain %}{{ deployment_name }}.{{ dns.domain }}{% endif %}"
+      # @doc applications.regional-cluster.seaplane-operator.hcpSlotCount HCP slots per MC, passed to the Seaplane Operator, which places each HostedCluster on a free slot; same source as hcpSlots.count.
+      # @used-by applications.regional-cluster.seaplane-operator.hcpSlotCount _context
+      hcpSlotCount: "{{ management_cluster_defaults.hcp_slot_count }}"
       ecrMirror:
         # @doc applications.regional-cluster.seaplane-operator.ecrMirror Seaplane Operator ECR mirror configuration. When enabled, the operator reads ECR_MIRROR_* env vars to populate imageContentSources on every HostedCluster and redirect the ESO pull-secret target. All five ECR_MIRROR_* values (account, region, repository, sources, base-secret-name) are sourced from SSM parameters (/infra/image-registry/*) provisioned by rosa-seaplane-internal and threaded in as ArgoCD cluster secret annotations at bootstrap time. Must be set explicitly per environment; intentionally decoupled from management_cluster_defaults.enable_ecr_creds_sync.
         # @used-by applications.regional-cluster.seaplane-operator.ecrMirror _context
