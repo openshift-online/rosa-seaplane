@@ -2232,7 +2232,7 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
-    def test_monitoring_kustomize_presync_hooks(self):
+    def test_monitoring_kustomize_presync_hooks_and_argo_managed_crds(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
             "patches/certificate-root-presync.yaml",
@@ -2273,7 +2273,10 @@ class TestMainIntegration:
                 ["certManager"]["enabled"]
                 is True
             )
-
+            crds = values["kube-prometheus-stack"]["crds"]
+            assert crds["enabled"] is True
+            assert crds["upgradeJob"]["enabled"] is False
+            assert not (monitoring / "resources/crd-upgrade-job.yaml").exists()
 
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"
