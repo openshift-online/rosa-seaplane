@@ -208,6 +208,12 @@ See [`docs/development-environment.md`](docs/development-environment.md) for ful
 - **ArgoCD Health**: Verify applications sync successfully
 - **Security Review**: Use architect agent for security-sensitive changes
 
+**Test changes should protect behavior or an explicit requirement, not mirror implementation details.** Before adding or updating a test, identify the regression or acceptance criterion it protects and check whether existing tests already cover it. Prefer assertions on observable behavior and stable invariants over exact file contents, resource layout, names, command strings, or other incidental structure.
+
+Don't add or rewrite tests solely to follow a refactor or intermediate implementation. If an implementation is removed or replaced, remove obsolete assertions; add replacement coverage only if there is a meaningful behavior or requirement that would otherwise go untested. Keep test changes proportional to the production change.
+
+For config rendering tests specifically: assert on rendering mechanics (merge order, override precedence, template substitution) rather than on specific config values. Load defaults dynamically from source files instead of hardcoding snapshots in tests.
+
 ### Alerting Rules
 
 Platform alerting and recording rules are defined as PrometheusRule CRs in the `alerting-rules` chart (`argocd/config/regional-cluster/alerting-rules/templates/`). Rules are evaluated by Thanos Ruler against Thanos Query. See [docs/adding-alerting-rules.md](docs/adding-alerting-rules.md) for a developer guide on adding new rules, including the error budget burn rate pattern used for SLA alerts.
