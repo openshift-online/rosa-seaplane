@@ -19,7 +19,7 @@ spec:
               secretProviderClass: hypershift-config
       containers:
       - name: install
-        image: {{ .Values.hypershift.hypershift.image }}
+        image: {{ include "hypershift.operatorImage" . }}
         volumeMounts:
           - name: secrets-store
             mountPath: /mnt/secrets-store
@@ -68,7 +68,7 @@ spec:
           hypershift install \
             --namespace hypershift \
             --enable-conversion-webhook=false \
-            --hypershift-image {{ .Values.hypershift.hypershift.image }} \
+            --hypershift-image {{ include "hypershift.operatorImage" . }} \
             --tech-preview-no-upgrade \
             --limit-crd-install AWS \
             --private-platform AWS \

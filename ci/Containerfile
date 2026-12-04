@@ -21,6 +21,8 @@ ARG AWS_CLI_VERSION=2.34.19
 ARG PRETTIER_VERSION=3.8.1
 ARG YQ_VERSION=v4.44.3
 ARG KUBECTL_VERSION=v1.36.2
+# Same oc as terraform/modules/platform-image/Dockerfile.
+ARG OC_VERSION=4.16.0
 ARG K6_VERSION=0.55.0
 ARG PROMETHEUS_VERSION=3.4.1
 ARG LEAKTK_VERSION=0.3.3
@@ -193,6 +195,27 @@ RUN arch=$(uname -m) && \
     install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl && \
     rm -f kubectl kubectl.sha256 && \
     kubectl version --client
+
+# oc (OpenShift CLI, checksum-verified): image extraction, release info,
+# inspect/must-gather for the hypershift-conformance profile. sha256sum.txt only
+# lists the versioned tarball names.
+ARG CURL_RETRY
+ARG CURL_RETRY_DELAY
+ARG CURL_MAX_TIME
+RUN arch=$(uname -m) && \
+    case "${arch}" in \
+        x86_64)  OC_TARBALL="openshift-client-linux-${OC_VERSION}.tar.gz" ;; \
+        aarch64) OC_TARBALL="openshift-client-linux-arm64-${OC_VERSION}.tar.gz" ;; \
+        *) echo "Unsupported architecture: ${arch}" && exit 1 ;; \
+    esac && \
+    OC_BASE_URL="https://mirror.openshift.com/pub/openshift-v4/clients/ocp/${OC_VERSION}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${OC_BASE_URL}/${OC_TARBALL}" && \
+    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --max-time ${CURL_MAX_TIME} -fsSLO "${OC_BASE_URL}/sha256sum.txt" && \
+    grep " ${OC_TARBALL}$" sha256sum.txt | sha256sum -c - && \
+    tar -xzf "${OC_TARBALL}" -C /usr/local/bin oc && \
+    chmod 0755 /usr/local/bin/oc && \
+    rm -f "${OC_TARBALL}" sha256sum.txt && \
+    oc version --client
 
 # k6 (load testing, checksum-verified)
 ARG CURL_RETRY

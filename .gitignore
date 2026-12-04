@@ -44,6 +44,9 @@ ephemeral-logs*
 # Ephemeral environment artifacts (CodeBuild logs)
 .ephemeral-artifacts/
 
+# hypershift-conformance per-run handoff dirs (kubeconfigs, terraform data)
+.hypershift-eks/
+
 # Local tool binaries (downloaded by Makefile)
 /bin/
 

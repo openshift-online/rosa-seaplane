@@ -1,0 +1,4 @@
+# Rendered MC inputs are a template for every run; the scripts override the
+# management ID per run (hypershift-eks-<ID>).
+provision_mcs:
+  mc01: {}

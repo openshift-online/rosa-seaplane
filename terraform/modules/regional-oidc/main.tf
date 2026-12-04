@@ -27,5 +27,5 @@ data "aws_region" "current" {}
 data "aws_partition" "current" {}
 
 locals {
-  bucket_name = "hypershift-${var.regional_id}-oidc-${data.aws_caller_identity.current.account_id}"
+  bucket_name = var.bucket_name != "" ? var.bucket_name : "hypershift-${var.regional_id}-oidc-${data.aws_caller_identity.current.account_id}"
 }

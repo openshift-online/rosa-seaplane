@@ -231,6 +231,13 @@ def git_merge_base_with_default() -> str | None:
     return None
 
 
+def exists_at(base: str, path: str) -> bool:
+    """True when the repository-relative path exists in the base commit."""
+    proc = subprocess.run(["git", "cat-file", "-e", f"{base}:{path}"],
+                          cwd=REPO_ROOT, capture_output=True)
+    return proc.returncode == 0
+
+
 def changed_files(base: str) -> set[str]:
     out = run(["git", "diff", "--name-only", base, "HEAD"])
     return {line for line in out.splitlines() if line}
@@ -321,6 +328,11 @@ def main() -> int:
     changed = changed_files(base) if base else set()
     if base is None:
         warn("offline mode — P2 change detection skipped")
+    base_env_dirs = {d for d in env_dirs if base and exists_at(
+        base, d.relative_to(REPO_ROOT).as_posix() + "/_merged_config.yaml")}
+    for d in env_dirs:
+        if base and d not in base_env_dirs:
+            ok(f"{d.parent.name}/{d.name}: new environment — P2 comparison skipped")
 
     for suite, cfg in sorted(suites.items()):
         pins: list[dict] = cfg.get("pins") or []
@@ -370,6 +382,11 @@ def main() -> int:
                 continue
             if p["source"]["file"].startswith("config/"):
                 for env_dir in env_dirs:
+                    # An environment added by this change has no base value:
+                    # its pins are new copies of the config defaults, not
+                    # bumps. P1 above still validates their format.
+                    if env_dir not in base_env_dirs:
+                        continue
                     old_val = previous_pin_value(p, base, env_dir)
                     try:
                         new_val = resolve_config_pin(p, env_dir)

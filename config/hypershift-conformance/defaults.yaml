@@ -1,0 +1,39 @@
+# hypershift-conformance: CI-only profile for HyperShift OCP conformance on EKS.
+#
+# Each run (make hypershift-eks-* ID=<id>, see ci/hypershift-conformance/README.md)
+# creates one public EKS management cluster from
+# terraform/config/hypershift-conformance/management, creates a HostedCluster on it
+# with the hypershift CLI, runs conformance, and tears everything down. There is no
+# regional cluster. Per-run names (hypershift-eks-<ID>) come from the scripts, not
+# from this file; this file only holds what is static across runs.
+
+# Static parent for per-run DNS: external-dns on each MC filters on
+# hypershift-eks.<dns.domain>; each run owns the zone <ID>.hypershift-eks.<dns.domain>.
+deployment_name: hypershift-eks
+
+dns:
+  domain: eph-ci0.rosa.devshift.org
+
+# Same cost tags as the eph-dev/eph-ci accounts (rosa-seaplane-internal
+# infra/environments/eph-*/env.hcl).
+terraform_tags:
+  app_code: "OSD-002"
+  service_phase: "stage"
+  cost_center: "732"
+
+management_cluster_defaults:
+  # One HostedCluster per run.
+  hcp_slot_count: 1
+
+argocd:
+  # Install only what HyperShift and conformance need on the MC.
+  exclude_apps:
+    management-cluster:
+      - kube-applier
+      - cloudwatch-exporter
+      - ecr-creds-sync
+    shared:
+      - vector
+    # cert-manager stays: the monitoring app's admission webhook certificates
+    # (PreSync Issuer/Certificate) need it. Its ClusterIssuer is only rendered
+    # when dns_zone_operator_role_arn is set, which this profile does not set.
