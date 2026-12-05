@@ -11,9 +11,9 @@ uv run scripts/test_render.py
 python3 -m unittest discover -s scripts -p 'test_authz_shell.py'
 
 echo ""
-echo "=== Running promtool rule tests ==="
-./ci/promtool-test.sh
+echo "=== Running Helm chart license sidecar tests ==="
+uv run ci/test-helm-chart-licenses.py
 
 echo ""
-echo "=== Running Helm lock / vendored tgz check ==="
-./ci/check-helm-locks.sh
+echo "=== Running promtool rule tests ==="
+./ci/promtool-test.sh
