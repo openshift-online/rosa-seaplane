@@ -182,6 +182,8 @@ Each Trusted Action declares its execution mode. The mode determines how the TA 
 
 Both modes create per-execution K8s RBAC (ServiceAccount + Role + RoleBinding) that is destroyed after completion. For `kube-api` scope TAs, the Lambda uses SA impersonation (`rest.ImpersonationConfig`) so the K8s audit log reflects only the declared RBAC — not the Lambda's own broad permissions. For async mode, a scoped STS Secret is also created (S3 upload-only credentials restricted to the execution's prefix via session policy). For `aws-api` scope TAs, dedicated IAM roles (`zoa-aws-read` / `zoa-aws-write`) are assumed per-execution via STS with a session policy scoped to the specific TA's declared permissions.
 
+> **Status (2026-12-03):** `aws-api` TAs assume `zoa-aws-read` / `zoa-aws-write` per execution without a session policy, in both sync and async mode; the role's own IAM policy bounds access (`rosa-seaplane-zoa/pkg/executor/executor.go`, `buildAWSParams` and the async AssumeRole call). Among TA executions, only async `kube-api` ones get a session policy (S3 upload to the execution prefix).
+
 > For dispatch flow, ephemeral K8s objects, and output paths, see [Trusted Actions — execution](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/trusted-actions/execution.md).
 
 ### Break-glass profiles

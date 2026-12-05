@@ -7,6 +7,8 @@ This document describes the alerting architecture for the ROSA Seaplane. The sys
 - **Phase 1**: Native AlertManager routing with `continue`-based fan-out
 - **Phase 2**: SNS fan-out for decoupled, durable alert distribution using AlertManager's native SNS receiver
 
+> **Status (2026-12-03):** the deployed Alertmanager configuration (`argocd/config/regional-cluster/monitoring/values.yaml`) differs from the examples below. Every alert goes to the `sns-alerts` receiver, and alerts with `severity` `warning` or `critical` (not only `critical`) go to the `pagerduty` receiver. PagerDuty is disabled in every environment (`observability.pagerduty.enabled: false` in `config/defaults.yaml`, no environment override), so no PagerDuty service is provisioned, the receiver uses a placeholder key, and no alert pages on-call today. The `team: platform` webhook route is not deployed, and this repository creates no subscriptions on the SNS topic (`terraform/modules/sns-alerting`).
+
 ## Phase 1: Native AlertManager Routing
 
 ### Design

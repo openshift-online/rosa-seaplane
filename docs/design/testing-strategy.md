@@ -88,6 +88,8 @@ flowchart LR
 - A nightly job runs the Testing Suite against this environment
 - The Seaplane team is on-call during business hours; alerts come from the environment itself, not from the nightly job
 
+> **Status (2026-12-03):** PagerDuty is disabled in integration (and every other environment; `observability.pagerduty.enabled: false` in `config/defaults.yaml`), and this repository creates no subscriptions on the SNS alerts topic, so integration alerts are not routed to an on-call rotation today. See [Alerting Architecture](alerting-architecture.md).
+
 ### Nightly: Ephemeral (from main, N ephemeral envs)
 
 Runs the full provision-test-teardown cycle against `main`, exercising multiple reconfiguration scenarios including upgrades.
