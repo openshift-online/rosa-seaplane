@@ -9,6 +9,15 @@ external-secrets:
   # Install CRDs
   installCRDs: true
 
+  # Catalog operand for ROSAENG-68001. One binary, three deployments
+  # (controller, webhook, cert-controller), same as the upstream chart.
+  # Published tag is v2.12.0 (no v2.14). Chart stays 2.14.0: values and
+  # deployment args match 2.12; CRD extras in 2.14 are unused.
+  # Digest lives in the tag: this chart has no image.digest field.
+  image:
+    repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+    tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
+
   # Service account configuration
   serviceAccount:
     create: true
@@ -44,8 +53,14 @@ external-secrets:
   webhook:
     create: true
     replicaCount: 1
+    image:
+      repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+      tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
 
   # Cert controller for webhook certificates
   certController:
     create: true
     replicaCount: 1
+    image:
+      repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
+      tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
