@@ -15,4 +15,4 @@ hypershift:
 
   # Hypershift configuration
   hypershift:
-    image: quay.io/acm-d/rhtap-hypershift-operator@sha256:253aec94d67f93a5a9fe93382d6b187611306e4beaab56199111df81119e53b7
+    image: quay.io/acm-d/rhtap-hypershift-operator@sha256:e8deabfdd1af93e8fa4f331963154ea1bf6c8dfb173434e7f2d3dd9584621914
