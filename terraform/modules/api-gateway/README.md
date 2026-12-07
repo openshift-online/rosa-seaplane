@@ -48,6 +48,46 @@ spec:
   targetType: ip
 ```
 
+## Optional Red Hat SSO entry point
+
+The optional `/sso` and `/sso/{proxy+}` routes use a Python Lambda REQUEST
+authorizer. They are disabled by default; enable `enable_sso_api` only after
+the allowlist parameter exists and the authorizer ZIP has been built:
+
+```bash
+make sso-authorizer-test
+make sso-authorizer-package
+```
+
+The build targets Python 3.12 on Linux x86_64 and packages pinned PyJWT and
+cryptography dependencies. Terraform builds the package on-demand during plan
+when SSO is enabled; the explicit Make target can be used to prebuild it. The
+generated package is ignored by Git. Configure
+`enable_sso_api = true` and, if needed, `sso_allowlist_parameter_name` in the
+regional-cluster Terraform inputs. The Lambda reads a non-secret SSM `String`
+parameter containing a non-empty JSON array of Red Hat organization ID
+strings (default `/infra/allowed_org_ids`). The Lambda role can read only that
+parameter. The allowlist owner and change approval/audit process must be
+established by the deploying environment before enabling the route.
+
+The SSO integration strips the `/sso` prefix, derives account ID from the
+caller-selected `X-Amz-Caller-Arn`, overwrites backend ARN/account headers with
+authorizer context, maps source IP from API Gateway, and clears
+`X-RH-SSO-Authorization` before forwarding. Authorizer-result caching is
+disabled; signing-key and allowlist caches are independent and bounded.
+
+The selected ARN is a caller-provided selector, not a verified AWS identity or
+an ARN bound to the Red Hat SSO user/org. Existing backend enrollment and Cedar
+authorization still apply, but a caller can select another supported ARN in
+an enrolled account and inherit its grants. The future identity-to-ARN mapping
+remains necessary to remove this first-pass risk.
+
+Before rollout, verify the response schema of the trusted
+`https://sso.redhat.com/auth/realms/redhat-external/v1/jwt` endpoint against
+non-production tokens. A single permitted GET returned HTTP 404 during
+implementation; no retries were made. Until the deployment contract is
+verified, the authorizer fails closed for an unrecognized key response.
+
 ## Testing
 
 Use `awscurl` to send SigV4-signed requests:

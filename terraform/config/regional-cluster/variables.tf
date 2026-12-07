@@ -365,6 +365,30 @@ variable "api_throttling_rate_limit" {
   default     = 100
 }
 
+variable "enable_sso_api" {
+  description = "Enable the additive /sso Platform API routes with Red Hat SSO authorization. Requires the Lambda package and /infra/allowed_org_ids SSM parameter to be ready first."
+  type        = bool
+  default     = false
+}
+
+variable "sso_allowlist_parameter_name" {
+  description = "SSM String parameter path containing the JSON array of allowed Red Hat organization ID strings."
+  type        = string
+  default     = "/infra/allowed_org_ids"
+}
+
+variable "sso_bop_key_cache_ttl_seconds" {
+  description = "Maximum age in seconds for each Lambda environment's cached Red Hat public key."
+  type        = number
+  default     = 3600
+}
+
+variable "sso_allowlist_cache_ttl_seconds" {
+  description = "Maximum age in seconds for each Lambda environment's cached SSM organization allowlist."
+  type        = number
+  default     = 60
+}
+
 # =============================================================================
 # RHOBS API Gateway Variables
 # =============================================================================

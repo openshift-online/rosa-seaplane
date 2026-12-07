@@ -96,19 +96,21 @@ resource "aws_api_gateway_deployment" "main" {
   depends_on = [
     aws_api_gateway_integration.proxy,
     aws_api_gateway_integration.root,
+    aws_api_gateway_integration.sso_proxy,
+    aws_api_gateway_integration.sso_root,
     aws_api_gateway_rest_api_policy.main,
   ]
 
   # Force new deployment when configuration changes
   triggers = {
-    redeployment = sha1(jsonencode([
+    redeployment = sha1(jsonencode(concat([
       aws_api_gateway_resource.proxy.id,
       aws_api_gateway_method.proxy.id,
       aws_api_gateway_method.root.id,
       aws_api_gateway_integration.proxy.id,
       aws_api_gateway_integration.root.id,
       aws_api_gateway_rest_api_policy.main.policy,
-    ]))
+    ], local.sso_deployment_config)))
   }
 
   lifecycle {
@@ -191,7 +193,8 @@ resource "aws_kms_key" "api_gateway_logs" {
           ArnLike = {
             "kms:EncryptionContext:aws:logs:arn" = [
               "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/api-gateway/${var.regional_id}/*",
-              "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:API-Gateway-Execution-Logs_*"
+              "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:API-Gateway-Execution-Logs_*",
+              "arn:aws:logs:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:log-group:/aws/lambda/${var.regional_id}-sso-authorizer*"
             ]
           }
         }
