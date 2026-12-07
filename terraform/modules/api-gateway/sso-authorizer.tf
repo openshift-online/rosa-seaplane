@@ -152,7 +152,7 @@ resource "aws_lambda_function" "sso_authorizer" {
 resource "aws_lambda_permission" "sso_authorizer_apigateway" {
   count = var.enable_sso_api ? 1 : 0
 
-  statement_id  = "AllowApiGatewayInvoke"
+  statement_id  = "AllowApiGatewaySSOAuthorizerInvoke"
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.sso_authorizer[0].function_name
   principal     = "apigateway.amazonaws.com"
