@@ -14,6 +14,7 @@
   "alias": "regional-us-east-1",
   "enable_bastion": true,
   "enable_cloudtrail": true,
+  "enable_sso_api": false,
   "enable_pagerduty": false,
   "pagerduty_escalation_policy_id": "P5KE444",
   "enable_rate_limit_redis": true,

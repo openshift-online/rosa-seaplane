@@ -1632,7 +1632,38 @@ class TestMainIntegration:
         assert data["regional_id"] == "regional"
         assert data["environment"] == "staging"
         assert data["region"] == "us-east-1"
+        assert data["enable_sso_api"] is False
         assert data["_generated"].startswith("DO NOT EDIT")
+
+    def test_pipeline_regional_cluster_inputs_can_enable_sso_api(self, tmp_path):
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {"account_id": "111111111111"},
+                "terraform_common": {
+                    "app_code": "infra",
+                    "service_phase": "dev",
+                    "cost_center": "000",
+                },
+                "regional_cluster": {"enable_sso_api": True},
+            },
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {"us-east-1": {"provision_mcs": {}}},
+                }
+            },
+        )
+
+        tf_file = (
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "pipeline-regional-cluster-inputs"
+            / "terraform.json"
+        )
+        data = json.loads(tf_file.read_text())
+        assert data["enable_sso_api"] is True
 
     def test_pinned_revision_defaults_to_main(self, tmp_path):
         """Environments without an explicit git.revision render pinned_revision=main."""

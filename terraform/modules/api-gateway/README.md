@@ -51,8 +51,9 @@ spec:
 ## Optional Red Hat SSO entry point
 
 The optional `/sso` and `/sso/{proxy+}` routes use a Python Lambda REQUEST
-authorizer. They are disabled by default; enable `enable_sso_api` only after
-the allowlist parameter exists and the authorizer ZIP has been built:
+authorizer. They are disabled by default except in ephemeral config, where
+they are enabled for testing. Provision the allowlist parameter in each target
+account before sending SSO requests:
 
 ```bash
 make sso-authorizer-test
@@ -60,15 +61,21 @@ make sso-authorizer-package
 ```
 
 The build targets Python 3.12 on Linux x86_64 and packages pinned PyJWT and
-cryptography dependencies. Terraform builds the package on-demand during plan
-when SSO is enabled; the explicit Make target can be used to prebuild it. The
-generated package is ignored by Git. Configure
-`enable_sso_api = true` and, if needed, `sso_allowlist_parameter_name` in the
-regional-cluster Terraform inputs. The Lambda reads a non-secret SSM `String`
+cryptography dependencies. The RC pipeline renders
+`regional_cluster.enable_sso_api` into its Terraform inputs and exports it as
+`TF_VAR_enable_sso_api`. During the same CodeBuild Terraform apply, Terraform
+builds the package on-demand (the CodeBuild image includes Python 3 and pip),
+archives it, and uploads it as the Lambda function code. The explicit Make
+target can prebuild the ignored local package for development. Set
+`regional_cluster.enable_sso_api: true` in environment config only after the
+allowlist parameter exists. The Lambda reads a non-secret SSM `String`
 parameter containing a non-empty JSON array of Red Hat organization ID
 strings (default `/infra/allowed_org_ids`). The Lambda role can read only that
 parameter. The allowlist owner and change approval/audit process must be
 established by the deploying environment before enabling the route.
+Ephemeral config opts in by default for testing, but each ephemeral target
+account still needs its allowlist parameter provisioned out-of-band before SSO
+requests will be authorized.
 
 The authorizer obtains its trusted signing-key set from the `jwks_uri` in the
 Red Hat SSO discovery document. It selects only RSA `RS256` signing keys by

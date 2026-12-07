@@ -53,6 +53,9 @@ dns:
 regional_cluster:
   authz_dynamodb_deletion_protection: false
   enable_bastion: true
+  # Opt in to SSO routes for ephemeral RCs. The allowlist SSM parameter is
+  # provisioned separately in the target account; SSO requests fail closed until it exists.
+  enable_sso_api: true
   enable_write_sre_tools: true
   node_instance_families: ["m8i-flex", "m7i-flex"]
   seaplane_db_instance_class: "db.t4g.medium"
