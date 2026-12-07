@@ -116,6 +116,14 @@ class AuthorizerTests(unittest.TestCase):
         key_fetch = self.set_key_fetch()
         self.set_ssm()
 
+        self.assertEqual(
+            authorizer.SSO_ENVIRONMENTS["stage"]["issuer"],
+            "https://sso.stage.redhat.com/auth/realms/redhat-external",
+        )
+        self.assertEqual(
+            authorizer.SSO_ENVIRONMENTS["stage"]["jwks_url"],
+            "https://sso.stage.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
+        )
         token = self.token(iss=authorizer.SSO_ENVIRONMENTS["stage"]["issuer"])
         result = authorizer.handler(self.event(token), None)
 
@@ -247,6 +255,20 @@ class AuthorizerTests(unittest.TestCase):
         with patch.object(authorizer.urllib.request, "urlopen", side_effect=TimeoutError("timeout")):
             with self.assertRaises(authorizer.AuthorizerDependencyError):
                 authorizer._get_public_key("test-key")
+
+    def test_jwks_http_failure_logs_status_and_fails_closed(self):
+        response = authorizer.urllib.error.HTTPError(
+            authorizer.DEFAULT_JWKS_URL,
+            403,
+            "Forbidden",
+            hdrs=None,
+            fp=None,
+        )
+        with patch.object(authorizer.urllib.request, "urlopen", side_effect=response):
+            with self.assertLogs(authorizer.logger, level="ERROR") as captured:
+                with self.assertRaises(authorizer.AuthorizerDependencyError):
+                    authorizer._get_public_key("test-key")
+        self.assertIn("HTTP status 403", captured.output[0])
 
     def test_jwks_redirect_is_rejected(self):
         response = FakeResponse(make_jwks(self.private_key.public_key()), "https://example.invalid/key.pem")

@@ -25,8 +25,8 @@ SSO_ENVIRONMENTS = {
         "jwks_url": "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
     },
     "stage": {
-        "issuer": "https://stage.sso.redhat.com/auth/realms/redhat-external",
-        "jwks_url": "https://stage.sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
+        "issuer": "https://sso.stage.redhat.com/auth/realms/redhat-external",
+        "jwks_url": "https://sso.stage.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
     },
 }
 DEFAULT_SSO_ENVIRONMENT = "production"
@@ -123,7 +123,11 @@ def _fetch_public_keys() -> dict[str, RSAPublicKey]:
         return _load_public_keys(body)
     except AuthorizerDependencyError:
         raise
+    except urllib.error.HTTPError as exc:
+        logger.error("Trusted RH SSO JWKS endpoint returned HTTP status %d", exc.code)
+        raise AuthorizerDependencyError("could not refresh trusted RH SSO JWKS") from exc
     except (OSError, urllib.error.URLError, TimeoutError) as exc:
+        logger.error("Trusted RH SSO JWKS request failed (%s)", type(exc).__name__)
         raise AuthorizerDependencyError("could not refresh trusted RH SSO JWKS") from exc
 
 
