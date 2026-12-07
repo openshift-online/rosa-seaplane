@@ -1,0 +1,240 @@
+import json
+import os
+import time
+import unittest
+from unittest.mock import patch
+
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+import authorizer
+
+
+ACCOUNT_ID = "123456789012"
+USER_ARN = f"arn:aws:iam::{ACCOUNT_ID}:user/alice"
+ROLE_SESSION_ARN = f"arn:aws:sts::{ACCOUNT_ID}:assumed-role/platform-reader/alice"
+METHOD_ARN = "arn:aws:execute-api:us-east-1:123456789012:api123/prod/GET/sso/api/v0/live"
+ISSUER = authorizer.DEFAULT_ISSUER
+
+
+def make_keypair():
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_key = private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    return private_key, public_key
+
+
+class FakeResponse:
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self, _limit):
+        return self.body
+
+    def geturl(self):
+        return "https://sso.redhat.com/auth/realms/redhat-external/v1/jwt"
+
+
+class AuthorizerTests(unittest.TestCase):
+    def setUp(self):
+        authorizer._public_key = None
+        authorizer._public_key_fetched_at = 0
+        authorizer._allowed_org_ids = None
+        authorizer._allowlist_fetched_at = 0
+        self.private_key, self.public_pem = make_keypair()
+        self.env = patch.dict(os.environ, {}, clear=True)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def token(self, **overrides):
+        now = int(time.time())
+        claims = {
+            "iss": ISSUER,
+            "aud": ["cloud-services", "another-client"],
+            "org_id": "5432",
+            "exp": now + 300,
+            "nbf": now - 10,
+        }
+        claims.update(overrides)
+        return jwt.encode(claims, self.private_key, algorithm="RS256")
+
+    def set_key_fetch(self, body=None):
+        body = body or self.public_pem
+        patcher = patch.object(authorizer.urllib.request, "urlopen", return_value=FakeResponse(body))
+        mocked_urlopen = patcher.start()
+        self.addCleanup(patcher.stop)
+        return mocked_urlopen
+
+    def set_ssm(self, value='["5432"]'):
+        client = unittest.mock.Mock()
+        client.get_parameter.return_value = {"Parameter": {"Value": value}}
+        patcher = patch.object(authorizer, "_get_ssm_client", return_value=client)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return client
+
+    def event(self, token=None, caller_arn=USER_ARN):
+        headers = {"X-Amz-Caller-Arn": caller_arn}
+        if token is not None:
+            headers["X-RH-SSO-Authorization"] = f"Bearer {token}"
+        return {"methodArn": METHOD_ARN, "headers": headers}
+
+    def test_allows_valid_org_and_returns_backend_identity_context(self):
+        self.set_key_fetch()
+        ssm = self.set_ssm()
+
+        result = authorizer.handler(self.event(self.token()), None)
+
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Allow")
+        self.assertEqual(result["principalId"], "5432")
+        self.assertEqual(result["context"], {"orgId": "5432", "callerArn": USER_ARN, "accountId": ACCOUNT_ID})
+        ssm.get_parameter.assert_called_once_with(Name="/infra/allowed_org_ids", WithDecryption=False)
+
+    def test_allows_assumed_role_session_arn(self):
+        self.set_key_fetch()
+        self.set_ssm()
+        result = authorizer.handler(self.event(self.token(), ROLE_SESSION_ARN), None)
+        self.assertEqual(result["context"]["callerArn"], ROLE_SESSION_ARN)
+
+    def test_missing_token_is_401(self):
+        with self.assertRaisesRegex(Exception, "^Unauthorized$"):
+            authorizer.handler(self.event(), None)
+
+    def test_malformed_bearer_is_denied(self):
+        result = authorizer.handler(self.event("not-a-bearer-token"), None)
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_rejects_bad_claims(self):
+        self.set_key_fetch()
+        invalid_claims = [
+            {"exp": int(time.time()) - 1},
+            {"nbf": int(time.time()) + 120},
+            {"iss": "https://example.invalid"},
+            {"aud": "cloud-services"},
+            {"aud": ["other"]},
+            {"org_id": 5432},
+            {"org_id": True},
+            {"org_id": 54.32},
+            {"org_id": None},
+            {"org_id": "bad-org"},
+        ]
+        for claims in invalid_claims:
+            with self.subTest(claims=claims):
+                token = self.token(**claims)
+                result = authorizer.handler(self.event(token), None)
+                self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_rejects_wrong_signature_and_disallowed_algorithm(self):
+        self.set_key_fetch()
+        other_private, _ = make_keypair()
+        wrong_signature = jwt.encode(
+            {"iss": ISSUER, "aud": ["cloud-services"], "org_id": "5432", "exp": int(time.time()) + 300},
+            other_private,
+            algorithm="RS256",
+        )
+        none_algorithm = jwt.encode(
+            {"iss": ISSUER, "aud": ["cloud-services"], "org_id": "5432", "exp": int(time.time()) + 300},
+            key="",
+            algorithm="none",
+        )
+        for token in (wrong_signature, none_algorithm):
+            result = authorizer.handler(self.event(token), None)
+            self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_rejects_unsupported_or_malformed_arns(self):
+        self.set_key_fetch()
+        unsupported = [
+            "arn:aws:iam::123456789012:role/not-allowed",
+            "arn:aws:iam::123456789012:root",
+            "arn:aws:sts::123456789012:assumed-role/path/role/session",
+            "arn:aws-us-gov:iam::123456789012:user/alice",
+            "arn:aws:iam:us-east-1:123456789012:user/alice",
+            "arn:aws:iam::123456789012:user/../alice",
+        ]
+        for arn_value in unsupported:
+            with self.subTest(arn=arn_value):
+                result = authorizer.handler(self.event(self.token(), arn_value), None)
+                self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_denies_org_not_on_allowlist(self):
+        self.set_key_fetch()
+        self.set_ssm('["9999"]')
+        result = authorizer.handler(self.event(self.token()), None)
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_bad_allowlist_and_ssm_failure_fail_closed(self):
+        self.set_key_fetch()
+        for value in ('', '{}', '[5432]', '["", "123"]'):
+            with self.subTest(value=value):
+                self.set_ssm(value)
+                with self.assertRaises(authorizer.AuthorizerDependencyError):
+                    authorizer.handler(self.event(self.token()), None)
+                authorizer._allowed_org_ids = None
+        client = self.set_ssm()
+        client.get_parameter.side_effect = RuntimeError("SSM unavailable")
+        with self.assertRaises(authorizer.AuthorizerDependencyError):
+            authorizer.handler(self.event(self.token()), None)
+
+    def test_allowlist_and_public_key_are_cached_until_ttl_expires(self):
+        key_fetch = self.set_key_fetch()
+        ssm = self.set_ssm()
+        authorizer.handler(self.event(self.token()), None)
+        authorizer.handler(self.event(self.token()), None)
+        key_fetch.assert_called_once()
+        ssm.get_parameter.assert_called_once()
+
+    def test_expired_key_refreshes_and_refresh_failure_does_not_use_stale_key(self):
+        self.set_key_fetch()
+        self.set_ssm()
+        authorizer.handler(self.event(self.token()), None)
+        authorizer._public_key_fetched_at = 0
+        with patch.object(authorizer, "_fetch_public_key", side_effect=authorizer.AuthorizerDependencyError("failed")):
+            with self.assertRaises(authorizer.AuthorizerDependencyError):
+                authorizer.handler(self.event(self.token()), None)
+        self.assertIsNone(authorizer._public_key)
+
+    def test_invalid_key_response_fails_closed(self):
+        with self.assertRaises(authorizer.AuthorizerDependencyError):
+            authorizer._load_public_key(b'{"public_key":"not a PEM"}')
+
+    def test_bop_timeout_fails_closed(self):
+        with patch.object(authorizer.urllib.request, "urlopen", side_effect=TimeoutError("timeout")):
+            with self.assertRaises(authorizer.AuthorizerDependencyError):
+                authorizer._get_public_key()
+
+    def test_bop_redirect_is_rejected(self):
+        response = FakeResponse(self.public_pem)
+        response.geturl = lambda: "https://example.invalid/key.pem"
+        with patch.object(authorizer.urllib.request, "urlopen", return_value=response):
+            with self.assertRaisesRegex(authorizer.AuthorizerDependencyError, "redirected"):
+                authorizer._fetch_public_key()
+
+    def test_allowlist_is_refreshed_after_its_cache_ttl(self):
+        self.set_key_fetch()
+        ssm = self.set_ssm()
+        os.environ["ALLOWLIST_CACHE_TTL_SECONDS"] = "1"
+        authorizer.handler(self.event(self.token()), None)
+        authorizer._allowlist_fetched_at = time.monotonic() - 2
+        authorizer.handler(self.event(self.token()), None)
+        self.assertEqual(ssm.get_parameter.call_count, 2)
+
+    def test_token_is_not_logged_or_forwarded_in_context(self):
+        self.set_key_fetch()
+        self.set_ssm()
+        token = self.token()
+        result = authorizer.handler(self.event(token), None)
+        self.assertNotIn(token, json.dumps(result))
+        self.assertNotIn("authorization", json.dumps(result).lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

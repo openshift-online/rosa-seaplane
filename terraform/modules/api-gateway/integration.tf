@@ -67,3 +67,49 @@ resource "aws_api_gateway_integration" "root" {
     "integration.request.header.X-Amz-Principal-Org-Id" = "context.identity.principalOrgId"
   }
 }
+
+# SSO proxy integrations deliberately use authorizer context for identity and
+# the gateway's source IP for Cedar context. The bearer token is blanked before
+# forwarding, and the /sso prefix is removed by mapping only the {proxy} tail.
+resource "aws_api_gateway_integration" "sso_proxy" {
+  count = var.enable_sso_api ? 1 : 0
+
+  rest_api_id             = aws_api_gateway_rest_api.main.id
+  resource_id             = aws_api_gateway_resource.sso_proxy[0].id
+  http_method             = aws_api_gateway_method.sso_proxy[0].http_method
+  type                    = "HTTP_PROXY"
+  integration_http_method = "ANY"
+  connection_type         = "VPC_LINK"
+  connection_id           = aws_apigatewayv2_vpc_link.main.id
+  integration_target      = aws_lb.platform.arn
+  uri                     = "http://${aws_lb.platform.dns_name}/{proxy}"
+
+  request_parameters = {
+    "integration.request.path.proxy"                    = "method.request.path.proxy"
+    "integration.request.header.X-Amz-Caller-Arn"       = "context.authorizer.callerArn"
+    "integration.request.header.X-Amz-Account-Id"       = "context.authorizer.accountId"
+    "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
+    "integration.request.header.X-RH-SSO-Authorization" = "''"
+  }
+}
+
+resource "aws_api_gateway_integration" "sso_root" {
+  count = var.enable_sso_api ? 1 : 0
+
+  rest_api_id             = aws_api_gateway_rest_api.main.id
+  resource_id             = aws_api_gateway_resource.sso[0].id
+  http_method             = aws_api_gateway_method.sso_root[0].http_method
+  type                    = "HTTP_PROXY"
+  integration_http_method = "ANY"
+  connection_type         = "VPC_LINK"
+  connection_id           = aws_apigatewayv2_vpc_link.main.id
+  integration_target      = aws_lb.platform.arn
+  uri                     = "http://${aws_lb.platform.dns_name}/"
+
+  request_parameters = {
+    "integration.request.header.X-Amz-Caller-Arn"       = "context.authorizer.callerArn"
+    "integration.request.header.X-Amz-Account-Id"       = "context.authorizer.accountId"
+    "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
+    "integration.request.header.X-RH-SSO-Authorization" = "''"
+  }
+}
