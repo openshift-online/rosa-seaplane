@@ -103,14 +103,15 @@ resource "aws_api_gateway_deployment" "main" {
 
   # Force new deployment when configuration changes
   triggers = {
-    redeployment = sha1(jsonencode(concat([
+    redeployment = sha1(jsonencode([
       aws_api_gateway_resource.proxy.id,
       aws_api_gateway_method.proxy.id,
       aws_api_gateway_method.root.id,
       aws_api_gateway_integration.proxy.id,
       aws_api_gateway_integration.root.id,
       aws_api_gateway_rest_api_policy.main.policy,
-    ], local.sso_deployment_config)))
+      local.sso_deployment_config,
+    ]))
   }
 
   lifecycle {
