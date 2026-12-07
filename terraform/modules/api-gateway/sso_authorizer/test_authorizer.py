@@ -213,8 +213,15 @@ class AuthorizerTests(unittest.TestCase):
     def test_denies_org_not_on_allowlist(self):
         self.set_key_fetch()
         self.set_ssm('["9999"]')
-        result = authorizer.handler(self.event(self.token()), None)
+        token = self.token()
+        with self.assertLogs(authorizer.logger, level="INFO") as captured:
+            result = authorizer.handler(self.event(token), None)
         self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+        logs = "\n".join(captured.output)
+        self.assertIn("organization_not_allowlisted", logs)
+        self.assertNotIn(token, logs)
+        self.assertNotIn("5432", logs)
+        self.assertNotIn(USER_ARN, logs)
 
     def test_bad_allowlist_and_ssm_failure_fail_closed(self):
         self.set_key_fetch()

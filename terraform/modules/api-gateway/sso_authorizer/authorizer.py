@@ -204,9 +204,21 @@ def _get_allowed_org_ids() -> frozenset[str]:
         response = _get_ssm_client().get_parameter(Name=parameter_name, WithDecryption=False)
         value = response["Parameter"]["Value"]
         allowed = _validate_allowlist(value)
-    except AuthorizerDependencyError:
+    except AuthorizerDependencyError as exc:
+        logger.error("SSO allowlist configuration is invalid (error_type=%s)", type(exc).__name__)
         raise
     except Exception as exc:  # AWS SDK exceptions and malformed SSM responses fail closed.
+        error_code = "unknown"
+        error_response = getattr(exc, "response", None)
+        if isinstance(error_response, dict):
+            error = error_response.get("Error")
+            if isinstance(error, dict) and isinstance(error.get("Code"), str):
+                error_code = error["Code"]
+        logger.error(
+            "SSO allowlist lookup failed (error_type=%s, error_code=%s)",
+            type(exc).__name__,
+            error_code,
+        )
         raise AuthorizerDependencyError("could not load SSM organization allowlist") from exc
 
     _allowed_org_ids = allowed
@@ -322,6 +334,15 @@ def _policy(effect: str, resource: str, org_id: str = "unauthenticated", context
     return result
 
 
+def _log_denial(event: dict[str, Any], reason: str) -> None:
+    """Log a safe denial category and gateway request ID, never request data."""
+    request_context = event.get("requestContext")
+    request_id = request_context.get("requestId") if isinstance(request_context, dict) else None
+    if not isinstance(request_id, str) or not request_id:
+        request_id = "unknown"
+    logger.info("SSO authorizer denied (reason=%s, request_id=%s)", reason, request_id)
+
+
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     """Authorize one API Gateway method invocation; result caching is disabled."""
     method_arn = event.get("methodArn")
@@ -331,25 +352,30 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
     headers = event.get("headers", {})
     token = _cookie(headers, "cs_jwt")
     if not token:
+        _log_denial(event, "missing_or_ambiguous_cs_jwt_cookie")
         # API Gateway maps this exact exception to 401 Unauthorized.
         raise Exception("Unauthorized")
     if " " in token.strip() or not token.strip():
+        _log_denial(event, "malformed_token_format")
         return _policy("Deny", method_arn)
 
     caller_arn = _header(headers, "X-Amz-Caller-Arn")
     try:
         canonical_arn, account_id = _parse_supported_arn(caller_arn or "")
     except InvalidRequest:
+        _log_denial(event, "unsupported_caller_arn")
         return _policy("Deny", method_arn)
 
     try:
         org_id = _decode_org_id(token.strip())
     except jwt.InvalidTokenError:
+        _log_denial(event, "token_invalid")
         return _policy("Deny", method_arn)
 
     # SSM/key retrieval failures are raised as dependency errors. They are never
     # converted into an allow or a stale-cache fallback.
     if org_id not in _get_allowed_org_ids():
+        _log_denial(event, "organization_not_allowlisted")
         return _policy("Deny", method_arn)
 
     return _policy(
