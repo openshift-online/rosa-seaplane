@@ -1634,6 +1634,106 @@ class TestMainIntegration:
         assert data["region"] == "us-east-1"
         assert data["_generated"].startswith("DO NOT EDIT")
 
+    def test_pinned_revision_defaults_to_main(self, tmp_path):
+        """Environments without an explicit git.revision render pinned_revision=main."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "999999999999",
+                    "management_cluster_account_id": "111111111111",
+                },
+                "terraform_common": {
+                    "app_code": "infra",
+                    "service_phase": "dev",
+                    "cost_center": "000",
+                    "enable_bastion": False,
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {
+                        "us-east-1": {
+                            "provision_mcs": {
+                                "mc01": {},
+                            },
+                        },
+                    },
+                }
+            },
+        )
+
+        for cluster_file in [
+            "pipeline-regional-cluster-inputs/terraform.json",
+            "pipeline-management-cluster-mc01-inputs/terraform.json",
+        ]:
+            tf_file = deploy_dir / "staging" / "us-east-1" / cluster_file
+            assert tf_file.exists(), f"missing {cluster_file}"
+            data = json.loads(tf_file.read_text())
+            assert data["pinned_revision"] == "main", cluster_file
+
+    def test_pinned_revision_renders_commit_hash(self, tmp_path):
+        """git.revision set in an environment's defaults renders into every
+        cluster's terraform.json as pinned_revision (the environment pin the
+        CodeBuild buildspec checks out)."""
+        pinned_sha = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "999999999999",
+                    "management_cluster_account_id": "111111111111",
+                },
+                "terraform_common": {
+                    "app_code": "infra",
+                    "service_phase": "dev",
+                    "cost_center": "000",
+                    "enable_bastion": False,
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {"git": {"revision": pinned_sha}},
+                    "regions": {
+                        "us-east-1": {
+                            "provision_mcs": {
+                                "mc01": {},
+                            },
+                        },
+                    },
+                },
+                "integration": {
+                    "defaults": {},
+                    "regions": {
+                        "us-east-1": {
+                            "provision_mcs": {
+                                "mc01": {},
+                            },
+                        },
+                    },
+                },
+            },
+        )
+
+        for cluster_file in [
+            "pipeline-regional-cluster-inputs/terraform.json",
+            "pipeline-management-cluster-mc01-inputs/terraform.json",
+        ]:
+            pinned = (
+                deploy_dir / "staging" / "us-east-1" / cluster_file
+            )
+            assert pinned.exists(), f"missing {cluster_file}"
+            data = json.loads(pinned.read_text())
+            assert data["pinned_revision"] == pinned_sha, cluster_file
+
+            unpinned = (
+                deploy_dir / "integration" / "us-east-1" / cluster_file
+            )
+            assert unpinned.exists(), f"missing {cluster_file}"
+            data = json.loads(unpinned.read_text())
+            assert data["pinned_revision"] == "main", cluster_file
+
     def test_ephemeral_ci_uses_eph_ci_zoa_trust_in_regional_terraform_json(
         self, tmp_path, monkeypatch
     ):

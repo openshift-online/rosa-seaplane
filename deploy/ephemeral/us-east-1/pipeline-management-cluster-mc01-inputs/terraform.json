@@ -4,6 +4,7 @@
   "service_phase": "dev",
   "cost_center": "000",
   "environment": "ephemeral",
+  "pinned_revision": "main",
   "account_id": "ssm:///infra/us-east-1/mc01/account_id",
   "region": "us-east-1",
   "alias": "mc01",

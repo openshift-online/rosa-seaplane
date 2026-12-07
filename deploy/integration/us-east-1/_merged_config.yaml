@@ -18,8 +18,10 @@
 # =============================================================================
 
 git:
-  # @doc git.revision ArgoCD ApplicationSet chart + generator revision. Commit hash to pin, "main" for HEAD.
+  # @doc git.revision Environment pin: the rosa-seaplane commit this environment's pipeline checks out and deploys (rendered into pipeline-*-inputs/terraform.json as pinned_revision, consumed by the CodeBuild buildspec). "main" for HEAD (int/eph default). Stage and production set a full commit SHA; promotion is a PR changing this value.
   # @used-by git.revision _context
+  # @used-by git.revision pipeline-management-cluster-inputs/terraform.json.j2
+  # @used-by git.revision pipeline-regional-cluster-inputs/terraform.json.j2
   revision: main
   # @doc git.bootstrap_revision Pipeline provisioner bootstrap revision.
   # @used-by git.bootstrap_revision _context

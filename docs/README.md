@@ -25,6 +25,7 @@ Detailed architecture and rationale for key technical decisions:
 | [Alerting Architecture](design/alerting-architecture.md)                             | Fan-out alert routing (AlertManager, PagerDuty, SNS)                      |
 | [AWS IAM Hosted Cluster Auth](design/aws-iam-hosted-cluster-authentication.md)       | AWS IAM authentication for hosted clusters (experimental)                 |
 | [DNS Architecture](design/dns-architecture.md)                                       | Hierarchical DNS with zone shards, `deployment_name`, DNSSEC chain        |
+| [Environment Pinning](design/environment-pinning.md)                                 | Pinning stage/prod to specific revisions; main-sourced buildspecs         |
 | [ECS Fargate Bootstrap](design/fully-private-eks-bootstrap.md)                       | How fully private EKS clusters are bootstrapped via ECS                   |
 | [FIPS-Only EKS Compute](design/fips-eks-compute.md)                                  | FIPS NodeClass/NodePool strategy for FedRAMP workload nodes               |
 | [GitOps Cluster Configuration](design/gitops-cluster-configuration.md)               | ApplicationSet pattern, progressive deployment, config modes              |
@@ -56,6 +57,7 @@ Detailed architecture and rationale for key technical decisions:
 | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [Provision a New Environment](environment-provisioning.md)                  | Pipeline-based environment provisioning                                                |
 | [Provisioning a Development Environment](development-environment.md)        | Ephemeral dev environments                                                             |
+| [Environment Promotion](sop/environment-promotion.md)                       | Promote a revision from int to stage (gates, verification, rollback)                   |
 | [Provision a Hosted Cluster](hostedcluster-provisioning.md)                 | Create and access a ROSA HCP cluster                                                   |
 | [Hosted Cluster Teardown](hostedcluster-teardown.md)                        | Admin-only manual teardown and force cleanup                                           |
 | [Adding Alerting Rules](adding-alerting-rules.md)                           | Platform alerting and recording rules                                                  |
