@@ -15,6 +15,7 @@
   "enable_bastion": true,
   "enable_cloudtrail": false,
   "enable_sso_api": true,
+  "sso_environment": "production",
   "enable_pagerduty": false,
   "pagerduty_escalation_policy_id": "P5KE444",
   "enable_rate_limit_redis": true,

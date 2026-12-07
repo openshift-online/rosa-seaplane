@@ -1633,6 +1633,7 @@ class TestMainIntegration:
         assert data["environment"] == "staging"
         assert data["region"] == "us-east-1"
         assert data["enable_sso_api"] is False
+        assert data["sso_environment"] == "production"
         assert data["_generated"].startswith("DO NOT EDIT")
 
     def test_pipeline_regional_cluster_inputs_can_enable_sso_api(self, tmp_path):
@@ -1645,7 +1646,7 @@ class TestMainIntegration:
                     "service_phase": "dev",
                     "cost_center": "000",
                 },
-                "regional_cluster": {"enable_sso_api": True},
+                "regional_cluster": {"enable_sso_api": True, "sso_environment": "stage"},
             },
             environments={
                 "staging": {
@@ -1664,6 +1665,7 @@ class TestMainIntegration:
         )
         data = json.loads(tf_file.read_text())
         assert data["enable_sso_api"] is True
+        assert data["sso_environment"] == "stage"
 
     def test_pinned_revision_defaults_to_main(self, tmp_path):
         """Environments without an explicit git.revision render pinned_revision=main."""

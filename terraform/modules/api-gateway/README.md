@@ -77,6 +77,18 @@ Ephemeral config opts in by default for testing, but each ephemeral target
 account still needs its allowlist parameter provisioned out-of-band before SSO
 requests will be authorized.
 
+Select the SSO realm with `regional_cluster.sso_environment`, which accepts
+`production` (default) or `stage`. The Lambda derives both the exact issuer and
+JWKS URL from this allowlisted setting; arbitrary hosts cannot be configured.
+To switch one environment, set this in its `config/<environment>/defaults.yaml`:
+
+```yaml
+regional_cluster:
+  sso_environment: stage
+```
+
+`production` uses `sso.redhat.com`; `stage` uses `stage.sso.redhat.com`.
+
 The authorizer obtains its trusted signing-key set from the `jwks_uri` in the
 Red Hat SSO discovery document. It selects only RSA `RS256` signing keys by
 `kid`; non-signing and other-algorithm keys in the JWKS are ignored. Key sets
@@ -96,12 +108,12 @@ authorization still apply, but a caller can select another supported ARN in
 an enrolled account and inherit its grants. The future identity-to-ARN mapping
 remains necessary to remove this first-pass risk.
 
-The Red Hat discovery document at
+The production Red Hat discovery document at
 `https://sso.redhat.com/auth/realms/redhat-external/.well-known/openid-configuration`
-advertises the JWKS endpoint used by this authorizer. A single discovery fetch
-confirmed that URI and a single JWKS fetch confirmed the `keys`/`kid` format;
-no polling or repeated fetches were made. Validate with non-production tokens
-before rollout.
+advertises the production JWKS endpoint; one fetch confirmed its `keys`/`kid`
+format. The stage endpoint is derived from the allowlisted stage host and has
+not been fetched here, so validate it with stage tokens before switching an
+environment. No endpoint polling is performed.
 
 ## Testing
 

@@ -130,9 +130,8 @@ resource "aws_lambda_function" "sso_authorizer" {
 
   environment {
     variables = {
-      RH_SSO_ISSUER               = "https://sso.redhat.com/auth/realms/redhat-external"
+      RH_SSO_ENVIRONMENT          = var.sso_environment
       RH_SSO_AUDIENCE             = "cloud-services"
-      RH_SSO_JWKS_URL             = "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs"
       ALLOWLIST_PARAMETER_NAME    = var.sso_allowlist_parameter_name
       JWKS_CACHE_TTL_SECONDS      = tostring(var.sso_jwks_cache_ttl_seconds)
       ALLOWLIST_CACHE_TTL_SECONDS = tostring(var.sso_allowlist_cache_ttl_seconds)

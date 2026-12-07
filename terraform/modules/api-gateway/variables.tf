@@ -103,6 +103,17 @@ variable "enable_sso_api" {
   default     = false
 }
 
+variable "sso_environment" {
+  description = "Red Hat SSO realm to trust for authorizer validation; controls both the exact JWT issuer and the fixed JWKS endpoint."
+  type        = string
+  default     = "production"
+
+  validation {
+    condition     = contains(["production", "stage"], var.sso_environment)
+    error_message = "sso_environment must be either production or stage."
+  }
+}
+
 variable "sso_allowlist_parameter_name" {
   description = "SSM String parameter containing a JSON array of allowed Red Hat organization ID strings."
   type        = string

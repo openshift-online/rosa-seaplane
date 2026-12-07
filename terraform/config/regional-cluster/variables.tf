@@ -371,6 +371,12 @@ variable "enable_sso_api" {
   default     = false
 }
 
+variable "sso_environment" {
+  description = "Red Hat SSO realm to use for the Platform API authorizer: production or stage."
+  type        = string
+  default     = "production"
+}
+
 variable "sso_allowlist_parameter_name" {
   description = "SSM String parameter path containing the JSON array of allowed Red Hat organization ID strings."
   type        = string

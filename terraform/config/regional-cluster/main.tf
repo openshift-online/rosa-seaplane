@@ -393,6 +393,7 @@ module "api_gateway" {
   throttling_burst_limit = var.api_throttling_burst_limit
   throttling_rate_limit  = var.api_throttling_rate_limit
 
+  sso_environment                 = var.sso_environment
   enable_sso_api                  = var.enable_sso_api
   sso_allowlist_parameter_name    = var.sso_allowlist_parameter_name
   sso_jwks_cache_ttl_seconds      = var.sso_jwks_cache_ttl_seconds
