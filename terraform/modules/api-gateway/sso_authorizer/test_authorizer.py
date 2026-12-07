@@ -28,8 +28,9 @@ def make_jwks(public_key, kid="test-key"):
 
 
 class FakeResponse:
-    def __init__(self, body):
+    def __init__(self, body, url=authorizer.DEFAULT_JWKS_URL):
         self.body = body
+        self.url = url
 
     def __enter__(self):
         return self
@@ -41,7 +42,7 @@ class FakeResponse:
         return self.body
 
     def geturl(self):
-        return authorizer.DEFAULT_JWKS_URL
+        return self.url
 
 
 class AuthorizerTests(unittest.TestCase):
@@ -70,7 +71,11 @@ class AuthorizerTests(unittest.TestCase):
 
     def set_key_fetch(self, body=None):
         body = body or make_jwks(self.private_key.public_key())
-        patcher = patch.object(authorizer.urllib.request, "urlopen", return_value=FakeResponse(body))
+        patcher = patch.object(
+            authorizer.urllib.request,
+            "urlopen",
+            side_effect=lambda request, **_kwargs: FakeResponse(body, request.full_url),
+        )
         mocked_urlopen = patcher.start()
         self.addCleanup(patcher.stop)
         return mocked_urlopen
@@ -105,6 +110,23 @@ class AuthorizerTests(unittest.TestCase):
         self.set_ssm()
         result = authorizer.handler(self.event(self.token(), ROLE_SESSION_ARN), None)
         self.assertEqual(result["context"]["callerArn"], ROLE_SESSION_ARN)
+
+    def test_stage_environment_uses_stage_issuer_and_jwks(self):
+        os.environ["RH_SSO_ENVIRONMENT"] = "stage"
+        key_fetch = self.set_key_fetch()
+        self.set_ssm()
+
+        token = self.token(iss=authorizer.SSO_ENVIRONMENTS["stage"]["issuer"])
+        result = authorizer.handler(self.event(token), None)
+
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Allow")
+        request = key_fetch.call_args.args[0]
+        self.assertEqual(request.full_url, authorizer.SSO_ENVIRONMENTS["stage"]["jwks_url"])
+
+    def test_unrecognized_sso_environment_fails_closed(self):
+        os.environ["RH_SSO_ENVIRONMENT"] = "other"
+        with self.assertRaises(authorizer.AuthorizerDependencyError):
+            authorizer.handler(self.event(self.token()), None)
 
     def test_missing_token_is_401(self):
         with self.assertRaisesRegex(Exception, "^Unauthorized$"):
@@ -227,8 +249,7 @@ class AuthorizerTests(unittest.TestCase):
                 authorizer._get_public_key("test-key")
 
     def test_jwks_redirect_is_rejected(self):
-        response = FakeResponse(make_jwks(self.private_key.public_key()))
-        response.geturl = lambda: "https://example.invalid/key.pem"
+        response = FakeResponse(make_jwks(self.private_key.public_key()), "https://example.invalid/key.pem")
         with patch.object(authorizer.urllib.request, "urlopen", return_value=response):
             with self.assertRaisesRegex(authorizer.AuthorizerDependencyError, "redirected"):
                 authorizer._fetch_public_keys()
@@ -239,6 +260,7 @@ class AuthorizerTests(unittest.TestCase):
         self.assertEqual(authorizer.handler(self.event(self.token()), None)["policyDocument"]["Statement"][0]["Effect"], "Allow")
 
         rotated_key = make_keypair()
+        key_fetch.side_effect = None
         key_fetch.return_value = FakeResponse(make_jwks(rotated_key.public_key(), "rotated-key"))
         rotated_result = authorizer.handler(
             self.event(self.token(signing_key=rotated_key, kid="rotated-key")), None

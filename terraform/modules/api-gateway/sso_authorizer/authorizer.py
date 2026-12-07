@@ -12,7 +12,6 @@ import urllib.error
 import urllib.request
 from http.cookies import CookieError, SimpleCookie
 from typing import Any
-from urllib.parse import urlparse
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
@@ -20,8 +19,19 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
-DEFAULT_ISSUER = "https://sso.redhat.com/auth/realms/redhat-external"
-DEFAULT_JWKS_URL = "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs"
+SSO_ENVIRONMENTS = {
+    "production": {
+        "issuer": "https://sso.redhat.com/auth/realms/redhat-external",
+        "jwks_url": "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
+    },
+    "stage": {
+        "issuer": "https://stage.sso.redhat.com/auth/realms/redhat-external",
+        "jwks_url": "https://stage.sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs",
+    },
+}
+DEFAULT_SSO_ENVIRONMENT = "production"
+DEFAULT_ISSUER = SSO_ENVIRONMENTS[DEFAULT_SSO_ENVIRONMENT]["issuer"]
+DEFAULT_JWKS_URL = SSO_ENVIRONMENTS[DEFAULT_SSO_ENVIRONMENT]["jwks_url"]
 DEFAULT_ALLOWLIST_PARAMETER = "/infra/allowed_org_ids"
 REQUIRED_AUDIENCE = "cloud-services"
 ALLOWED_ALGORITHMS = ["RS256"]
@@ -56,18 +66,16 @@ def _positive_int_env(name: str, default: int, minimum: int, maximum: int) -> in
     return value
 
 
+def _sso_endpoints() -> dict[str, str]:
+    environment = os.environ.get("RH_SSO_ENVIRONMENT", DEFAULT_SSO_ENVIRONMENT)
+    try:
+        return SSO_ENVIRONMENTS[environment]
+    except KeyError as exc:
+        raise AuthorizerDependencyError("invalid RH SSO environment configuration") from exc
+
+
 def _jwks_url() -> str:
-    url = os.environ.get("RH_SSO_JWKS_URL", DEFAULT_JWKS_URL)
-    parsed = urlparse(url)
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname != "sso.redhat.com"
-        or parsed.path != "/auth/realms/redhat-external/protocol/openid-connect/certs"
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise AuthorizerDependencyError("invalid RH SSO JWKS URL configuration")
-    return url
+    return _sso_endpoints()["jwks_url"]
 
 
 def _load_public_keys(body: bytes) -> dict[str, RSAPublicKey]:
@@ -259,10 +267,10 @@ def _cookie(headers: Any, name: str) -> str | None:
 
 
 def _decode_org_id(token: str) -> str:
-    issuer = os.environ.get("RH_SSO_ISSUER", DEFAULT_ISSUER)
+    issuer = _sso_endpoints()["issuer"]
     audience_required = os.environ.get("RH_SSO_AUDIENCE", REQUIRED_AUDIENCE)
-    if issuer != DEFAULT_ISSUER or audience_required != REQUIRED_AUDIENCE:
-        raise AuthorizerDependencyError("invalid RH SSO issuer or audience configuration")
+    if audience_required != REQUIRED_AUDIENCE:
+        raise AuthorizerDependencyError("invalid RH SSO audience configuration")
     # Reject malformed tokens and unsupported algorithms before making a
     # network call. The unverified header is only a rejection hint; key
     # selection comes from the trusted JWKS and the signature is verified below.
