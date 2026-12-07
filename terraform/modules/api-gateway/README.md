@@ -101,6 +101,8 @@ authorizer context, maps source IP from API Gateway, and clears the `Cookie`
 header before forwarding so the `cs_jwt` token never reaches Platform API.
 Authorizer-result caching is disabled; signing-key and allowlist caches are
 independent and bounded.
+Denial logs include only a reason category and API Gateway request ID; they do
+not include the cookie, token, claims, org ID, or selected ARN.
 
 The selected ARN is a caller-provided selector, not a verified AWS identity or
 an ARN bound to the Red Hat SSO user/org. Existing backend enrollment and Cedar
