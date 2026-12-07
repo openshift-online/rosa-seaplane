@@ -9,6 +9,27 @@ set -euo pipefail
 _AM_CLEANUP_REGISTERED=false
 _AM_PRIOR_EXIT_TRAP=""
 _AM_CLEANED=false
+_AM_KEEPALIVE_PID=""
+
+_am_keepalive() {
+  local health_url="$1"
+  local sleep_pid=""
+  trap '
+    if [[ -n "${sleep_pid}" ]]; then
+      kill "${sleep_pid}" 2>/dev/null || true
+      wait "${sleep_pid}" 2>/dev/null || true
+    fi
+    exit 0
+  ' TERM
+
+  while true; do
+    sleep 60 &
+    sleep_pid=$!
+    wait "${sleep_pid}" || return
+    sleep_pid=""
+    curl -fsS --connect-timeout 2 --max-time 5 "${health_url}" >/dev/null || true
+  done
+}
 
 cleanup_alertmanager_forward() {
   # Idempotent: after-suites.sh stops the tunnel explicitly; the EXIT trap
@@ -18,6 +39,11 @@ cleanup_alertmanager_forward() {
     return 0
   fi
   _AM_CLEANED=true
+  if [[ -n "${_AM_KEEPALIVE_PID}" ]]; then
+    kill "${_AM_KEEPALIVE_PID}" 2>/dev/null || true
+    wait "${_AM_KEEPALIVE_PID}" 2>/dev/null || true
+    _AM_KEEPALIVE_PID=""
+  fi
   if declare -F bastion_port_forward_cleanup >/dev/null 2>&1; then
     bastion_port_forward_cleanup
   fi
@@ -52,6 +78,7 @@ start_alertmanager_forward() {
   local local_port="${ALERTMANAGER_LOCAL_PORT:-9093}"
   local remote_port="${ALERTMANAGER_REMOTE_PORT:-9093}"
   local am_url="http://127.0.0.1:${local_port}"
+  local health_url="${am_url}/-/healthy"
 
   if [[ -z "${cluster_id}" ]]; then
     [[ -n "${CLUSTER_PREFIX:-}" ]] || {
@@ -78,7 +105,10 @@ start_alertmanager_forward() {
 
   local i
   for i in $(seq 1 30); do
-    if curl -sf --connect-timeout 2 --max-time 5 "${am_url}/-/healthy" >/dev/null; then
+    if curl -sf --connect-timeout 2 --max-time 5 "${health_url}" >/dev/null; then
+      # ECS Exec heartbeats do not send traffic through the separate SSM port forward.
+      _am_keepalive "${health_url}" &
+      _AM_KEEPALIVE_PID=$!
       export ALERTMANAGER_URL="${am_url}"
       export E2E_ALERTMANAGER_URL="${am_url}"
       echo "ALERTMANAGER_FORWARD_OK url=${ALERTMANAGER_URL}"
