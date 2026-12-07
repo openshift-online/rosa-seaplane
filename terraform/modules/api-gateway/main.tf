@@ -99,6 +99,7 @@ resource "aws_api_gateway_deployment" "main" {
     aws_api_gateway_integration.sso_proxy,
     aws_api_gateway_integration.sso_root,
     aws_api_gateway_rest_api_policy.main,
+    aws_lambda_permission.sso_authorizer_apigateway,
   ]
 
   # Force new deployment when configuration changes

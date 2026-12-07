@@ -156,7 +156,9 @@ resource "aws_lambda_permission" "sso_authorizer_apigateway" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.sso_authorizer[0].function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_api_gateway_rest_api.main.execution_arn}/*/*/sso*"
+  # API Gateway invokes a Lambda authorizer using the API's authorizer ARN,
+  # not the resource/method ARN used for the downstream integration.
+  source_arn = "${aws_api_gateway_rest_api.main.execution_arn}/authorizers/${aws_api_gateway_authorizer.sso[0].id}"
 }
 
 resource "aws_api_gateway_authorizer" "sso" {
@@ -169,7 +171,6 @@ resource "aws_api_gateway_authorizer" "sso" {
   identity_source                  = "method.request.header.Cookie,method.request.header.X-Amz-Caller-Arn"
   authorizer_result_ttl_in_seconds = 0
 
-  depends_on = [aws_lambda_permission.sso_authorizer_apigateway]
 }
 
 resource "aws_api_gateway_resource" "sso" {
