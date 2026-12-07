@@ -347,9 +347,14 @@ def _log_denial(event: dict[str, Any], reason: str) -> None:
     logger.info("SSO authorizer denied (reason=%s, request_id=%s)", reason, _request_id(event))
 
 
-def _log_allow(event: dict[str, Any], org_id: str) -> None:
-    """Log only the approved organization ID and request ID, never token data."""
-    logger.info("SSO authorizer allowed (org_id=%s, request_id=%s)", org_id, _request_id(event))
+def _log_allow(event: dict[str, Any], org_id: str, caller_arn: str) -> None:
+    """Log approved identity context, never token or cookie data."""
+    logger.info(
+        "SSO authorizer allowed (org_id=%s, caller_arn=%s, request_id=%s)",
+        org_id,
+        caller_arn,
+        _request_id(event),
+    )
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -387,7 +392,7 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         _log_denial(event, "organization_not_allowlisted")
         return _policy("Deny", method_arn)
 
-    _log_allow(event, org_id)
+    _log_allow(event, org_id, canonical_arn)
     return _policy(
         "Allow",
         method_arn,

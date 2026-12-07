@@ -102,8 +102,8 @@ header before forwarding so the `cs_jwt` token never reaches Platform API.
 Authorizer-result caching is disabled; signing-key and allowlist caches are
 independent and bounded.
 Denial logs include only a reason category and API Gateway request ID. Allow
-logs include the approved org ID and request ID. Neither logs the cookie,
-token, other claims, or selected ARN.
+logs include the approved org ID, selected ARN, and request ID. Neither logs
+the cookie, token, or other claims.
 
 The selected ARN is a caller-provided selector, not a verified AWS identity or
 an ARN bound to the Red Hat SSO user/org. Existing backend enrollment and Cedar

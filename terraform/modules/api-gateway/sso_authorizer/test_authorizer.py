@@ -113,9 +113,9 @@ class AuthorizerTests(unittest.TestCase):
         logs = "\n".join(captured.output)
         self.assertIn("SSO authorizer allowed", logs)
         self.assertIn("org_id=5432", logs)
+        self.assertIn(f"caller_arn={USER_ARN}", logs)
         self.assertIn("request_id=test-request-id", logs)
         self.assertNotIn(token, logs)
-        self.assertNotIn(USER_ARN, logs)
 
     def test_allows_assumed_role_session_arn(self):
         self.set_key_fetch()
