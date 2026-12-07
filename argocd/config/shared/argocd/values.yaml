@@ -187,8 +187,8 @@ argo-cd:
     image:
       repository: registry.redhat.io/rhel9/valkey-8
       # Valkey 9.9 build; the Kustomize operand supplies redis-cli compatibility.
-      # Pin the registry digest before promotion.
-      tag: "9.9-1795268622"
+      # Catalog manifest-list digest for tag 9.9-1795268622.
+      tag: "9.9-1795268622@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d"
       pullPolicy: IfNotPresent
     imagePullSecrets:
       - name: pull-secret
@@ -212,8 +212,8 @@ argo-cd:
       priorityClassName: system-cluster-critical
       image:
         repository: registry.access.redhat.com/hi/haproxy
-        # Pin the registry digest before promotion.
-        tag: "3.0.32"
+        # Catalog manifest-list digest for tag 3.0.32.
+        tag: "3.0.32@sha256:c250f0dd8ba33cd290c4369ea0bd8e6383195653ed8720ab7d7b7c897aaab975"
         pullPolicy: IfNotPresent
       imagePullSecrets:
         - name: pull-secret

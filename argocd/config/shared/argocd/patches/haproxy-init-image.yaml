@@ -8,7 +8,7 @@ spec:
     spec:
       initContainers:
         - name: config-init
-          image: registry.redhat.io/rhel9/valkey-8:9.9-1795268622
+          image: registry.redhat.io/rhel9/valkey-8:9.9-1795268622@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d
           imagePullPolicy: IfNotPresent
           securityContext:
             runAsUser: 1001
