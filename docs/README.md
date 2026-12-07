@@ -62,8 +62,9 @@ Detailed architecture and rationale for key technical decisions:
 | [Platform API Authorization](platform-api-authorization.md)                 | Configure Cedar authorization for Platform API                                         |
 | [Regional Chart Ownership Migration](regional-chart-ownership-migration.md) | Transfer existing regional workloads from child Applications to direct chart ownership |
 | [Konflux onboarding](konflux-onboarding.md)                                 | Onboard Seaplane images to Konflux CI/CD                                               |
-| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)            | Logging operand pin; Grafana OSS exception                                             |
+| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)            | Logging operand pin; Grafana `rhel10/grafana`                                          |
 | [Argo CD Red Hat images](argocd-redhat-images.md)                           | GitOps 1.22 pin on argo-helm 10.9.6                                                    |
+| [Remaining helper images](ancillary-helper-images.md)                       | Leftover chart helpers after the midstream image pins                                  |
 
 ### Reference
 
