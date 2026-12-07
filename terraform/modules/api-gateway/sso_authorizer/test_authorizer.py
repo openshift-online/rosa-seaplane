@@ -86,7 +86,7 @@ class AuthorizerTests(unittest.TestCase):
     def event(self, token=None, caller_arn=USER_ARN):
         headers = {"X-Amz-Caller-Arn": caller_arn}
         if token is not None:
-            headers["X-RH-SSO-Authorization"] = f"Bearer {token}"
+            headers["Cookie"] = f"session=abc; cs_jwt={token}"
         return {"methodArn": METHOD_ARN, "headers": headers}
 
     def test_allows_valid_org_and_returns_backend_identity_context(self):
@@ -110,9 +110,21 @@ class AuthorizerTests(unittest.TestCase):
         with self.assertRaisesRegex(Exception, "^Unauthorized$"):
             authorizer.handler(self.event(), None)
 
-    def test_malformed_bearer_is_denied(self):
+    def test_malformed_cookie_token_is_denied(self):
         result = authorizer.handler(self.event("not-a-bearer-token"), None)
         self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_missing_cookie_is_401(self):
+        event = self.event()
+        event["headers"]["Cookie"] = "session=abc"
+        with self.assertRaisesRegex(Exception, "^Unauthorized$"):
+            authorizer.handler(event, None)
+
+    def test_duplicate_token_cookies_are_rejected(self):
+        event = self.event()
+        event["headers"]["Cookie"] = "cs_jwt=first; cs_jwt=second"
+        with self.assertRaisesRegex(Exception, "^Unauthorized$"):
+            authorizer.handler(event, None)
 
     def test_rejects_bad_claims(self):
         self.set_key_fetch()
@@ -256,7 +268,7 @@ class AuthorizerTests(unittest.TestCase):
         token = self.token()
         result = authorizer.handler(self.event(token), None)
         self.assertNotIn(token, json.dumps(result))
-        self.assertNotIn("authorization", json.dumps(result).lower())
+        self.assertNotIn("cookie", json.dumps(result).lower())
 
 
 if __name__ == "__main__":

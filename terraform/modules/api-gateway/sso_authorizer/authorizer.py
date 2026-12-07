@@ -10,6 +10,7 @@ import re
 import time
 import urllib.error
 import urllib.request
+from http.cookies import CookieError, SimpleCookie
 from typing import Any
 from urllib.parse import urlparse
 
@@ -231,6 +232,32 @@ def _header(headers: Any, name: str) -> str | None:
     return None
 
 
+def _cookie(headers: Any, name: str) -> str | None:
+    cookie_header = _header(headers, "Cookie")
+    if not cookie_header:
+        return None
+
+    # Reject duplicate token-cookie names rather than relying on parser-specific
+    # first/last-value behavior when multiple cookies are supplied.
+    occurrences = 0
+    for part in cookie_header.split(";"):
+        cookie_name, separator, _value = part.strip().partition("=")
+        if separator and cookie_name.strip() == name:
+            occurrences += 1
+    if occurrences != 1:
+        return None
+
+    parsed = SimpleCookie()
+    try:
+        parsed.load(cookie_header)
+    except CookieError:
+        return None
+    morsel = parsed.get(name)
+    if morsel is None:
+        return None
+    return morsel.value
+
+
 def _decode_org_id(token: str) -> str:
     issuer = os.environ.get("RH_SSO_ISSUER", DEFAULT_ISSUER)
     audience_required = os.environ.get("RH_SSO_AUDIENCE", REQUIRED_AUDIENCE)
@@ -290,12 +317,11 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         raise AuthorizerDependencyError("API Gateway authorizer event is malformed")
 
     headers = event.get("headers", {})
-    authorization = _header(headers, "X-RH-SSO-Authorization")
-    if not authorization:
+    token = _cookie(headers, "cs_jwt")
+    if not token:
         # API Gateway maps this exact exception to 401 Unauthorized.
         raise Exception("Unauthorized")
-    scheme, separator, token = authorization.partition(" ")
-    if not separator or scheme.lower() != "bearer" or not token.strip() or " " in token.strip():
+    if " " in token.strip() or not token.strip():
         return _policy("Deny", method_arn)
 
     caller_arn = _header(headers, "X-Amz-Caller-Arn")
