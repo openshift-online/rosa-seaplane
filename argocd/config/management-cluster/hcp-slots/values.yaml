@@ -46,5 +46,11 @@ hcpSlots:
     # budget below caps it at one slot node at a time.
     consolidateAfter: 15m
 
+  # Pod placement guardrail (templates/10-guardrail.yaml). Warn or Audit only
+  # record a violation, for rolling the policy out on a live MC.
+  guardrail:
+    validationActions:
+      - Deny
+
 global:
   cluster_name: ""
