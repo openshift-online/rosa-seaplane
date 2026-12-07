@@ -395,7 +395,7 @@ module "api_gateway" {
 
   enable_sso_api                  = var.enable_sso_api
   sso_allowlist_parameter_name    = var.sso_allowlist_parameter_name
-  sso_bop_key_cache_ttl_seconds   = var.sso_bop_key_cache_ttl_seconds
+  sso_jwks_cache_ttl_seconds      = var.sso_jwks_cache_ttl_seconds
   sso_allowlist_cache_ttl_seconds = var.sso_allowlist_cache_ttl_seconds
 }
 

@@ -114,14 +114,14 @@ variable "sso_allowlist_parameter_name" {
   }
 }
 
-variable "sso_bop_key_cache_ttl_seconds" {
-  description = "Maximum age in seconds for the Lambda execution environment's cached Red Hat public key."
+variable "sso_jwks_cache_ttl_seconds" {
+  description = "Maximum age in seconds for the Lambda execution environment's cached Red Hat JWKS."
   type        = number
   default     = 3600
 
   validation {
-    condition     = var.sso_bop_key_cache_ttl_seconds == floor(var.sso_bop_key_cache_ttl_seconds) && var.sso_bop_key_cache_ttl_seconds >= 60 && var.sso_bop_key_cache_ttl_seconds <= 86400
-    error_message = "sso_bop_key_cache_ttl_seconds must be between 60 and 86400."
+    condition     = var.sso_jwks_cache_ttl_seconds == floor(var.sso_jwks_cache_ttl_seconds) && var.sso_jwks_cache_ttl_seconds >= 60 && var.sso_jwks_cache_ttl_seconds <= 86400
+    error_message = "sso_jwks_cache_ttl_seconds must be between 60 and 86400."
   }
 }
 

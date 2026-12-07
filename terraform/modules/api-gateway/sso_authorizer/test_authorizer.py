@@ -5,7 +5,6 @@ import unittest
 from unittest.mock import patch
 
 import jwt
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 import authorizer
@@ -19,12 +18,13 @@ ISSUER = authorizer.DEFAULT_ISSUER
 
 
 def make_keypair():
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    public_key = private_key.public_key().public_bytes(
-        serialization.Encoding.PEM,
-        serialization.PublicFormat.SubjectPublicKeyInfo,
-    )
-    return private_key, public_key
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def make_jwks(public_key, kid="test-key"):
+    jwk = jwt.algorithms.RSAAlgorithm.to_jwk(public_key, as_dict=True)
+    jwk.update({"kid": kid, "alg": "RS256", "use": "sig"})
+    return json.dumps({"keys": [jwk]}).encode("utf-8")
 
 
 class FakeResponse:
@@ -41,21 +41,22 @@ class FakeResponse:
         return self.body
 
     def geturl(self):
-        return "https://sso.redhat.com/auth/realms/redhat-external/v1/jwt"
+        return authorizer.DEFAULT_JWKS_URL
 
 
 class AuthorizerTests(unittest.TestCase):
     def setUp(self):
-        authorizer._public_key = None
-        authorizer._public_key_fetched_at = 0
+        authorizer._public_keys = None
+        authorizer._public_keys_fetched_at = 0
+        authorizer._unknown_kid_refresh_at = 0
         authorizer._allowed_org_ids = None
         authorizer._allowlist_fetched_at = 0
-        self.private_key, self.public_pem = make_keypair()
+        self.private_key = make_keypair()
         self.env = patch.dict(os.environ, {}, clear=True)
         self.env.start()
         self.addCleanup(self.env.stop)
 
-    def token(self, **overrides):
+    def token(self, signing_key=None, kid="test-key", **overrides):
         now = int(time.time())
         claims = {
             "iss": ISSUER,
@@ -65,10 +66,10 @@ class AuthorizerTests(unittest.TestCase):
             "nbf": now - 10,
         }
         claims.update(overrides)
-        return jwt.encode(claims, self.private_key, algorithm="RS256")
+        return jwt.encode(claims, signing_key or self.private_key, algorithm="RS256", headers={"kid": kid})
 
     def set_key_fetch(self, body=None):
-        body = body or self.public_pem
+        body = body or make_jwks(self.private_key.public_key())
         patcher = patch.object(authorizer.urllib.request, "urlopen", return_value=FakeResponse(body))
         mocked_urlopen = patcher.start()
         self.addCleanup(patcher.stop)
@@ -135,16 +136,18 @@ class AuthorizerTests(unittest.TestCase):
 
     def test_rejects_wrong_signature_and_disallowed_algorithm(self):
         self.set_key_fetch()
-        other_private, _ = make_keypair()
+        other_private = make_keypair()
         wrong_signature = jwt.encode(
             {"iss": ISSUER, "aud": ["cloud-services"], "org_id": "5432", "exp": int(time.time()) + 300},
             other_private,
             algorithm="RS256",
+            headers={"kid": "test-key"},
         )
         none_algorithm = jwt.encode(
             {"iss": ISSUER, "aud": ["cloud-services"], "org_id": "5432", "exp": int(time.time()) + 300},
             key="",
             algorithm="none",
+            headers={"kid": "test-key"},
         )
         for token in (wrong_signature, none_algorithm):
             result = authorizer.handler(self.event(token), None)
@@ -196,27 +199,47 @@ class AuthorizerTests(unittest.TestCase):
         self.set_key_fetch()
         self.set_ssm()
         authorizer.handler(self.event(self.token()), None)
-        authorizer._public_key_fetched_at = 0
-        with patch.object(authorizer, "_fetch_public_key", side_effect=authorizer.AuthorizerDependencyError("failed")):
+        authorizer._public_keys_fetched_at = 0
+        with patch.object(authorizer, "_fetch_public_keys", side_effect=authorizer.AuthorizerDependencyError("failed")):
             with self.assertRaises(authorizer.AuthorizerDependencyError):
                 authorizer.handler(self.event(self.token()), None)
-        self.assertIsNone(authorizer._public_key)
+        self.assertIsNone(authorizer._public_keys)
 
     def test_invalid_key_response_fails_closed(self):
         with self.assertRaises(authorizer.AuthorizerDependencyError):
-            authorizer._load_public_key(b'{"public_key":"not a PEM"}')
+            authorizer._load_public_keys(b'{"keys": []}')
 
-    def test_bop_timeout_fails_closed(self):
+    def test_jwks_timeout_fails_closed(self):
         with patch.object(authorizer.urllib.request, "urlopen", side_effect=TimeoutError("timeout")):
             with self.assertRaises(authorizer.AuthorizerDependencyError):
-                authorizer._get_public_key()
+                authorizer._get_public_key("test-key")
 
-    def test_bop_redirect_is_rejected(self):
-        response = FakeResponse(self.public_pem)
+    def test_jwks_redirect_is_rejected(self):
+        response = FakeResponse(make_jwks(self.private_key.public_key()))
         response.geturl = lambda: "https://example.invalid/key.pem"
         with patch.object(authorizer.urllib.request, "urlopen", return_value=response):
             with self.assertRaisesRegex(authorizer.AuthorizerDependencyError, "redirected"):
-                authorizer._fetch_public_key()
+                authorizer._fetch_public_keys()
+
+    def test_unknown_kid_refreshes_once_for_rotation_and_is_rate_limited(self):
+        key_fetch = self.set_key_fetch()
+        self.set_ssm()
+        self.assertEqual(authorizer.handler(self.event(self.token()), None)["policyDocument"]["Statement"][0]["Effect"], "Allow")
+
+        rotated_key = make_keypair()
+        key_fetch.return_value = FakeResponse(make_jwks(rotated_key.public_key(), "rotated-key"))
+        rotated_result = authorizer.handler(
+            self.event(self.token(signing_key=rotated_key, kid="rotated-key")), None
+        )
+        self.assertEqual(rotated_result["policyDocument"]["Statement"][0]["Effect"], "Allow")
+        self.assertEqual(key_fetch.call_count, 2)
+
+        authorizer._unknown_kid_refresh_at = time.monotonic() - 31
+        unknown_token = self.token(kid="attacker-controlled-key")
+        for _ in range(2):
+            denied = authorizer.handler(self.event(unknown_token), None)
+            self.assertEqual(denied["policyDocument"]["Statement"][0]["Effect"], "Deny")
+        self.assertEqual(key_fetch.call_count, 3)
 
     def test_allowlist_is_refreshed_after_its_cache_ttl(self):
         self.set_key_fetch()

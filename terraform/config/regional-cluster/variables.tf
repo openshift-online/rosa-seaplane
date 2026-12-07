@@ -377,8 +377,8 @@ variable "sso_allowlist_parameter_name" {
   default     = "/infra/allowed_org_ids"
 }
 
-variable "sso_bop_key_cache_ttl_seconds" {
-  description = "Maximum age in seconds for each Lambda environment's cached Red Hat public key."
+variable "sso_jwks_cache_ttl_seconds" {
+  description = "Maximum age in seconds for each Lambda environment's cached Red Hat JWKS."
   type        = number
   default     = 3600
 }

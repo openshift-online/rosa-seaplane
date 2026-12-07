@@ -14,23 +14,24 @@ from typing import Any
 from urllib.parse import urlparse
 
 import jwt
-from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPublicKey
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 DEFAULT_ISSUER = "https://sso.redhat.com/auth/realms/redhat-external"
-DEFAULT_BOP_BASE_URL = DEFAULT_ISSUER
+DEFAULT_JWKS_URL = "https://sso.redhat.com/auth/realms/redhat-external/protocol/openid-connect/certs"
 DEFAULT_ALLOWLIST_PARAMETER = "/infra/allowed_org_ids"
 REQUIRED_AUDIENCE = "cloud-services"
 ALLOWED_ALGORITHMS = ["RS256"]
 _ORG_ID_RE = re.compile(r"^[0-9]+$")
 _ACCOUNT_ID_RE = re.compile(r"^[0-9]{12}$")
 _IAM_NAME_RE = re.compile(r"^[A-Za-z0-9+=,.@_-]{1,64}$")
+_KID_RE = re.compile(r"^[A-Za-z0-9._-]{1,256}$")
 
-_public_key: RSAPublicKey | None = None
-_public_key_fetched_at = 0.0
+_public_keys: dict[str, RSAPublicKey] | None = None
+_public_keys_fetched_at = 0.0
+_unknown_kid_refresh_at = 0.0
 _allowed_org_ids: frozenset[str] | None = None
 _allowlist_fetched_at = 0.0
 
@@ -54,75 +55,97 @@ def _positive_int_env(name: str, default: int, minimum: int, maximum: int) -> in
     return value
 
 
-def _bop_key_url() -> str:
-    base_url = os.environ.get("BOP_BASE_URL", DEFAULT_BOP_BASE_URL).rstrip("/")
-    parsed = urlparse(base_url)
-    if parsed.scheme != "https" or parsed.hostname != "sso.redhat.com" or parsed.path != "/auth/realms/redhat-external":
-        raise AuthorizerDependencyError("invalid BOP base URL configuration")
-    return f"{base_url}/v1/jwt"
+def _jwks_url() -> str:
+    url = os.environ.get("RH_SSO_JWKS_URL", DEFAULT_JWKS_URL)
+    parsed = urlparse(url)
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "sso.redhat.com"
+        or parsed.path != "/auth/realms/redhat-external/protocol/openid-connect/certs"
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise AuthorizerDependencyError("invalid RH SSO JWKS URL configuration")
+    return url
 
 
-def _load_public_key(body: bytes) -> RSAPublicKey:
-    """Load RSA PEM either directly or from the BOP JSON key response."""
+def _load_public_keys(body: bytes) -> dict[str, RSAPublicKey]:
+    """Load the trusted RS256 signing keys from the Red Hat JWKS document."""
     try:
-        text = body.decode("utf-8").strip()
-        if not text.startswith("-----BEGIN"):
-            response = json.loads(text)
-            if not isinstance(response, dict):
-                raise ValueError("BOP response must be a JSON object or PEM")
-            text = next(
-                (
-                    response[field]
-                    for field in ("public_key", "publicKey", "key")
-                    if isinstance(response.get(field), str)
-                ),
-                "",
-            ).strip()
-        if not text.startswith(("-----BEGIN PUBLIC KEY-----", "-----BEGIN RSA PUBLIC KEY-----")):
-            raise ValueError("BOP response does not contain a SubjectPublicKeyInfo PEM")
-        key = serialization.load_pem_public_key(text.encode("utf-8"))
-        if not isinstance(key, RSAPublicKey) or key.key_size < 2048:
-            raise ValueError("BOP key must be an RSA public key of at least 2048 bits")
-        return key
-    except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
-        raise AuthorizerDependencyError("trusted BOP key response is invalid") from exc
+        jwks = json.loads(body.decode("utf-8"))
+        if not isinstance(jwks, dict) or not isinstance(jwks.get("keys"), list):
+            raise ValueError("JWKS response must contain a keys array")
+
+        public_keys: dict[str, RSAPublicKey] = {}
+        for jwk_data in jwks["keys"]:
+            if not isinstance(jwk_data, dict):
+                continue
+            if jwk_data.get("kty") != "RSA" or jwk_data.get("alg") != "RS256" or jwk_data.get("use") not in (None, "sig"):
+                continue
+
+            kid = jwk_data.get("kid")
+            if not isinstance(kid, str) or not _KID_RE.fullmatch(kid) or kid in public_keys:
+                raise ValueError("JWKS contains a missing, malformed, or duplicate signing key ID")
+            key = jwt.PyJWK.from_dict(jwk_data, algorithm="RS256").key
+            if not isinstance(key, RSAPublicKey) or key.key_size < 2048:
+                raise ValueError("JWKS signing key must be RSA with at least 2048 bits")
+            public_keys[kid] = key
+
+        if not public_keys:
+            raise ValueError("JWKS contains no usable RS256 signing keys")
+        return public_keys
+    except Exception as exc:
+        raise AuthorizerDependencyError("trusted RH SSO JWKS response is invalid") from exc
 
 
-def _fetch_public_key() -> RSAPublicKey:
+def _fetch_public_keys() -> dict[str, RSAPublicKey]:
     request = urllib.request.Request(
-        _bop_key_url(),
-        headers={"Accept": "application/json, application/x-pem-file, text/plain"},
+        _jwks_url(),
+        headers={"Accept": "application/json"},
         method="GET",
     )
     try:
         with urllib.request.urlopen(request, timeout=5) as response:
-            body = response.read(65537)
+            body = response.read(262145)
             if response.geturl() != request.full_url:
-                raise AuthorizerDependencyError("trusted BOP key endpoint redirected")
-        if len(body) > 65536:
-            raise AuthorizerDependencyError("trusted BOP key response is too large")
-        return _load_public_key(body)
+                raise AuthorizerDependencyError("trusted RH SSO JWKS endpoint redirected")
+        if len(body) > 262144:
+            raise AuthorizerDependencyError("trusted RH SSO JWKS response is too large")
+        return _load_public_keys(body)
     except AuthorizerDependencyError:
         raise
     except (OSError, urllib.error.URLError, TimeoutError) as exc:
-        raise AuthorizerDependencyError("could not refresh trusted BOP key") from exc
+        raise AuthorizerDependencyError("could not refresh trusted RH SSO JWKS") from exc
 
 
-def _get_public_key() -> RSAPublicKey:
-    global _public_key, _public_key_fetched_at
+def _get_public_key(kid: str) -> RSAPublicKey:
+    global _public_keys, _public_keys_fetched_at, _unknown_kid_refresh_at
 
-    ttl = _positive_int_env("BOP_KEY_CACHE_TTL_SECONDS", 3600, 60, 86400)
+    ttl = _positive_int_env("JWKS_CACHE_TTL_SECONDS", 3600, 60, 86400)
     now = time.monotonic()
-    if _public_key is not None and now - _public_key_fetched_at < ttl:
-        return _public_key
+    cache_fresh = _public_keys is not None and now - _public_keys_fetched_at < ttl
+    if cache_fresh and kid in _public_keys:
+        return _public_keys[kid]
 
-    # An expired key is not used if the synchronous refresh fails.
-    _public_key = None
-    _public_key_fetched_at = 0.0
-    refreshed_key = _fetch_public_key()
-    _public_key = refreshed_key
-    _public_key_fetched_at = time.monotonic()
-    return refreshed_key
+    if cache_fresh:
+        # An unknown kid can be a legitimate rotation, but must not trigger an
+        # outbound fetch on every attacker-controlled request.
+        refresh_interval = _positive_int_env("UNKNOWN_KID_REFRESH_INTERVAL_SECONDS", 30, 1, 300)
+        if now - _unknown_kid_refresh_at < refresh_interval:
+            raise jwt.InvalidTokenError("unknown signing key ID")
+        _unknown_kid_refresh_at = now
+    else:
+        # An expired set is not used if the synchronous refresh fails.
+        _public_keys = None
+        _public_keys_fetched_at = 0.0
+        _unknown_kid_refresh_at = 0.0
+
+    refreshed_keys = _fetch_public_keys()
+    _public_keys = refreshed_keys
+    _public_keys_fetched_at = time.monotonic()
+    if kid not in refreshed_keys:
+        raise jwt.InvalidTokenError("unknown signing key ID")
+    return refreshed_keys[kid]
 
 
 def _validate_allowlist(value: str) -> frozenset[str]:
@@ -215,14 +238,17 @@ def _decode_org_id(token: str) -> str:
         raise AuthorizerDependencyError("invalid RH SSO issuer or audience configuration")
     # Reject malformed tokens and unsupported algorithms before making a
     # network call. The unverified header is only a rejection hint; key
-    # selection and cryptographic verification still use the pinned BOP key.
+    # selection comes from the trusted JWKS and the signature is verified below.
     header = jwt.get_unverified_header(token)
     if header.get("alg") not in ALLOWED_ALGORITHMS:
         raise jwt.InvalidAlgorithmError("unsupported signing algorithm")
+    kid = header.get("kid")
+    if not isinstance(kid, str) or not _KID_RE.fullmatch(kid):
+        raise jwt.InvalidTokenError("missing or malformed signing key ID")
     try:
         claims = jwt.decode(
             token,
-            _get_public_key(),
+            _get_public_key(kid),
             algorithms=ALLOWED_ALGORITHMS,
             issuer=issuer,
             options={"require": ["exp", "iss", "aud", "org_id"], "verify_aud": False},
