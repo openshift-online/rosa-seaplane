@@ -133,7 +133,7 @@ regional_cluster:
   enable_sso_api: true
   # @doc regional_cluster.sso_environment Red Hat SSO realm used by the Platform API authorizer. Select production or stage; the issuer and trusted JWKS URL are derived from this allowlisted value.
   # @used-by regional_cluster.sso_environment pipeline-regional-cluster-inputs/terraform.json.j2
-  sso_environment: production
+  sso_environment: stage
   # @doc regional_cluster.enable_rate_limit_redis Enable ElastiCache Redis for Platform API rate limiting.
   # @used-by regional_cluster.enable_rate_limit_redis pipeline-regional-cluster-inputs/terraform.json.j2
   enable_rate_limit_redis: true
