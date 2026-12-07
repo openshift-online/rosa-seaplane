@@ -69,8 +69,9 @@ resource "aws_api_gateway_integration" "root" {
 }
 
 # SSO proxy integrations deliberately use authorizer context for identity and
-# the gateway's source IP for Cedar context. The bearer token is blanked before
-# forwarding, and the /sso prefix is removed by mapping only the {proxy} tail.
+# the gateway's source IP for Cedar context. The Cookie header is blanked before
+# forwarding so cs_jwt never reaches Platform API. The /sso prefix is removed
+# by mapping only the {proxy} tail.
 resource "aws_api_gateway_integration" "sso_proxy" {
   count = var.enable_sso_api ? 1 : 0
 
@@ -85,11 +86,11 @@ resource "aws_api_gateway_integration" "sso_proxy" {
   uri                     = "http://${aws_lb.platform.dns_name}/{proxy}"
 
   request_parameters = {
-    "integration.request.path.proxy"                    = "method.request.path.proxy"
-    "integration.request.header.X-Amz-Caller-Arn"       = "context.authorizer.callerArn"
-    "integration.request.header.X-Amz-Account-Id"       = "context.authorizer.accountId"
-    "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
-    "integration.request.header.X-RH-SSO-Authorization" = "''"
+    "integration.request.path.proxy"              = "method.request.path.proxy"
+    "integration.request.header.X-Amz-Caller-Arn" = "context.authorizer.callerArn"
+    "integration.request.header.X-Amz-Account-Id" = "context.authorizer.accountId"
+    "integration.request.header.X-Amz-Source-Ip"  = "context.identity.sourceIp"
+    "integration.request.header.Cookie"           = "''"
   }
 }
 
@@ -107,9 +108,9 @@ resource "aws_api_gateway_integration" "sso_root" {
   uri                     = "http://${aws_lb.platform.dns_name}/"
 
   request_parameters = {
-    "integration.request.header.X-Amz-Caller-Arn"       = "context.authorizer.callerArn"
-    "integration.request.header.X-Amz-Account-Id"       = "context.authorizer.accountId"
-    "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
-    "integration.request.header.X-RH-SSO-Authorization" = "''"
+    "integration.request.header.X-Amz-Caller-Arn" = "context.authorizer.callerArn"
+    "integration.request.header.X-Amz-Account-Id" = "context.authorizer.accountId"
+    "integration.request.header.X-Amz-Source-Ip"  = "context.identity.sourceIp"
+    "integration.request.header.Cookie"           = "''"
   }
 }

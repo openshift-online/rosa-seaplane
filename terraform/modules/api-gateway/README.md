@@ -78,9 +78,10 @@ unknown key IDs are rate-limited.
 
 The SSO integration strips the `/sso` prefix, derives account ID from the
 caller-selected `X-Amz-Caller-Arn`, overwrites backend ARN/account headers with
-authorizer context, maps source IP from API Gateway, and clears
-`X-RH-SSO-Authorization` before forwarding. Authorizer-result caching is
-disabled; signing-key and allowlist caches are independent and bounded.
+authorizer context, maps source IP from API Gateway, and clears the `Cookie`
+header before forwarding so the `cs_jwt` token never reaches Platform API.
+Authorizer-result caching is disabled; signing-key and allowlist caches are
+independent and bounded.
 
 The selected ARN is a caller-provided selector, not a verified AWS identity or
 an ARN bound to the Red Hat SSO user/org. Existing backend enrollment and Cedar

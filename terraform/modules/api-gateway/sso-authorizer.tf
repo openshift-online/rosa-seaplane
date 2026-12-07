@@ -167,7 +167,7 @@ resource "aws_api_gateway_authorizer" "sso" {
   rest_api_id                      = aws_api_gateway_rest_api.main.id
   type                             = "REQUEST"
   authorizer_uri                   = "arn:aws:apigateway:${data.aws_region.current.region}:lambda:path/2015-03-31/functions/${aws_lambda_function.sso_authorizer[0].arn}/invocations"
-  identity_source                  = "method.request.header.X-RH-SSO-Authorization,method.request.header.X-Amz-Caller-Arn"
+  identity_source                  = "method.request.header.Cookie,method.request.header.X-Amz-Caller-Arn"
   authorizer_result_ttl_in_seconds = 0
 
   depends_on = [aws_lambda_permission.sso_authorizer_apigateway]
