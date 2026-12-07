@@ -84,7 +84,7 @@ For ArgoCD, it also fetches and displays the admin password.
 
 ### Stop when done
 
-Bastion ECS tasks have a configured stop timeout and will terminate automatically.
+Bastion ECS tasks do not stop on their own: the container waits for ECS Exec sessions until the task is stopped (`jumphost-task.tf`). The port-forward targets stop the task on exit only if they started it. Otherwise, stop it with `aws ecs stop-task --cluster <cluster_id>-bastion --task <task-id>`.
 
 > **Cost note**: Fargate tasks are billed per-second while running (~$0.02/hour for this config).
 

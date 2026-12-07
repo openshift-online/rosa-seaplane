@@ -184,15 +184,15 @@ Examples:
 
 ### Service Mapping
 
-| Service        | K8s Service                          | Namespace      | Port | Health Check  | Description                                           | OIDC                                          |
-| -------------- | ------------------------------------ | -------------- | ---- | ------------- | ----------------------------------------------------- | --------------------------------------------- |
-| Grafana        | `grafana`                            | `grafana`      | 3000 | `/api/health` | Dashboards for metrics, logs (K8s and AWS infra)      | Native OIDC support; ALB OIDC also works      |
-| ArgoCD         | `argocd-server`                      | `argocd`       | 8080 | `/healthz`    | GitOps deployment UI (app status, diff, logs)         | Native OIDC support; use HTTP port behind ALB |
-| Thanos Querier | `thanos-query-frontend-thanos-query` | `thanos`       | 9090 | `/-/ready`    | Consolidated PromQL queries across all RC/MCs         | No native auth — ALB OIDC required            |
-| Thanos Ruler   | `thanos-ruler-thanos-ruler`          | `thanos`       | 9090 | `/-/ready`    | Alerting rule evaluation and recording rules          | No native auth — ALB OIDC required            |
-| Alertmanager   | `monitoring-alertmanager`            | `monitoring`   | 9093 | `/-/ready`    | Alert routing, silencing, and inhibition              | No native auth — ALB OIDC required            |
-| ZOA Console    | `zoa-console`                        | `platform-api` | 8080 | `/healthz`    | Trusted action audit and executions                   | No native auth — ALB OIDC required            |
-| Prometheus     | `prometheus-server`                  | `monitoring`   | 9090 | `/-/ready`    | Local scrape data (remote-writes to Thanos); fallback | No native auth — ALB OIDC required            |
+| Service        | K8s Service                          | Namespace      | Port | Health Check  | Description                                           | OIDC                                         |
+| -------------- | ------------------------------------ | -------------- | ---- | ------------- | ----------------------------------------------------- | -------------------------------------------- |
+| Grafana        | `grafana`                            | `grafana`      | 3000 | `/api/health` | Dashboards for metrics, logs (K8s and AWS infra)      | Native OIDC support; ALB OIDC also works     |
+| ArgoCD         | `argocd-server`                      | `argocd`       | 8080 | `/healthz`    | GitOps deployment UI (app status, diff, logs)         | Native OIDC support; ALB connects over HTTPS |
+| Thanos Querier | `thanos-query-frontend-thanos-query` | `thanos`       | 9090 | `/-/ready`    | Consolidated PromQL queries across all RC/MCs         | No native auth — ALB OIDC required           |
+| Thanos Ruler   | `thanos-ruler-thanos-ruler`          | `thanos`       | 9090 | `/-/ready`    | Alerting rule evaluation and recording rules          | No native auth — ALB OIDC required           |
+| Alertmanager   | `monitoring-alertmanager`            | `monitoring`   | 9093 | `/-/ready`    | Alert routing, silencing, and inhibition              | No native auth — ALB OIDC required           |
+| ZOA Console    | `zoa-console`                        | `platform-api` | 8080 | `/healthz`    | Trusted action audit and executions                   | No native auth — ALB OIDC required           |
+| Prometheus     | `prometheus-server`                  | `monitoring`   | 9090 | `/-/ready`    | Local scrape data (remote-writes to Thanos); fallback | No native auth — ALB OIDC required           |
 
 ### Management Cluster Services
 

@@ -54,7 +54,7 @@ This means the operator's CRDs are not stored in etcd — PostgreSQL is the sole
 - **Scales beyond etcd**: No 8 GB ceiling.
 - **Point-in-time recovery**: RDS/Aurora PITR provides disaster recovery without custom backup tooling.
 - **Fleet querying**: SQL queries over cluster state (e.g. degraded clusters, clusters by region, placement utilization) without building a separate reporting layer.
-- **Multi-AZ**: RDS synchronous standby provides zero acknowledged-write loss on failover.
+- **Multi-AZ storage**: Aurora replicates the cluster volume across Availability Zones. The current [Seaplane DB Terraform module](../../terraform/modules/seaplane-db/main.tf) provisions a single writer instance. Automatic failover to a reader in another Availability Zone requires adding an Aurora replica there. See [Aurora high availability](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html).
 
 For detailed internals (schema, invariants, watch mechanism, race catalog), see [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md).
 
@@ -96,7 +96,7 @@ For detailed internals (schema, invariants, watch mechanism, race catalog), see 
 
 ### Reliability
 
-- **Resiliency**: RDS Multi-AZ synchronous standby provides zero acknowledged-write loss on failover. A continuous production verifier checks correctness invariants on live data. See [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md) for the invariant catalog.
+- **Resiliency**: The current deployment relies on Aurora to recover its single writer instance after a host failure. See [Why PostgreSQL](#why-postgresql) for the cross-AZ failover requirements. A continuous production verifier checks correctness invariants on live data. See [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md) for the invariant catalog.
 - **Observability**: The operator exposes standard controller-runtime metrics. The compactor logs tombstone deletion counts and compaction horizon advances.
 
 ### Performance

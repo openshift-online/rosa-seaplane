@@ -238,7 +238,7 @@ the same document ID, updating the existing row rather than creating a duplicate
 
 ## Deployment
 
-kube-applier runs as a single-replica leader-elected Deployment in the
+kube-applier runs as a leader-elected Deployment (2 replicas: one active leader, one standby) in the
 `kube-applier` namespace on each MC. The ArgoCD ApplicationSet in
 `argocd/config/management-cluster/kube-applier/` injects the MC name and region
 at render time. The DynamoDB tables for each MC are provisioned by the
