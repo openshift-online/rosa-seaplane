@@ -1,10 +1,19 @@
+# MAIN-SOURCED FILE: this buildspec is always read from the pushed commit on
+# the tracked branch (main for persistent environments, the ephemeral branch
+# for eph), NEVER from the pinned hash. It is the pin-resolution point: the
+# checkout below swaps the working tree to the pinned revision, so every
+# script it sources afterwards (provision-cluster.sh and everything it calls)
+# runs from the pinned tree. Keep this file minimal and stable; changes here
+# require a pipeline run from a commit that contains them.
 version: 0.2
 
 env:
   shell: bash
+  git-credential-helper: yes
   exported-variables:
     - APPLIED
     - APPLIED_SHA
+    - PINNED_REVISION
 
 phases:
   install:
@@ -17,13 +26,35 @@ phases:
     # retry to recover transient failures instead of failing the whole run.
     on-failure: RETRY-1
     commands:
+      # Resolve the environment pin from the pushed commit's rendered config
+      # (the pinned tree's copy carries a stale value — it predates the
+      # promotion), then check out the pinned revision BEFORE sourcing any
+      # script, so provision-cluster.sh and everything it invokes run from the
+      # pinned tree.
+      - |
+        PINNED_REVISION=$(jq -r '.pinned_revision // "main"' \
+          "deploy/${ENVIRONMENT}/${TARGET_REGION}/pipeline-regional-cluster-inputs/terraform.json")
+        export PINNED_REVISION
+        if [ "${PINNED_REVISION}" != "main" ]; then
+          echo "Environment ${ENVIRONMENT} pinned to ${PINNED_REVISION}; checking out"
+          git checkout "${PINNED_REVISION}"
+          # Pin-compatibility guard: the scripts this run sources come from the
+          # PINNED tree, and they carry the pin propagation (PINNED_REVISION ->
+          # REPOSITORY_BRANCH) that pushes ArgoCD to the pin. A candidate from
+          # before that plumbing existed would silently leave ArgoCD on the
+          # pipeline branch while terraform runs on the pin (partial
+          # promotion) — fail loudly instead.
+          grep -q 'PINNED_REVISION' scripts/buildspec/provision-infra-rc.sh \
+            || { echo "ERROR: pinned revision ${PINNED_REVISION} predates pin propagation (scripts/buildspec/provision-infra-rc.sh lacks PINNED_REVISION handling); promote a candidate that contains it" >&2; exit 1; }
+        fi
       # Source the wrapper so APPLIED/APPLIED_SHA exports reach CodeBuild.
       # Accepts: regional-cluster | RC | rc
+      # Runs from the PINNED tree after the checkout above.
       - |
         source ./scripts/buildspec/provision-cluster.sh regional-cluster
         test "${APPLIED:-}" = "true"
         test "${APPLIED_SHA:-}" = "${CODEBUILD_RESOLVED_SOURCE_VERSION}"
-        echo "CodeBuild contract verified: APPLIED=true, APPLIED_SHA=${APPLIED_SHA}"
+        echo "CodeBuild contract verified: APPLIED=true, APPLIED_SHA=${APPLIED_SHA}, PINNED_REVISION=${PINNED_REVISION}"
 
 artifacts:
   files: []

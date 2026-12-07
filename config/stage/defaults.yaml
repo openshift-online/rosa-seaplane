@@ -1,5 +1,10 @@
 # Stage environment defaults.
 
+# Environment pin: the rosa-seaplane commit stage deploys. "main" tracks HEAD;
+# promotion sets a full commit SHA (see docs/sop/environment-promotion.md).
+git:
+  revision: main
+
 aws:
   zoa_access_trusted_assumer_role_names:
     - OrganizationAccountAccessRole

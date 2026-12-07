@@ -355,7 +355,15 @@ generate_pipeline_spec() {
                     ConnectionArn: $connection,
                     FullRepositoryId: $repository,
                     BranchName: $branch,
-                    DetectChanges: "false"
+                    DetectChanges: "false",
+                    # CODEBUILD_CLONE_REF: hand CodeBuild a full git clone (with
+                    # .git) instead of the default CODE_ZIP archive, so the
+                    # buildspec can run git commands — the environment pinning
+                    # checkout (git checkout <pinned_revision>) depends on it.
+                    # The CodeBuild service roles need
+                    # codestar-connections:UseConnection for the clone (see
+                    # terraform/config/central-account-bootstrap/*-codebuild-role.tf).
+                    OutputArtifactFormat: "CODEBUILD_CLONE_REF"
                   },
                   outputArtifacts: [{name: "source_output"}],
                   runOrder: 1

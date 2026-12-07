@@ -170,6 +170,11 @@ TARGET_ENVIRONMENT=<environment> \
 
 Defaults to `openshift-online/rosa-seaplane` on `main` if not specified.
 
+`GITHUB_BRANCH` selects the branch the pipelines watch for source changes. For
+pinned environments (stage) this stays `main` — the deployed revision comes
+from `git.revision`, not from this branch; see the
+[environment pinning design](design/environment-pinning.md).
+
 ### 3.2 Accept the CodeStar connection
 
 The bootstrap script creates a CodeStar connection and polls until it becomes AVAILABLE. While it waits:

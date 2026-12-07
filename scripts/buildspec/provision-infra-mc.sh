@@ -9,7 +9,17 @@ source scripts/pipeline-common/terraform-lib.sh
 preflight_check
 config_load management
 
-_REPO_BRANCH="${REPOSITORY_BRANCH:-main}"
+# PINNED_REVISION is exported by the (main-sourced) buildspec. A commit SHA
+# (pinned environment) takes precedence so the ECS bootstrap clones that
+# revision and stamps it as the ArgoCD root Application targetRevision and
+# the git_revision annotation. "main" is the unpinned sentinel: fall back to
+# REPOSITORY_BRANCH — which is "main" for standing environments but the
+# ephemeral branch for eph pipelines — instead of shadowing it.
+if [[ -n "${PINNED_REVISION:-}" && "${PINNED_REVISION:-}" != "main" ]]; then
+    _REPO_BRANCH="${PINNED_REVISION}"
+else
+    _REPO_BRANCH="${REPOSITORY_BRANCH:-main}"
+fi
 _ZOA_LAMBDA_IMAGE_TAG=$(jq -r '.zoa_lambda_image_tag // empty' "$DEPLOY_CONFIG_FILE")
 
 require_nonempty_vars "MC core runtime" \

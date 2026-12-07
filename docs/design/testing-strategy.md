@@ -88,6 +88,12 @@ flowchart LR
 - A nightly job runs the Testing Suite against this environment
 - The Seaplane team is on-call during business hours; alerts come from the environment itself, not from the nightly job
 
+**Stage is not a main-CD environment.** It is [pinned](environment-pinning.md)
+to a promoted revision and converges only through
+[promotion PRs](../sop/environment-promotion.md): nightly-stage validates the
+promoted pin, not `main`. Integration is the canary for `main` health; stage
+soaks promoted revisions before production.
+
 ### Nightly: Ephemeral (from main, N ephemeral envs)
 
 Runs the full provision-test-teardown cycle against `main`, exercising multiple reconfiguration scenarios including upgrades.
