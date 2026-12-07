@@ -92,18 +92,30 @@ class AuthorizerTests(unittest.TestCase):
         headers = {"X-Amz-Caller-Arn": caller_arn}
         if token is not None:
             headers["Cookie"] = f"session=abc; cs_jwt={token}"
-        return {"methodArn": METHOD_ARN, "headers": headers}
+        return {
+            "methodArn": METHOD_ARN,
+            "headers": headers,
+            "requestContext": {"requestId": "test-request-id"},
+        }
 
     def test_allows_valid_org_and_returns_backend_identity_context(self):
         self.set_key_fetch()
         ssm = self.set_ssm()
 
-        result = authorizer.handler(self.event(self.token()), None)
+        token = self.token()
+        with self.assertLogs(authorizer.logger, level="INFO") as captured:
+            result = authorizer.handler(self.event(token), None)
 
         self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Allow")
         self.assertEqual(result["principalId"], "5432")
         self.assertEqual(result["context"], {"orgId": "5432", "callerArn": USER_ARN, "accountId": ACCOUNT_ID})
         ssm.get_parameter.assert_called_once_with(Name="/infra/allowed_org_ids", WithDecryption=False)
+        logs = "\n".join(captured.output)
+        self.assertIn("SSO authorizer allowed", logs)
+        self.assertIn("org_id=5432", logs)
+        self.assertIn("request_id=test-request-id", logs)
+        self.assertNotIn(token, logs)
+        self.assertNotIn(USER_ARN, logs)
 
     def test_allows_assumed_role_session_arn(self):
         self.set_key_fetch()

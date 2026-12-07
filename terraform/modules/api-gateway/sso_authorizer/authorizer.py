@@ -334,13 +334,22 @@ def _policy(effect: str, resource: str, org_id: str = "unauthenticated", context
     return result
 
 
-def _log_denial(event: dict[str, Any], reason: str) -> None:
-    """Log a safe denial category and gateway request ID, never request data."""
+def _request_id(event: dict[str, Any]) -> str:
     request_context = event.get("requestContext")
     request_id = request_context.get("requestId") if isinstance(request_context, dict) else None
     if not isinstance(request_id, str) or not request_id:
-        request_id = "unknown"
-    logger.info("SSO authorizer denied (reason=%s, request_id=%s)", reason, request_id)
+        return "unknown"
+    return request_id
+
+
+def _log_denial(event: dict[str, Any], reason: str) -> None:
+    """Log a safe denial category and gateway request ID, never request data."""
+    logger.info("SSO authorizer denied (reason=%s, request_id=%s)", reason, _request_id(event))
+
+
+def _log_allow(event: dict[str, Any], org_id: str) -> None:
+    """Log only the approved organization ID and request ID, never token data."""
+    logger.info("SSO authorizer allowed (org_id=%s, request_id=%s)", org_id, _request_id(event))
 
 
 def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
@@ -378,6 +387,7 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         _log_denial(event, "organization_not_allowlisted")
         return _policy("Deny", method_arn)
 
+    _log_allow(event, org_id)
     return _policy(
         "Allow",
         method_arn,
