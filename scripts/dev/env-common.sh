@@ -263,19 +263,17 @@ chain_exit_trap() {
 }
 
 # PIDs and ECS context set by bastion_port_forward (read by bastion_port_forward_cleanup).
-BASTION_PF_SSM_PID=""
-BASTION_PF_BASTION_PIDS=()
+BASTION_PF_PIDS=()
 
-# Stop SSM/kubectl port-forwards and stop the bastion task only when this caller launched it.
+# Stop local forwarding processes and stop the bastion task only when this caller launched it.
 bastion_port_forward_cleanup() {
     local pid
-    for pid in ${BASTION_PF_SSM_PID:+"${BASTION_PF_SSM_PID}"} "${BASTION_PF_BASTION_PIDS[@]}"; do
+    for pid in ${BASTION_PF_PIDS[@]+"${BASTION_PF_PIDS[@]}"}; do
         pkill -P "${pid}" -f session-manager-plugin 2>/dev/null || true
         kill "${pid}" 2>/dev/null || true
         wait "${pid}" 2>/dev/null || true
     done
-    BASTION_PF_SSM_PID=""
-    BASTION_PF_BASTION_PIDS=()
+    BASTION_PF_PIDS=()
 
     if [[ -n "${ecs_cluster:-}" && -n "${task_id:-}" ]]; then
         aws ecs execute-command --cluster "${ecs_cluster}" --task "${task_id}" --container bastion \
@@ -287,6 +285,19 @@ bastion_port_forward_cleanup() {
     fi
 }
 
+# Feed the ECS Exec session one line of client input each minute.
+_bastion_port_forward_heartbeat() {
+    local sleep_pid=""
+    trap 'if [[ -n "${sleep_pid}" ]]; then kill "${sleep_pid}" 2>/dev/null || true; fi; exit 0' TERM
+    while true; do
+        sleep 60 &
+        sleep_pid=$!
+        wait "${sleep_pid}" || return
+        sleep_pid=""
+        printf '\n' || return
+    done
+}
+
 # Bastion kubectl port-forward + SSM tunnel to localhost.
 # Args: cluster_id k8s_namespace k8s_service k8s_service_port remote_port local_port
 bastion_port_forward() {
@@ -294,8 +305,7 @@ bastion_port_forward() {
 
     require_session_manager_plugin
 
-    BASTION_PF_SSM_PID=""
-    BASTION_PF_BASTION_PIDS=()
+    BASTION_PF_PIDS=()
 
     bastion_run_task "${cluster_id}"
 
@@ -313,11 +323,27 @@ bastion_port_forward() {
     sleep 2
 
     echo "==> [bastion] kubectl port-forward svc/${k8s_svc} ${remote_port}:${k8s_svc_port} -n ${k8s_ns}"
-    aws ecs execute-command --cluster "${ecs_cluster}" --task "${task_id}" --container bastion \
-        --interactive \
-        --command "kubectl port-forward svc/${k8s_svc} ${remote_port}:${k8s_svc_port} -n ${k8s_ns} --address 0.0.0.0" \
-        >/dev/null 2>&1 &
-    BASTION_PF_BASTION_PIDS+=($!)
+    local forward_script='
+        kubectl "$@" </dev/null &
+        forward_pid=$!
+        trap "kill $forward_pid 2>/dev/null || true; wait $forward_pid 2>/dev/null || true" EXIT
+        trap "exit 1" HUP INT TERM
+        while IFS= read -r heartbeat; do
+            kill -0 "$forward_pid" || exit 1
+        done
+    '
+    local forward_args
+    printf -v forward_args ' %q' port-forward -n "${k8s_ns}" --address 0.0.0.0 -- \
+        "svc/${k8s_svc}" "${remote_port}:${k8s_svc_port}"
+
+    {
+        # Capture the process substitution PID before starting the AWS CLI.
+        BASTION_PF_PIDS+=("$!")
+        aws ecs execute-command --cluster "${ecs_cluster}" --task "${task_id}" --container bastion \
+            --interactive --command "sh -c '${forward_script}' sh${forward_args}" \
+            <&3 3<&- >/dev/null 2>&1 &
+        BASTION_PF_PIDS+=("$!")
+    } 3< <(_bastion_port_forward_heartbeat)
 
     echo "==> Waiting for kubectl port-forward to be ready..."
     sleep 5
@@ -328,5 +354,5 @@ bastion_port_forward() {
         --document-name AWS-StartPortForwardingSession \
         --parameters "{\"portNumber\":[\"${remote_port}\"],\"localPortNumber\":[\"${local_port}\"]}" \
         >/dev/null 2>&1 &
-    BASTION_PF_SSM_PID=$!
+    BASTION_PF_PIDS+=("$!")
 }
