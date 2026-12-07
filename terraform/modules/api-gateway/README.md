@@ -87,7 +87,7 @@ regional_cluster:
   sso_environment: stage
 ```
 
-`production` uses `sso.redhat.com`; `stage` uses `stage.sso.redhat.com`.
+`production` uses `sso.redhat.com`; `stage` uses `sso.stage.redhat.com`.
 
 The authorizer obtains its trusted signing-key set from the `jwks_uri` in the
 Red Hat SSO discovery document. It selects only RSA `RS256` signing keys by
@@ -111,9 +111,10 @@ remains necessary to remove this first-pass risk.
 The production Red Hat discovery document at
 `https://sso.redhat.com/auth/realms/redhat-external/.well-known/openid-configuration`
 advertises the production JWKS endpoint; one fetch confirmed its `keys`/`kid`
-format. The stage endpoint is derived from the allowlisted stage host and has
-not been fetched here, so validate it with stage tokens before switching an
-environment. No endpoint polling is performed.
+format. The provided stage discovery URL returned HTTP 403 from this
+environment; no retry was made. The stage issuer/JWKS URLs follow the supplied
+realm host, but validate them with stage tokens before relying on that realm.
+No endpoint polling is performed.
 
 ## Testing
 
