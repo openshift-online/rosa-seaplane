@@ -14,7 +14,7 @@ variable "cluster_id" {
 variable "cluster_version" {
   description = "EKS cluster version"
   type        = string
-  default     = "1.34"
+  default     = "1.35"
 
   validation {
     condition     = can(regex("^1\\.(2[89]|3[0-9])$", var.cluster_version))
