@@ -2292,6 +2292,8 @@ class TestMainIntegration:
             in bootstrap
         )
         assert "--set pullSecret.externalSecret.enabled=false" in bootstrap
+        assert "kubectl create namespace external-secrets" in bootstrap
+        assert "--namespace external-secrets" in bootstrap
         assert (
             "if ! kubectl get deployment argocd-server -n argocd 2>/dev/null; then"
             in bootstrap

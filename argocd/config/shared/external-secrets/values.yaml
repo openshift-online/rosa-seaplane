@@ -14,6 +14,10 @@ external-secrets:
   # Published tag is v2.12.0 (no v2.14). Chart stays 2.14.0: values and
   # deployment args match 2.12; CRD extras in 2.14 are unused.
   # Digest lives in the tag: this chart has no image.digest field.
+  # registry.redhat.io needs pull-secret (ECS bootstrap seeds it; ExternalSecret
+  # refreshes). Set on each deployment: ApplicationSet replaces root global.
+  imagePullSecrets:
+    - name: pull-secret
   image:
     repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
     tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
@@ -53,6 +57,8 @@ external-secrets:
   webhook:
     create: true
     replicaCount: 1
+    imagePullSecrets:
+      - name: pull-secret
     image:
       repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
       tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
@@ -61,6 +67,8 @@ external-secrets:
   certController:
     create: true
     replicaCount: 1
+    imagePullSecrets:
+      - name: pull-secret
     image:
       repository: registry.redhat.io/external-secrets-operator/external-secrets-rhel9
       tag: "v2.12.0@sha256:feeb85e48e7e2b0cb17565d3b73ea372f9674adc91ffed23cbe26e08a584b031"
