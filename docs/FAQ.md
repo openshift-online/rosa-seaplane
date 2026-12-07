@@ -12,7 +12,7 @@ Same reason as cert-manager: the RH operand image has no ENTRYPOINT. grafana/lok
 
 ### Why is Argo CD on GitOps images with argo-helm 10.9.6?
 
-There is no GitOps Helm chart for EKS. GitOps **1.22** is Argo CD **3.5.3**; argo-helm **10.9.6** is that `appVersion`. Chart 10.11.6 is **v3.5.6** and is not a tag swap. Redis stays community (`redis-ha`). See [Argo CD Red Hat images](argocd-redhat-images.md).
+There is no GitOps Helm chart for EKS. GitOps **1.22** is Argo CD **3.5.3**; argo-helm **10.9.6** is that `appVersion`. Chart 10.11.6 is **v3.5.6** and is not a tag swap. redis-ha uses `rhel9/valkey-8` and Hummingbird `hi/haproxy`; GitOps `redis-rhel9` is not a drop-in for that subchart. See [Argo CD Red Hat images](argocd-redhat-images.md).
 
 ### Why is the Thanos image pin in the seaplane CR templates?
 

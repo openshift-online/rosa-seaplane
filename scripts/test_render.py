@@ -2312,7 +2312,7 @@ class TestMainIntegration:
         assert redis_ha["enabled"] is True
         assert redis_ha["image"] == {
             "repository": "registry.redhat.io/rhel9/valkey-8",
-            "tag": "9.9-1795268622",
+            "tag": "9.9-1795268622@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d",
             "pullPolicy": "IfNotPresent",
         }
         assert redis_ha["imagePullSecrets"] == [{"name": "pull-secret"}]
@@ -2328,10 +2328,11 @@ class TestMainIntegration:
         assert set(haproxy_image) == {"repository", "tag", "pullPolicy"}
         assert haproxy_image["repository"] == "registry.access.redhat.com/hi/haproxy"
         assert haproxy_image["pullPolicy"] == "IfNotPresent"
-        # MintMaker bumps the HAProxy tag, so assert it is set rather than pinning a version.
+        # MintMaker may bump the HAProxy tag; keep a digest in the tag
+        # (redis-ha concatenates repository:tag and has no digest field).
         haproxy_tag = haproxy_image["tag"]
         assert isinstance(haproxy_tag, str)
-        assert haproxy_tag.strip()
+        assert "@sha256:" in haproxy_tag
         assert redis_ha["haproxy"]["imagePullSecrets"] == [{"name": "pull-secret"}]
         assert redis_ha["haproxy"]["securityContext"]["runAsUser"] == 999
         assert redis_ha["haproxy"]["securityContext"]["fsGroup"] == 1001
@@ -2378,7 +2379,10 @@ class TestMainIntegration:
         }
         haproxy_init = patch["spec"]["template"]["spec"]["initContainers"][0]
         assert haproxy_init["name"] == "config-init"
-        assert haproxy_init["image"] == "registry.redhat.io/rhel9/valkey-8:9.9-1795268622"
+        assert haproxy_init["image"] == (
+            "registry.redhat.io/rhel9/valkey-8:9.9-1795268622"
+            "@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d"
+        )
         assert haproxy_init["securityContext"]["runAsUser"] == 1001
         for configmap_patch in kustomization["patches"][2:]:
             patch = load_yaml(argocd / configmap_patch["path"])
