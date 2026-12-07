@@ -6,7 +6,7 @@ locals {
 
   # Include every SSO resource/method/integration/authorizer input in the
   # deployment hash so Terraform publishes a fresh API Gateway deployment.
-  sso_deployment_config = var.enable_sso_api ? [
+  sso_deployment_config = var.enable_sso_api ? jsonencode([
     aws_api_gateway_resource.sso[0].id,
     aws_api_gateway_resource.sso[0].path_part,
     aws_api_gateway_resource.sso_proxy[0].id,
@@ -40,7 +40,7 @@ locals {
     aws_api_gateway_authorizer.sso[0].identity_source,
     aws_api_gateway_authorizer.sso[0].authorizer_result_ttl_in_seconds,
     aws_lambda_function.sso_authorizer[0].source_code_hash,
-  ] : []
+  ]) : "disabled"
 }
 
 data "archive_file" "sso_authorizer" {
