@@ -70,6 +70,12 @@ strings (default `/infra/allowed_org_ids`). The Lambda role can read only that
 parameter. The allowlist owner and change approval/audit process must be
 established by the deploying environment before enabling the route.
 
+The authorizer obtains its trusted signing-key set from the `jwks_uri` in the
+Red Hat SSO discovery document. It selects only RSA `RS256` signing keys by
+`kid`; non-signing and other-algorithm keys in the JWKS are ignored. Key sets
+are cached per Lambda environment with a bounded TTL, and refresh attempts for
+unknown key IDs are rate-limited.
+
 The SSO integration strips the `/sso` prefix, derives account ID from the
 caller-selected `X-Amz-Caller-Arn`, overwrites backend ARN/account headers with
 authorizer context, maps source IP from API Gateway, and clears
@@ -82,11 +88,12 @@ authorization still apply, but a caller can select another supported ARN in
 an enrolled account and inherit its grants. The future identity-to-ARN mapping
 remains necessary to remove this first-pass risk.
 
-Before rollout, verify the response schema of the trusted
-`https://sso.redhat.com/auth/realms/redhat-external/v1/jwt` endpoint against
-non-production tokens. A single permitted GET returned HTTP 404 during
-implementation; no retries were made. Until the deployment contract is
-verified, the authorizer fails closed for an unrecognized key response.
+The Red Hat discovery document at
+`https://sso.redhat.com/auth/realms/redhat-external/.well-known/openid-configuration`
+advertises the JWKS endpoint used by this authorizer. A single discovery fetch
+confirmed that URI and a single JWKS fetch confirmed the `keys`/`kid` format;
+no polling or repeated fetches were made. Validate with non-production tokens
+before rollout.
 
 ## Testing
 
