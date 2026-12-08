@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import pytest
+import yaml
 
 import main as provider_main
 from orchestrator import EphemeralEnvOrchestrator
@@ -20,6 +21,65 @@ def make_env():
     env._destroy_provisioner = Mock()
     env.collect_codebuild_logs = Mock()
     return env
+
+
+def _write_ephemeral_config(tmp_path, defaults_text):
+    """Create a minimal config/ephemeral/ tree in tmp_path."""
+    env_config_dir = tmp_path / "config" / "ephemeral"
+    env_config_dir.mkdir(parents=True)
+    (env_config_dir / "defaults.yaml").write_text(defaults_text)
+    (env_config_dir / "us-east-1.yaml").write_text("provision_mcs:\n  mc01: {}\n")
+    return env_config_dir
+
+
+def _make_injectable_env():
+    env = make_env()
+    env.aws = Mock()
+    env.aws.get_target_account_id.side_effect = {
+        "regional": "111111111111",
+        "management": "222222222222",
+    }.get
+    return env
+
+
+def test_inject_ephemeral_config_sets_git_branch(tmp_path):
+    """The tracked branch is rendered into git.branch, next to existing keys."""
+    env = _make_injectable_env()
+    env_config_dir = _write_ephemeral_config(tmp_path, "dns:\n  domain: eph.example.com\n")
+    git = Mock(work_dir=tmp_path, eph_branch="eph-test-feature-ci")
+
+    env._inject_ephemeral_config(git)
+
+    defaults = yaml.safe_load((env_config_dir / "defaults.yaml").read_text())
+    assert defaults["git"]["branch"] == "eph-test-feature-ci"
+    assert defaults["dns"]["domain"] == "eph.example.com"
+    region = yaml.safe_load((env_config_dir / "us-east-1.yaml").read_text())
+    assert region["aws"]["account_id"] == "111111111111"
+    assert region["aws"]["management_cluster_account_id"] == "222222222222"
+
+
+def test_inject_ephemeral_config_replaces_provided_git_branch(tmp_path):
+    """An override-provided git.branch is replaced by the real eph branch."""
+    env = _make_injectable_env()
+    env_config_dir = _write_ephemeral_config(
+        tmp_path, "git:\n  branch: main\ndns:\n  domain: eph.example.com\n"
+    )
+    git = Mock(work_dir=tmp_path, eph_branch="eph-test-feature-ci")
+
+    env._inject_ephemeral_config(git)
+
+    defaults = yaml.safe_load((env_config_dir / "defaults.yaml").read_text())
+    assert defaults["git"]["branch"] == "eph-test-feature-ci"
+
+
+def test_inject_ephemeral_config_requires_eph_branch(tmp_path):
+    """Injecting without a known branch fails loudly instead of writing null."""
+    env = _make_injectable_env()
+    _write_ephemeral_config(tmp_path, "dns:\n  domain: eph.example.com\n")
+    git = Mock(work_dir=tmp_path, eph_branch=None)
+
+    with pytest.raises(ValueError, match="eph_branch is not set"):
+        env._inject_ephemeral_config(git)
 
 
 @pytest.mark.parametrize("fire_and_forget", [False, True])

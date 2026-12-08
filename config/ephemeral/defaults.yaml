@@ -13,6 +13,13 @@
 #   set) selects the correct pool. BUILD_ID is set by CI pipelines; when
 #   rendering locally or during CI lint checks (no EPH_PREFIX), the default
 #   eph-dev0 domain is used so rendered files match what is committed.
+#
+# git.branch is runtime-injected: each ephemeral instance follows its own
+# dynamically created branch (eph-<prefix>-<source>-ci). The ephemeral
+# provider's orchestrator injects the real branch into this file before
+# rendering, so the rendered git_branch in pipeline-provisioner-inputs is
+# self-describing. The "main" default below only applies to repo-level
+# renders (lint/CI checks) — do not set a static branch here.
 
 deployment_name: "{{ aws_region }}{% if eph_prefix %}-{{ eph_prefix }}{% endif %}"
 

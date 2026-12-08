@@ -567,7 +567,12 @@ class EphemeralEnvOrchestrator:
         the repo's default config/ephemeral/ is used as-is.
 
         In both cases, AWS account IDs are injected into the region config from
-        the runtime credentials (never from config files).
+        the runtime credentials (never from config files), and the tracked
+        branch (git.branch) is injected into defaults.yaml so the rendered
+        git_branch in pipeline-provisioner-inputs matches the branch this
+        environment actually follows. The bootstrap's GITHUB_BRANCH env var
+        still overrides the rendered value; the injection makes the rendered
+        config self-describing instead of claiming "main".
         """
         env_config_dir = git.work_dir / "config" / TARGET_ENVIRONMENT
 
@@ -627,6 +632,20 @@ class EphemeralEnvOrchestrator:
 
         with open(region_file, "w") as f:
             yaml.dump(region_config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+
+        # Inject the tracked branch into the environment defaults (overrides
+        # any value an override directory may have provided).
+        if not git.eph_branch:
+            raise ValueError(
+                "eph_branch is not set; cannot inject git.branch into the "
+                "ephemeral config (create or check out the branch first)"
+            )
+        defaults_file = env_config_dir / "defaults.yaml"
+        with open(defaults_file) as f:
+            defaults_config = yaml.safe_load(f) or {}
+        defaults_config.setdefault("git", {})["branch"] = git.eph_branch
+        with open(defaults_file, "w") as f:
+            yaml.dump(defaults_config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
 
     def _apply_provision_overrides(self, git: GitManager):
         """Deep-merge provision override files into the cloned repo.
