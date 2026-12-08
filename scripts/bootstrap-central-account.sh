@@ -30,7 +30,7 @@ Bootstrap the central AWS account with CodeBuild infrastructure.
 
 ARGUMENTS:
     GITHUB_REPOSITORY    GitHub repository in owner/name format (default: 'openshift-online/rosa-seaplane')
-    GITHUB_BRANCH        Branch name (default: 'main')
+    GITHUB_BRANCH        Branch name (default: the environment's rendered git.branch, or 'main')
     ENVIRONMENT          Environment to monitor (e.g., integration, staging, production) (default: 'staging')
 
 OPTIONS:
@@ -38,7 +38,9 @@ OPTIONS:
 
 ENVIRONMENT VARIABLES:
     GITHUB_REPOSITORY   GitHub repository in owner/name format (e.g., 'openshift-online/rosa-seaplane')
-    GITHUB_BRANCH       Git branch to track (default: main)
+    GITHUB_BRANCH       Git branch to track. Explicit value wins; otherwise defaults to the
+                        environment's rendered git.branch from deploy/<env>/<region>/
+                        pipeline-provisioner-inputs/terraform.json, falling back to main.
     TARGET_ENVIRONMENT  Environment to monitor (default: staging)
     AWS_REGION          AWS region to deploy to. Priority: 1) Source config filename (config/<env>/<region>.yaml),
                         2) this env var, 3) AWS CLI config, 4) us-east-1. Region is extracted from the
@@ -126,13 +128,13 @@ echo ""
 if [ $# -ge 1 ]; then
     # Command-line arguments provided
     GITHUB_REPOSITORY="$1"
-    GITHUB_BRANCH="${2:-main}"
+    GITHUB_BRANCH="${2:-}"
     TARGET_ENVIRONMENT="${3:-}"
 fi
 
 # Set defaults for optional parameters
 GITHUB_REPOSITORY="${GITHUB_REPOSITORY:-openshift-online/rosa-seaplane}"
-GITHUB_BRANCH="${GITHUB_BRANCH:-main}"
+GITHUB_BRANCH="${GITHUB_BRANCH:-}"
 TARGET_ENVIRONMENT="${TARGET_ENVIRONMENT:-staging}"
 
 # Determine region from source config files (true source of truth)
@@ -242,6 +244,15 @@ for cluster_config in "${RESOURCE_CONFIG_DIR}"/management-cluster-*.json; do
         --argjson clusters "$MANAGEMENT_CLUSTERS" --argjson cluster "$cluster_descriptor" \
         '$clusters + [$cluster]')
 done
+
+# Resolve the tracked branch. An explicit GITHUB_BRANCH (CLI argument or
+# environment variable) wins. Otherwise default to the environment's rendered
+# git.branch so a bootstrap re-run cannot silently change which branch the
+# cluster pipelines track (e.g., stage tracks the "stage" branch).
+if [[ -z "$GITHUB_BRANCH" ]]; then
+    GITHUB_BRANCH=$(jq -r '.git_branch // empty' "${RESOURCE_CONFIG_DIR}/terraform.json" 2>/dev/null || true)
+    GITHUB_BRANCH="${GITHUB_BRANCH:-main}"
+fi
 
 # Validate repository format (must be owner/name)
 if [[ ! "$GITHUB_REPOSITORY" =~ ^[^/]+/[^/]+$ ]]; then
@@ -424,7 +435,6 @@ fi
 # Create tfvars file
 cat > terraform.tfvars <<EOF
 github_repository     = "${GITHUB_REPOSITORY}"
-github_branch         = "${GITHUB_BRANCH}"
 region                = "${REGION}"
 environment           = "${TARGET_ENVIRONMENT}"
 name_prefix           = "${NAME_PREFIX}"

@@ -11,12 +11,6 @@ variable "github_repository" {
   }
 }
 
-variable "github_branch" {
-  type        = string
-  description = "GitHub Branch to track"
-  default     = "main"
-}
-
 variable "name_prefix" {
   type        = string
   description = "Optional prefix for resource names (e.g., CI run hash for parallel e2e runs)"

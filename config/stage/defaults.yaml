@@ -1,5 +1,11 @@
 # Stage environment defaults.
 
+# Stage follows the dedicated "stage" branch instead of main. Promotion moves
+# the stage branch ref to a main commit; the cluster pipelines' CodeStar push
+# triggers pick up the move.
+git:
+  branch: stage
+
 aws:
   zoa_access_trusted_assumer_role_names:
     - OrganizationAccountAccessRole

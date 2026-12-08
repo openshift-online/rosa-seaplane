@@ -24,6 +24,10 @@ git:
   # @doc git.bootstrap_revision Pipeline provisioner bootstrap revision.
   # @used-by git.bootstrap_revision _context
   bootstrap_revision: main
+  # @doc git.branch Git branch the environment's cluster CodePipelines track (CodeStarSourceConnection BranchName, push-trigger branch filter, and the CodeBuild REPOSITORY_BRANCH that becomes the ArgoCD target revision). bootstrap-central-account.sh defaults GITHUB_BRANCH to this rendered value; an explicit env var or CLI argument still overrides it. Stage sets "stage" so promotion is a branch-ref move.
+  # @used-by git.branch _context
+  # @used-by git.branch pipeline-provisioner-inputs/terraform.json.j2
+  branch: main
 
 # @doc deployment_name Logical deployment identifier. Equals aws_region for normal deployments; override in ephemeral/CI to disambiguate multiple deployments in the same region (e.g. "us-east-1-xg4y"). Used for DNS zone naming and resource identification.
 # @used-by deployment_name _context

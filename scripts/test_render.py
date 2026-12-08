@@ -77,6 +77,9 @@ def _create_config_structure(
     base_defaults = {
         "platform_image": "example.invalid/platform:test",
         "worker_node_root_volume_size": 50,
+        "git": {
+            "branch": "main",
+        },
         "aws": {
             "account_id": "",
             "management_cluster_account_id": "000000000000",
@@ -1272,6 +1275,48 @@ class TestConfigMergeAndRendering:
         merged = deep_merge(merged, rc)
         assert merged["git"]["revision"] == "main"
 
+    def test_git_branch_env_override(self, tmp_path):
+        config_dir = _create_config_structure(
+            tmp_path,
+            global_defaults={"git": {"branch": "main"}},
+            environments={
+                "staging": {
+                    "defaults": {"git": {"branch": "stage"}},
+                    "regions": {
+                        "us-east-1": {"provision_mcs": {}},
+                    },
+                }
+            },
+        )
+
+        gd = load_yaml(config_dir / "defaults.yaml")
+        ed = load_yaml(config_dir / "staging" / "defaults.yaml")
+        rc = load_yaml(config_dir / "staging" / "us-east-1.yaml")
+        merged = deep_merge(gd, ed)
+        merged = deep_merge(merged, rc)
+        assert merged["git"]["branch"] == "stage"
+
+    def test_git_branch_falls_back_to_defaults(self, tmp_path):
+        config_dir = _create_config_structure(
+            tmp_path,
+            global_defaults={"git": {"branch": "main"}},
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {
+                        "us-east-1": {"provision_mcs": {}},
+                    },
+                }
+            },
+        )
+
+        gd = load_yaml(config_dir / "defaults.yaml")
+        ed = load_yaml(config_dir / "staging" / "defaults.yaml")
+        rc = load_yaml(config_dir / "staging" / "us-east-1.yaml")
+        merged = deep_merge(gd, ed)
+        merged = deep_merge(merged, rc)
+        assert merged["git"]["branch"] == "main"
+
     def test_applications_merge_chain(self, tmp_path):
         """applications values merge through defaults -> env -> region."""
         config_dir = _create_config_structure(
@@ -1535,6 +1580,49 @@ class TestMainIntegration:
         assert tf_file.exists()
         data = json.loads(tf_file.read_text())
         assert data["domain"] == "test.example.com"
+
+    def test_git_branch_renders_per_environment(self, tmp_path):
+        """git.branch renders into pipeline-provisioner-inputs/terraform.json,
+        per environment: env override wins, default falls back to main."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={"git": {"branch": "main"}},
+            environments={
+                "stage": {
+                    "defaults": {"git": {"branch": "stage"}},
+                    "regions": {
+                        "us-east-1": {"provision_mcs": {}},
+                    },
+                },
+                "integration": {
+                    "defaults": {},
+                    "regions": {
+                        "us-east-1": {"provision_mcs": {}},
+                    },
+                },
+            },
+        )
+
+        stage_tf = json.loads(
+            (
+                deploy_dir
+                / "stage"
+                / "us-east-1"
+                / "pipeline-provisioner-inputs"
+                / "terraform.json"
+            ).read_text()
+        )
+        integration_tf = json.loads(
+            (
+                deploy_dir
+                / "integration"
+                / "us-east-1"
+                / "pipeline-provisioner-inputs"
+                / "terraform.json"
+            ).read_text()
+        )
+        assert stage_tf["git_branch"] == "stage"
+        assert integration_tf["git_branch"] == "main"
 
     def test_pipeline_provisioner_regional_cluster_json(self, tmp_path):
         deploy_dir = self._run_main(
