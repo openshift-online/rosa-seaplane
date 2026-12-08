@@ -46,6 +46,7 @@ Detailed architecture and rationale for key technical decisions:
 | [CodeBuild Provisioning](design/codebuild-optimization.md)                           | Superseded standalone-CodeBuild design                                    |
 | [Terraform Resource Adoption](design/terraform-resource-adoption.md)                 | Idempotent import of auto-created AWS resources into Terraform            |
 | [Testing Strategy](design/testing-strategy.md)                                       | Ephemeral and long-lived test environments                                |
+| [Temporary Hosted Cluster Kubeconfig](design/temporary-hosted-cluster-kubeconfig.md) | Short-lived kubeconfig for cluster creators until AWS IAM auth            |
 | [Thanos Metrics Infrastructure](design/thanos-metrics-infrastructure.md)             | Thanos S3 storage, operator, and Pod Identity setup                       |
 | [ZOA Architecture](design/zoa-architecture.md)                                       | Zero Operator Access — Lambda architecture, Terraform modules, security   |
 | [C4 Architecture Model](design/c4/README.md)                                         | Interactive Structurizr C4 model of the regional architecture             |

@@ -144,3 +144,4 @@ users:
 
 - [aws-iam-authenticator](https://github.com/kubernetes-sigs/aws-iam-authenticator)
 - [kube-applier Resource Distribution](kube-applier-architecture.md)
+- [Temporary kubeconfig for cluster creators](temporary-hosted-cluster-kubeconfig.md)
