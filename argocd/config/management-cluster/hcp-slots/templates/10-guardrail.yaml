@@ -1,0 +1,58 @@
+{{- if gt (int .Values.hcpSlots.count) 0 }}
+# Slot nodes carry no per-HCP taint, so a pod in one control plane namespace
+# could otherwise select another slot and Karpenter would launch a node for it
+# in that slot's subnets. Every pod must carry the whole of its namespace's
+# HostedControlPlane nodeSelector, which HyperShift copies from the
+# HostedCluster the Seaplane Operator pins to a cluster and slot.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: hcp-pod-placement
+spec:
+  failurePolicy: Fail
+  paramKind:
+    apiVersion: hypershift.openshift.io/v1beta1
+    kind: HostedControlPlane
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        hypershift.openshift.io/hosted-control-plane: "true"
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  variables:
+    - name: hcpSelector
+      expression: "params.spec.?nodeSelector.orValue({})"
+    - name: podSelector
+      expression: "object.spec.?nodeSelector.orValue({})"
+  validations:
+    # An empty nodeSelector would make the subset check below vacuous.
+    - expression: "size(variables.hcpSelector) > 0"
+      messageExpression: >-
+        'HostedControlPlane in ' + object.metadata.namespace +
+        ' has no spec.nodeSelector; its pods are admitted once it is set'
+      reason: Forbidden
+    - expression: >-
+        variables.hcpSelector.all(k,
+          k in variables.podSelector && variables.podSelector[k] == variables.hcpSelector[k])
+      messageExpression: >-
+        'control plane pods must carry the HostedControlPlane nodeSelector: ' +
+        variables.hcpSelector.map(k, k + '=' + variables.hcpSelector[k]).join(', ')
+      reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: hcp-pod-placement
+spec:
+  policyName: hcp-pod-placement
+  # No namespace, so the parameter is the HostedControlPlane in the pod's own
+  # namespace; Deny fails closed until it exists and the pod's owner retries.
+  paramRef:
+    selector: {}
+    parameterNotFoundAction: Deny
+  validationActions:
+    {{- toYaml .Values.hcpSlots.guardrail.validationActions | nindent 4 }}
+{{- end }}
