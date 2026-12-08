@@ -1,0 +1,50 @@
+{{- $api := index .Values "seaplane-api" -}}
+{{- $imgCtx := dict "Values" (dict "global" .Values.global "app" $api.app) -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: storage-schema-sync
+  namespace: {{ $api.namespace | default "platform-api" }}
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: storage-schema-sync
+    spec:
+      serviceAccountName: {{ $api.serviceAccount.name | default "platform-api-sa" }}
+      restartPolicy: OnFailure
+      containers:
+        - name: storage-schema-sync
+          image: {{ include "platform-api.image" $imgCtx | quote }}
+          imagePullPolicy: {{ $api.app.image.pullPolicy | default "Always" }}
+          command:
+            - /app/storage-schema-ctl
+            - sync
+            - --crd-dir
+            - /app/storage-crds
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $api.seaplanedb.secretName | default "seaplane-db-dsn" }}
+                  key: {{ $api.seaplanedb.secretKey | default "dsn" }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
