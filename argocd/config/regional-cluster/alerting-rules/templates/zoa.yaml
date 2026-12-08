@@ -33,6 +33,52 @@ spec:
           expr: |
             sum by (cluster) (aws_zoa_execution_count_sum)
 
+        # Break-glass activate availability: 1 − (5xx / total) on POST activate route (same SLI family as api_availability).
+        - record: zoa:bg_activate_availability
+          expr: |
+            1 - (
+              (
+                sum by (cluster) (aws_zoa_http_request_count_sum{
+                  dimension_HandlerMode="api",
+                  dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",
+                  dimension_StatusClass="5xx"
+                })
+                or
+                (0 * group by (cluster) (aws_zoa_http_request_count_sum{
+                  dimension_HandlerMode="api",
+                  dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate"
+                }))
+              )
+              /
+              sum by (cluster) (aws_zoa_http_request_count_sum{
+                dimension_HandlerMode="api",
+                dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate"
+              })
+            )
+
+        # Break-glass request availability: 1 − (5xx / total) on POST create route (profile in path).
+        - record: zoa:bg_request_availability
+          expr: |
+            1 - (
+              (
+                sum by (cluster) (aws_zoa_http_request_count_sum{
+                  dimension_HandlerMode="api",
+                  dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",
+                  dimension_StatusClass="5xx"
+                })
+                or
+                (0 * group by (cluster) (aws_zoa_http_request_count_sum{
+                  dimension_HandlerMode="api",
+                  dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests"
+                }))
+              )
+              /
+              sum by (cluster) (aws_zoa_http_request_count_sum{
+                dimension_HandlerMode="api",
+                dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests"
+              })
+            )
+
         # API availability: 1 − (5xx / total).
         # When there are no 5xx requests, the 5xx sum is empty (not zero),
         # so the division returns empty. We use `or (0 * group(...))` to
@@ -396,6 +442,60 @@ spec:
               3. If a single action is failing: check that action RBAC, timeout, and target resource availability.
               4. If many actions fail: likely a shared dependency issue, see ZOAExecutionsTotalFailure runbook.
               5. Alert auto-recovers when success rate rises above {{ .Values.sla.zoa.taSuccessRate.target }}.
+
+        # Break-glass activate availability (non-5xx on POST …/activate). Traffic guard >3 activates.
+        - alert: ZOABreakglassActivateAvailabilityBelowSLO
+          expr: |
+            (zoa:bg_activate_availability < {{ .Values.sla.zoa.bgActivateAvailability.target }})
+            and
+            (
+              sum by (cluster) (aws_zoa_http_request_count_sum{
+                dimension_HandlerMode="api",
+                dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate"
+              }) > 3
+            )
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: ZOA break-glass activate availability below SLO
+            description: >-
+              ZOA on cluster {{ "{{" }} $labels.cluster {{ "}}" }} break-glass activate
+              (POST …/activate) availability is {{ "{{" }} $value | humanizePercentage {{ "}}" }}
+              (target {{ .Values.sla.zoa.bgActivateAvailability.target }}) for 15m.
+            runbook: >-
+              1. Open ZOA dashboard → ZOA HTTP API (activate route) and ZOA Break-glass Grant Operations / Activity Overview (GrantCount by step).
+              2. Focus on 5xx (provision_failed, Dynamo errors). 4xx (409 grant state, 403 mismatch) do not burn this SLI.
+              3. GrantCount Step=activate by Status for lifecycle context.
+              4. For kube grants: RBAC provision / token issue. For aws: STS role assumption.
+              5. Worker expire/GC: see ZOAGCStalled / ZOAGCErrors runbooks if grants expire early.
+              6. Alert auto-recovers when activate availability rises above {{ .Values.sla.zoa.bgActivateAvailability.target }}.
+
+        # Break-glass request availability (non-5xx on POST …/requests). Traffic guard >3 requests.
+        - alert: ZOABreakglassRequestAvailabilityBelowSLO
+          expr: |
+            (zoa:bg_request_availability < {{ .Values.sla.zoa.bgRequestAvailability.target }})
+            and
+            (
+              sum by (cluster) (aws_zoa_http_request_count_sum{
+                dimension_HandlerMode="api",
+                dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests"
+              }) > 3
+            )
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: ZOA break-glass request availability below SLO
+            description: >-
+              ZOA on cluster {{ "{{" }} $labels.cluster {{ "}}" }} break-glass request
+              (POST …/requests) availability is {{ "{{" }} $value | humanizePercentage {{ "}}" }}
+              (target {{ .Values.sla.zoa.bgRequestAvailability.target }}) for 15m.
+            runbook: >-
+              1. Open ZOA dashboard → ZOA Activity Overview (GrantCount bars) and ZOA HTTP API (POST …/breakglass/{profile}/requests).
+              2. Focus on 5xx (Dynamo, approve-on-create). 4xx (validation, unknown profile, 409 already active) do not burn this SLI.
+              3. GrantCount Step=request volume complements HTTP — emits only on 201 with a persisted row.
+              4. Alert auto-recovers when request availability rises above {{ .Values.sla.zoa.bgRequestAvailability.target }}.
 
         # Combined ZOA Lambda throttle rate (api + worker + Access per cluster).
         # Same traffic guard as error rate; for: 20m requires sustained throttle pressure.
