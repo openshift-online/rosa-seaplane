@@ -282,6 +282,18 @@ def _cookie(headers: Any, name: str) -> str | None:
     return morsel.value
 
 
+def _request_token(headers: Any) -> tuple[str | None, bool]:
+    """Return (token, malformed_authorization); Bearer takes precedence over cookie."""
+    authorization = _header(headers, "Authorization")
+    if authorization is not None:
+        parts = authorization.strip().split()
+        if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1]:
+            return None, True
+        return parts[1], False
+
+    return _cookie(headers, "cs_jwt"), False
+
+
 def _decode_org_id(token: str) -> str:
     issuer = _sso_endpoints()["issuer"]
     audience_required = os.environ.get("RH_SSO_AUDIENCE", REQUIRED_AUDIENCE)
@@ -364,9 +376,12 @@ def handler(event: dict[str, Any], _context: Any) -> dict[str, Any]:
         raise AuthorizerDependencyError("API Gateway authorizer event is malformed")
 
     headers = event.get("headers", {})
-    token = _cookie(headers, "cs_jwt")
+    token, malformed_authorization = _request_token(headers)
+    if malformed_authorization:
+        _log_denial(event, "malformed_authorization_header")
+        return _policy("Deny", method_arn)
     if not token:
-        _log_denial(event, "missing_or_ambiguous_cs_jwt_cookie")
+        _log_denial(event, "missing_or_ambiguous_token")
         # API Gateway maps this exact exception to 401 Unauthorized.
         raise Exception("Unauthorized")
     if " " in token.strip() or not token.strip():

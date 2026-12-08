@@ -88,10 +88,12 @@ class AuthorizerTests(unittest.TestCase):
         self.addCleanup(patcher.stop)
         return client
 
-    def event(self, token=None, caller_arn=USER_ARN):
+    def event(self, token=None, caller_arn=USER_ARN, authorization=None):
         headers = {"X-Amz-Caller-Arn": caller_arn}
         if token is not None:
             headers["Cookie"] = f"session=abc; cs_jwt={token}"
+        if authorization is not None:
+            headers["Authorization"] = authorization
         return {
             "methodArn": METHOD_ARN,
             "headers": headers,
@@ -122,6 +124,44 @@ class AuthorizerTests(unittest.TestCase):
         self.set_ssm()
         result = authorizer.handler(self.event(self.token(), ROLE_SESSION_ARN), None)
         self.assertEqual(result["context"]["callerArn"], ROLE_SESSION_ARN)
+
+    def test_allows_bearer_authorization_without_cookie(self):
+        self.set_key_fetch()
+        self.set_ssm()
+        token = self.token()
+
+        result = authorizer.handler(self.event(authorization=f"Bearer {token}"), None)
+
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Allow")
+        self.assertEqual(result["context"]["orgId"], "5432")
+        self.assertNotIn(token, json.dumps(result))
+
+    def test_bearer_authorization_takes_precedence_over_cookie(self):
+        self.set_key_fetch()
+        self.set_ssm()
+        cookie_token = self.token(org_id="9999")
+        bearer_token = self.token(org_id="5432")
+
+        result = authorizer.handler(
+            self.event(cookie_token, authorization=f"Bearer {bearer_token}"), None
+        )
+
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Allow")
+        self.assertEqual(result["context"]["orgId"], "5432")
+
+    def test_malformed_bearer_is_denied_without_cookie_fallback(self):
+        cookie_token = self.token()
+        result = authorizer.handler(
+            self.event(cookie_token, authorization="Bearer"), None
+        )
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
+
+    def test_unsupported_authorization_scheme_is_denied_without_cookie_fallback(self):
+        cookie_token = self.token()
+        result = authorizer.handler(
+            self.event(cookie_token, authorization="Basic dXNlcjpwYXNz"), None
+        )
+        self.assertEqual(result["policyDocument"]["Statement"][0]["Effect"], "Deny")
 
     def test_stage_environment_uses_stage_issuer_and_jwks(self):
         os.environ["RH_SSO_ENVIRONMENT"] = "stage"
