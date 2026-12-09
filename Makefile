@@ -1,4 +1,4 @@
-.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
+.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env ephemeral-hc-eks-create ephemeral-hc-eks-delete ephemeral-hc-eks-conformance ephemeral-hc-eks-gather ephemeral-hc-eks-kubeconfig int-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
 
 # =============================================================================
 # Local tool management
@@ -228,7 +228,24 @@ pre-push: ## Run all CI validation checks (parallel)
 REPO   ?= openshift-online/rosa-seaplane
 BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD)
 
-ephemeral-provision: ## Provision an ephemeral environment
+# Passed through to every ephemeral-* target (empty = unset):
+#   EPH_POOL=eph-dev|eph-ci       account pool; default eph-dev, CI sets eph-ci explicitly
+#   HYPERSHIFT_CONFORMANCE=true   RC creates only DNS + OIDC, MC is public with HyperShift only
+#   HO_IMAGE=<image>              optional HyperShift operator image override
+#   HCP_CONFORMANCE_PREFIX=<p>    conformance environment names, eph-<p>-<ID>
+#                                 (default: HCP_CONFORMANCE_PREFIX_DEFAULT below)
+# All are recorded per ID at provision and reused by later commands.
+# See ci/hypershift-conformance/README.md.
+export EPH_POOL HYPERSHIFT_CONFORMANCE HO_IMAGE HCP_CONFORMANCE_PREFIX
+
+# Default conformance prefix ("eks-ci" = HyperShift conformance on EKS). Kept separate
+# from HCP_CONFORMANCE_PREFIX so an unset override never conflicts with the prefix
+# recorded for an existing environment. Same default as DEFAULT_CONFORMANCE_PREFIX in
+# ci/ephemeral-provider/__init__.py; keep them in sync.
+HCP_CONFORMANCE_PREFIX_DEFAULT := eks-ci
+export HCP_CONFORMANCE_PREFIX_DEFAULT
+
+ephemeral-provision: ## Provision an ephemeral environment (EPH_POOL=eph-dev|eph-ci, HYPERSHIFT_CONFORMANCE=true, HO_IMAGE optional)
 	@ID="$(ID)" REPO="$(REPO)" BRANCH="$(if $(filter command line,$(origin BRANCH)),$(BRANCH),)" \
 		./scripts/dev/ephemeral-env.sh provision
 
@@ -293,6 +310,27 @@ ephemeral-zoa-e2e-smoke: ## Run zoa's smoke e2e suite (fast ~2min) against an ep
 
 ephemeral-dump-env: ## Dump EKS must-gather and DB state from an ephemeral env (CLUSTER=rc|mc)
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh dump-env $(CLUSTER)
+
+# =============================================================================
+# HyperShift conformance on EKS (ephemeral env provisioned with HYPERSHIFT_CONFORMANCE=true)
+# =============================================================================
+# HostedCluster eph-<prefix>-<ID>-hc01 on the conformance MC; runs in the CI image with
+# the env's recorded pool. See ci/hypershift-conformance/README.md.
+
+ephemeral-hc-eks-create: ## Create the HostedCluster on a conformance env (ID, RELEASE_IMAGE required; CPO_IMAGE optional)
+	@ID="$(ID)" RELEASE_IMAGE="$(RELEASE_IMAGE)" CPO_IMAGE="$(CPO_IMAGE)" ./scripts/dev/ephemeral-env.sh hc-eks create
+
+ephemeral-hc-eks-delete: ## Delete the HostedCluster, its guest infra, OIDC provider and base-domain zone (ID required)
+	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh hc-eks delete
+
+ephemeral-hc-eks-conformance: ## Run OCP conformance against the HostedCluster (ID required; TEST_SUITE/TEST_SKIPS/TEST_ARGS optional)
+	@ID="$(ID)" TEST_SUITE="$(TEST_SUITE)" TEST_ARGS="$(TEST_ARGS)" ./scripts/dev/ephemeral-env.sh hc-eks conformance
+
+ephemeral-hc-eks-gather: ## Collect MC and guest diagnostics into .hypershift-conformance/<ID>/artifacts (ID required)
+	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh hc-eks gather
+
+ephemeral-hc-eks-kubeconfig: ## Write a 12h token kubeconfig for the conformance MC (ID required)
+	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh hc-eks kubeconfig
 
 # =============================================================================
 # Integration Environment
