@@ -368,18 +368,35 @@ def validate_cluster_topology(
         )
 
 
+EPH_POOLS = ("eph-dev", "eph-ci")
+
+
+def resolve_eph_pool() -> str:
+    """Ephemeral account pool from EPH_POOL: an explicit value, otherwise eph-dev.
+
+    Nothing is inferred from the environment (no BUILD_ID / OPENSHIFT_CI
+    detection): CI sets EPH_POOL=eph-ci explicitly. Must match
+    resolve_eph_pool in scripts/dev/env-common.sh. See "Account pool
+    (EPH_POOL)" in ci/hypershift-conformance/README.md.
+    """
+    pool = os.environ.get("EPH_POOL") or "eph-dev"
+    if pool not in EPH_POOLS:
+        raise ValueError(f"EPH_POOL must be one of {', '.join(EPH_POOLS)} (got: {pool!r})")
+    return pool
+
+
 def build_context(
     merged: dict[str, Any], env_name: str, region: str, eph_prefix: str,
 ) -> dict[str, Any]:
     """Build the template context from merged config values."""
     ctx = dict(merged)
-    # ci: true when rendering an ephemeral environment during CI provisioning
-    # (both EPH_PREFIX and BUILD_ID set). Ephemeral environments are templates
-    # instantiated into shared account pools — CI pools use a different DNS
-    # domain (ci00) than developer pools (dev0). Requires both flags so that
-    # CI lint/render checks (BUILD_ID set, no EPH_PREFIX) produce the same
-    # output as local renders, avoiding spurious diffs.
-    ci = env_name == "ephemeral" and bool(eph_prefix) and bool(os.environ.get("BUILD_ID"))
+    # ci: true when rendering an ephemeral environment instance (EPH_PREFIX set)
+    # for the eph-ci account pool (EPH_POOL=eph-ci). Ephemeral environments are
+    # templates instantiated into shared account pools — the CI pool uses a
+    # different DNS domain (eph-ci0) and principals than the developer pool
+    # (eph-dev0). Requiring EPH_PREFIX keeps committed renders (no prefix)
+    # identical regardless of EPH_POOL, avoiding spurious diffs.
+    ci = env_name == "ephemeral" and bool(eph_prefix) and resolve_eph_pool() == "eph-ci"
     ctx.update(environment=env_name, aws_region=region, eph_prefix=eph_prefix, ci=ci)
 
     # deployment_name is an explicit config field (default: "{{ aws_region }}").

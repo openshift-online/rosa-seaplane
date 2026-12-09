@@ -47,10 +47,11 @@ REAL_TEMPLATES_DIR = PROJECT_ROOT / "config" / "templates"
 REAL_ARGOCD_CONFIG_DIR = PROJECT_ROOT / "argocd" / "config"
 
 
-# Prow sets BUILD_ID, which build_context reads as CI mode. Tests opt in explicitly.
+# EPH_POOL selects the eph-ci pool (CI mode); BUILD_ID must not. Tests opt in explicitly.
 @pytest.fixture(autouse=True)
 def _no_ci_build_id(monkeypatch):
     monkeypatch.delenv("BUILD_ID", raising=False)
+    monkeypatch.delenv("EPH_POOL", raising=False)
 
 
 def _create_config_structure(
@@ -788,6 +789,24 @@ class TestBuildContext:
         merged = {"regional_cluster": {"enable_write_sre_tools": True}}
         ctx = build_context(merged, "ephemeral", "us-east-1", "xg4y")
         assert ctx["regional_cluster"]["enable_write_sre_tools"] is True
+
+    @pytest.mark.parametrize(
+        "env_vars, eph_prefix, expected",
+        [
+            ({"EPH_POOL": "eph-ci"}, "xg4y", True),
+            ({"EPH_POOL": "eph-dev"}, "xg4y", False),
+            ({}, "xg4y", False),
+            # No implicit CI detection: BUILD_ID alone stays in eph-dev.
+            ({"BUILD_ID": "prow-123"}, "xg4y", False),
+            # Committed renders (no prefix) never switch, whatever the pool.
+            ({"EPH_POOL": "eph-ci"}, "", False),
+        ],
+    )
+    def test_eph_pool_selects_ci(self, monkeypatch, env_vars, eph_prefix, expected):
+        for key, value in env_vars.items():
+            monkeypatch.setenv(key, value)
+        ctx = build_context({}, "ephemeral", "us-east-1", eph_prefix)
+        assert ctx["ci"] is expected
 
     def test_write_sre_tools_false_allowed_for_any_environment(self):
         for env in ["integration", "production", "ephemeral"]:
@@ -1637,10 +1656,10 @@ class TestMainIntegration:
     def test_ephemeral_ci_uses_eph_ci_zoa_trust_in_regional_terraform_json(
         self, tmp_path, monkeypatch
     ):
-        """CI ephemeral (EPH_PREFIX + BUILD_ID) is eph-ci via Prow: the ZOA invoker trusts
-        the central rosa-seaplane-account-admin role (rrp-central, since Prow can't SAML)
-        plus the eph-ci ZOA operator SAML role."""
-        monkeypatch.setenv("BUILD_ID", "prow-123")
+        """CI ephemeral (EPH_PREFIX + EPH_POOL=eph-ci, set by the Prow steps): the ZOA
+        invoker trusts the central rosa-seaplane-account-admin role (rrp-central, since
+        Prow can't SAML) plus the eph-ci ZOA operator SAML role."""
+        monkeypatch.setenv("EPH_POOL", "eph-ci")
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={
@@ -1722,6 +1741,53 @@ class TestMainIntegration:
         assert data["account_id"] == "111111111111"
         assert data["regional_aws_account_id"] == "999999999999"
         assert data["app_code"] == "infra"
+
+    @pytest.mark.parametrize("conformance", [False, True])
+    def test_hypershift_conformance_mode_pipeline_inputs(self, tmp_path, conformance):
+        """hypershift_conformance (injected by the ephemeral provider) reaches both
+        pipelines; without it the inputs carry no conformance keys at all."""
+        region_config = {"provision_mcs": {"mc01": {}}}
+        if conformance:
+            region_config["hypershift_conformance"] = True
+            region_config["management_cluster_defaults"] = {
+                "hypershift_operator_image": "quay.io/example/hypershift:pr-1",
+            }
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "999999999999",
+                    "management_cluster_account_id": "111111111111",
+                },
+                "terraform_common": {
+                    "app_code": "infra",
+                    "service_phase": "dev",
+                    "cost_center": "000",
+                    "enable_bastion": False,
+                },
+            },
+            environments={
+                "ephemeral": {
+                    "defaults": {},
+                    "regions": {"us-east-1": region_config},
+                }
+            },
+            eph_prefix="eph-abc",
+        )
+        region_dir = deploy_dir / "ephemeral" / "us-east-1"
+        rc = json.loads((region_dir / "pipeline-regional-cluster-inputs" / "terraform.json").read_text())
+        mc = json.loads(
+            (region_dir / "pipeline-management-cluster-eph-abc-mc01-inputs" / "terraform.json").read_text()
+        )
+        if conformance:
+            assert rc["hypershift_conformance"] is True
+            assert mc["hypershift_conformance"] is True
+            assert mc["endpoint_public_access"] is True
+            assert mc["hypershift_operator_image"] == "quay.io/example/hypershift:pr-1"
+        else:
+            for key in ("hypershift_conformance", "endpoint_public_access", "hypershift_operator_image"):
+                assert key not in rc
+                assert key not in mc
 
     def test_mc_account_ids_added_to_regional_terraform(self, tmp_path):
         deploy_dir = self._run_main(
@@ -1900,6 +1966,92 @@ class TestMainIntegration:
         assert "awsRegion: '{{ .metadata.labels.aws_region }}'" in regional_appset
         assert "baseDomain: 'us-east-1.staging.example.com'" in regional_appset
         assert "baseDomain:" not in management_appset
+
+    def test_argocd_exclude_apps_default_renders_no_excludes(self, tmp_path):
+        """Without argocd.exclude_apps, the git generator lists only the two globs."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={},
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {"us-east-1": {"provision_mcs": {}}},
+                }
+            },
+        )
+        content = (
+            deploy_dir / "staging" / "us-east-1" / "argocd-bootstrap-regional-cluster" / "applicationset.yaml"
+        ).read_text()
+        assert "exclude: true" not in content
+
+    def test_argocd_exclude_apps_per_cluster_type_and_shared(self, tmp_path):
+        """argocd.exclude_apps renders git-generator excludes for the matching
+        cluster type plus the shared apps, and nothing for other cluster types."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "111111111111",
+                    "management_cluster_account_id": "222222222222",
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {
+                        "argocd": {
+                            "exclude_apps": {
+                                "management-cluster": ["kube-applier", "monitoring"],
+                                "shared": ["vector"],
+                            }
+                        }
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+        region_dir = deploy_dir / "staging" / "us-east-1"
+        mc = yaml.safe_load(
+            (region_dir / "argocd-bootstrap-management-cluster" / "applicationset.yaml").read_text()
+        )
+        rc = yaml.safe_load(
+            (region_dir / "argocd-bootstrap-regional-cluster" / "applicationset.yaml").read_text()
+        )
+
+        def excludes(appset):
+            dirs = appset["spec"]["generators"][0]["matrix"]["generators"][1]["git"]["directories"]
+            return sorted(d["path"] for d in dirs if d.get("exclude"))
+
+        assert excludes(mc) == [
+            "argocd/config/management-cluster/kube-applier",
+            "argocd/config/management-cluster/monitoring",
+            "argocd/config/shared/vector",
+        ]
+        assert excludes(rc) == ["argocd/config/shared/vector"]
+
+    def test_hypershift_operator_image_annotation_only_on_management_cluster(self, tmp_path):
+        """The optional HO image override is read from the cluster-secret
+        annotation (empty default) and only passed on management clusters."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "111111111111",
+                    "management_cluster_account_id": "222222222222",
+                },
+            },
+            environments={
+                "staging": {
+                    "defaults": {},
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                }
+            },
+        )
+        region_dir = deploy_dir / "staging" / "us-east-1"
+        mc = (region_dir / "argocd-bootstrap-management-cluster" / "applicationset.yaml").read_text()
+        rc = (region_dir / "argocd-bootstrap-regional-cluster" / "applicationset.yaml").read_text()
+        ref = 'index .metadata.annotations "hypershift_operator_image" | default ""'
+        assert ref in mc
+        assert ref not in rc
 
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
         """ApplicationSet template must source ECR mirror fields from cluster

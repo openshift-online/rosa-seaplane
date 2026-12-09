@@ -33,7 +33,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from __init__ import TARGET_ENVIRONMENT
+from __init__ import MAX_CONFORMANCE_PREFIX_LEN, TARGET_ENVIRONMENT, conformance_prefix as resolve_conformance_prefix
 from orchestrator import EphemeralEnvOrchestrator, discover_region
 
 logging.basicConfig(
@@ -44,19 +44,25 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 
-def make_eph_prefix(env_id: str, externally_set: bool) -> str:
+def make_eph_prefix(env_id: str, externally_set: bool, hcp_prefix: str = "") -> str:
     """Generate an ephemeral environment prefix from an ID.
 
     When the ID is externally set (e.g. BUILD_ID from Prow), it is hashed
     to avoid collisions between sequential IDs. For locally generated or
     explicitly passed IDs (already random), the ID is used directly for
     traceability.
+
+    HyperShift conformance mode passes hcp_prefix (HCP_CONFORMANCE_PREFIX, default
+    "eks-ci") and gets eph-<prefix>-<id>, so its
+    RC/MC/HostedCluster names, CI branch and pipelines are distinct from standard
+    ephemeral environments. Must match eph_prefix_for in scripts/dev/ephemeral-env.sh.
     """
     if externally_set:
         short_id = hashlib.sha256(env_id.encode()).hexdigest()[:6]
     else:
         short_id = env_id
-    return f"eph-{short_id}"
+    base = f"eph-{hcp_prefix}" if hcp_prefix else "eph"
+    return f"{base}-{short_id}"
 
 
 def main():
@@ -135,6 +141,19 @@ def main():
              "Example: argocd/config/regional-cluster/seaplane-api/values.yaml:override.yaml",
     )
     parser.add_argument(
+        "--hypershift-conformance",
+        action="store_true",
+        help="HyperShift conformance mode: the RC creates only DNS and OIDC (no EKS), the MC "
+             "gets a public API endpoint and only the apps HyperShift needs. Pass it on every "
+             "command for the environment (re-injected on each render). "
+             "See ci/hypershift-conformance/README.md.",
+    )
+    parser.add_argument(
+        "--hypershift-operator-image",
+        default="",
+        help="Optional HyperShift operator image override for the MC (e.g. a PR build).",
+    )
+    parser.add_argument(
         "--save-regional-state",
         metavar="PATH",
         help="Save RC terraform outputs (JSON) to PATH after provisioning",
@@ -151,6 +170,14 @@ def main():
 
     if args.resume and args.resync:
         parser.error("--resume uses --resync-before-resume, not --resync")
+
+    # Account pool: explicit EPH_POOL, otherwise eph-dev (no implicit CI detection).
+    # render.py reads it from the environment; validate early for a clear error.
+    eph_pool = os.environ.get("EPH_POOL") or "eph-dev"
+    if eph_pool not in ("eph-dev", "eph-ci"):
+        parser.error(f"EPH_POOL must be eph-dev or eph-ci (got: {eph_pool!r})")
+    os.environ["EPH_POOL"] = eph_pool
+    log.info("Account pool: %s", eph_pool)
 
     # Normalize repo format (strip github.com prefix and .git suffix if present)
     repo = re.sub(r".*github\.com/", "", args.repo)
@@ -173,8 +200,35 @@ def main():
         env_id = uuid.uuid4().hex[:8]
         externally_set = False
 
-    eph_prefix = make_eph_prefix(env_id, externally_set)
+    # Flags win; HYPERSHIFT_CONFORMANCE / HO_IMAGE env vars are the fallback, so CI
+    # steps that call main.py without these flags (Prow) can set them in the workflow.
+    conformance_env = os.environ.get("HYPERSHIFT_CONFORMANCE", "").lower()
+    if conformance_env not in ("", "true", "false"):
+        parser.error(f"HYPERSHIFT_CONFORMANCE must be true or false (got: {conformance_env!r})")
+    args.hypershift_conformance = args.hypershift_conformance or conformance_env == "true"
+    args.hypershift_operator_image = args.hypershift_operator_image or os.environ.get("HO_IMAGE", "")
+
+    hcp_prefix = ""
+    if args.hypershift_conformance:
+        try:
+            hcp_prefix = resolve_conformance_prefix()
+        except ValueError as e:
+            parser.error(str(e))
+        if not externally_set and not re.fullmatch(r"[a-z0-9]+", env_id):
+            parser.error(f"--id must be lowercase letters or digits with --hypershift-conformance (got: {env_id!r})")
+    eph_prefix = make_eph_prefix(env_id, externally_set, hcp_prefix)
+    if hcp_prefix and len(eph_prefix) > MAX_CONFORMANCE_PREFIX_LEN:
+        # Keeps IAM role names within 64 and the OIDC bucket name within 63.
+        parser.error(
+            f"prefix {eph_prefix!r} is longer than {MAX_CONFORMANCE_PREFIX_LEN} characters; "
+            "use a shorter --id or HCP_CONFORMANCE_PREFIX"
+        )
     log.info("Ephemeral prefix: %s (ID: %s)", eph_prefix, env_id)
+    # Hand the prefix to later CI steps (Prow: $SHARED_DIR/eph-prefix, read by
+    # scripts/hypershift-conformance/lib.sh); written before provisioning so it is
+    # there even if provisioning fails.
+    if args.save_regional_state:
+        Path(args.save_regional_state).parent.joinpath("eph-prefix").write_text(eph_prefix + "\n")
 
     # Discover region from config files (override dir takes precedence).
     # For teardown, region is discovered from the ephemeral branch after checkout
@@ -212,6 +266,8 @@ def main():
         override_dir=override_dir,
         provision_overrides=provision_overrides,
         eph_branch_name=args.eph_branch,
+        hypershift_conformance=args.hypershift_conformance,
+        hypershift_operator_image=args.hypershift_operator_image,
     )
 
     try:
@@ -262,7 +318,14 @@ def main():
             log.info("")
             log.info("To tear down this environment, run:")
             log.info("")
-            log.info("    ./ci/ephemeral-provider/main.py --teardown --id %s", env_id)
+            # Same pool, mode and prefix as this provision, so teardown finds the same env.
+            env_prefix = "" if eph_pool == "eph-dev" else f"EPH_POOL={eph_pool} "
+            mode_args = ""
+            if args.hypershift_conformance:
+                if os.environ.get("HCP_CONFORMANCE_PREFIX"):
+                    env_prefix += f"HCP_CONFORMANCE_PREFIX={hcp_prefix} "
+                mode_args = " --hypershift-conformance"
+            log.info("    %s./ci/ephemeral-provider/main.py --teardown --id %s%s", env_prefix, env_id, mode_args)
             log.info("")
     except Exception:
         operation = (

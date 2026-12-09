@@ -25,6 +25,16 @@ git:
   # @used-by git.bootstrap_revision _context
   bootstrap_revision: main
 
+argocd:
+  # @doc argocd.exclude_apps ArgoCD app directories to skip, keyed by cluster type (regional-cluster, management-cluster) or "shared". Empty for normal environments; CI profiles use it to install only the apps they need.
+  # @used-by argocd.exclude_apps argocd-bootstrap/applicationset.yaml.j2
+  exclude_apps: {}
+
+# @doc hypershift_conformance HyperShift conformance mode (ephemeral only; injected by the ephemeral provider for HYPERSHIFT_CONFORMANCE=true, never set in committed config). The RC pipeline creates only DNS and OIDC (no EKS cluster, ArgoCD or Platform API); the MC gets a public API endpoint and only the apps HyperShift needs. See ci/hypershift-conformance/README.md.
+# @used-by hypershift_conformance pipeline-regional-cluster-inputs/terraform.json.j2
+# @used-by hypershift_conformance pipeline-management-cluster-inputs/terraform.json.j2
+hypershift_conformance: false
+
 # @doc deployment_name Logical deployment identifier. Equals aws_region for normal deployments; override in ephemeral/CI to disambiguate multiple deployments in the same region (e.g. "us-east-1-xg4y"). Used for DNS zone naming and resource identification.
 # @used-by deployment_name _context
 # @used-by deployment_name pipeline-management-cluster-inputs/terraform.json.j2
@@ -251,6 +261,9 @@ management_cluster_defaults:
   # @doc management_cluster_defaults.node_expire_after Lifetime of every MC node (platform and HCP slot NodePools) before Karpenter replaces it.
   # @used-by management_cluster_defaults.node_expire_after _context
   node_expire_after: 504h
+  # @doc management_cluster_defaults.hypershift_operator_image Optional HyperShift operator image override (e.g. a PR build), written to the ArgoCD cluster secret and used by the hypershift chart instead of its pinned image. Empty keeps the chart value. Injected by the ephemeral provider from HO_IMAGE.
+  # @used-by management_cluster_defaults.hypershift_operator_image pipeline-management-cluster-inputs/terraform.json.j2
+  hypershift_operator_image: ""
 
 observability:
   pagerduty:
