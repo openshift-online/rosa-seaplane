@@ -180,6 +180,34 @@ tests:
           - labels: 'zoa:identity_bridge_hit_rate{cluster="mc-02"}'
             value: 0.6
 
+  # Break-glass request availability: 4xx does not burn SLI → 1.0 with 8 2xx + 2 4xx.
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="2xx"}'
+        values: "8x10"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="4xx"}'
+        values: "2x10"
+    promql_expr_test:
+      - expr: zoa:bg_request_availability{cluster="mc-bg"}
+        eval_time: 5m
+        exp_samples:
+          - labels: 'zoa:bg_request_availability{cluster="mc-bg"}'
+            value: 1
+
+  # Break-glass activate availability: 9/10 non-5xx = 0.9
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="2xx"}'
+        values: "9x10"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="5xx"}'
+        values: "1x10"
+    promql_expr_test:
+      - expr: zoa:bg_activate_availability{cluster="mc-bg"}
+        eval_time: 5m
+        exp_samples:
+          - labels: 'zoa:bg_activate_availability{cluster="mc-bg"}'
+            value: 0.9
+
   # Reaper last-run recording rule (gap-filled from EMF gauge)
   - interval: 1m
     input_series:
@@ -506,6 +534,104 @@ tests:
               summary: ZOA TA success rate below SLO
               description: ZOA on cluster mc-01 global TA success rate is 10% (target 0.95) for 15m. Check dashboard for per-action breakdown.
               runbook: "1. Open ZOA dashboard → ZOA Trusted Action Executions (Executions by Action & Status). 2. Check ZOA Activity Overview by Scope (kube-api vs aws-api). 3. If a single action is failing: check that action RBAC, timeout, and target resource availability. 4. If many actions fail: likely a shared dependency issue, see ZOAExecutionsTotalFailure runbook. 5. Alert auto-recovers when success rate rises above 0.95."
+
+  # Break-glass activate availability below SLO: 2/10 non-5xx on activate route, >3 total → fires
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-01",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="2xx"}'
+        values: "2x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-01",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="5xx"}'
+        values: "8x20"
+    promql_expr_test:
+      - expr: zoa:bg_activate_availability{cluster="mc-01"}
+        eval_time: 5m
+        exp_samples:
+          - labels: 'zoa:bg_activate_availability{cluster="mc-01"}'
+            value: 1.9999999999999996e-01
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassActivateAvailabilityBelowSLO
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: mc-01
+            exp_annotations:
+              summary: ZOA break-glass activate availability below SLO
+              description: ZOA on cluster mc-01 break-glass activate (POST …/activate) availability is 20% (target 0.99) for 15m.
+              runbook: "1. Open ZOA dashboard → ZOA HTTP API (activate route) and ZOA Break-glass Grant Operations / Activity Overview (GrantCount by step). 2. Focus on 5xx (provision_failed, Dynamo errors). 4xx (409 grant state, 403 mismatch) do not burn this SLI. 3. GrantCount Step=activate by Status for lifecycle context. 4. For kube grants: RBAC provision / token issue. For aws: STS role assumption. 5. Worker expire/GC: see ZOAGCStalled / ZOAGCErrors runbooks if grants expire early. 6. Alert auto-recovers when activate availability rises above 0.99."
+
+  # Break-glass activate SLI healthy (4xx only) → does NOT fire
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-02",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="2xx"}'
+        values: "19x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-02",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="4xx"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassActivateAvailabilityBelowSLO
+        exp_alerts: []
+
+  # Break-glass request availability below SLO: 2/10 non-5xx on POST requests, >3 total → fires
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-01",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="2xx"}'
+        values: "2x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-01",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="5xx"}'
+        values: "8x20"
+    promql_expr_test:
+      - expr: zoa:bg_request_availability{cluster="mc-01"}
+        eval_time: 5m
+        exp_samples:
+          - labels: 'zoa:bg_request_availability{cluster="mc-01"}'
+            value: 1.9999999999999996e-01
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassRequestAvailabilityBelowSLO
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              cluster: mc-01
+            exp_annotations:
+              summary: ZOA break-glass request availability below SLO
+              description: ZOA on cluster mc-01 break-glass request (POST …/requests) availability is 20% (target 0.99) for 15m.
+              runbook: "1. Open ZOA dashboard → ZOA Activity Overview (GrantCount bars) and ZOA HTTP API (POST …/breakglass/{profile}/requests). 2. Focus on 5xx (Dynamo, approve-on-create). 4xx (validation, unknown profile, 409 already active) do not burn this SLI. 3. GrantCount Step=request volume complements HTTP — emits only on 201 with a persisted row. 4. Alert auto-recovers when request availability rises above 0.99."
+
+  # Break-glass request SLI healthy (4xx only) → does NOT fire
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-02",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="2xx"}'
+        values: "19x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-02",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="4xx"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassRequestAvailabilityBelowSLO
+        exp_alerts: []
+
+  # Break-glass request: traffic guard (≤3 total) → no alert even at 100% 5xx
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg-low",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="2xx"}'
+        values: "0x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg-low",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/{profile}/requests",dimension_StatusClass="5xx"}'
+        values: "3x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassRequestAvailabilityBelowSLO
+        exp_alerts: []
+
+  # Break-glass activate: traffic guard (≤3 total) → no alert
+  - interval: 1m
+    input_series:
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg-low",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="2xx"}'
+        values: "1x20"
+      - series: 'aws_zoa_http_request_count_sum{cluster="mc-bg-low",dimension_HandlerMode="api",dimension_RouteTemplate="POST /api/v0/breakglass/requests/{id}/activate",dimension_StatusClass="5xx"}'
+        values: "2x20"
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: ZOABreakglassActivateAvailabilityBelowSLO
+        exp_alerts: []
 
   # API availability below SLO: 80/100 = 0.8 (< 0.99 target), >10 requests → fires
   - interval: 1m
