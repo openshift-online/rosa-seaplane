@@ -114,6 +114,22 @@ resource "aws_ecs_task_definition" "bootstrap" {
           git clone --depth 1 -b "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$REPO_DIR"
           echo "✓ Repository cloned"
 
+          # ROSAENG-76426: package Vector operand and push Helm OCI to account ECR.
+          # Chart.yaml cannot template per-account registry URLs; bootstrap
+          # publishes the pinned operand so Argo CD pulls oci://$ECR_HOST/vector.
+          VECTOR_OPERAND="$REPO_DIR/argocd/config/shared/vector/operand"
+          VECTOR_CHART_VERSION=$(awk '/^version:/{print $2; exit}' "$VECTOR_OPERAND/Chart.yaml")
+          ECR_HOST="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          echo "Packaging Vector Helm chart $VECTOR_CHART_VERSION for $ECR_HOST..."
+          helm package "$VECTOR_OPERAND" -d /tmp
+          aws ecr get-login-password --region "$AWS_REGION" | helm registry login --username AWS --password-stdin "$ECR_HOST"
+          if aws ecr describe-images --repository-name vector --image-ids imageTag="$VECTOR_CHART_VERSION" >/dev/null 2>&1; then
+            echo "✓ Vector chart $VECTOR_CHART_VERSION already in ECR"
+          else
+            helm push "/tmp/vector-${VECTOR_CHART_VERSION}.tgz" "oci://${ECR_HOST}"
+            echo "✓ Pushed Vector chart $VECTOR_CHART_VERSION to $ECR_HOST"
+          fi
+
           # Configure kubectl for EKS
           aws eks update-kubeconfig --name $CLUSTER_NAME
 
@@ -129,13 +145,35 @@ resource "aws_ecs_task_definition" "bootstrap" {
             echo "✓ $ADDON active"
           done
 
+          kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
+
+          # Helm OCI repository secret for account ECR (12h token). CronJob in
+          # the Argo CD wrapper refreshes it; bootstrap always seeds/refreshes
+          # so the first Vector sync does not wait for the CronJob.
+          ECR_PASSWORD=$(aws ecr get-login-password --region "$AWS_REGION")
+          cat <<-HELM_ECR_EOF | kubectl apply -f -
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: helm-ecr
+            namespace: argocd
+            labels:
+              argocd.argoproj.io/secret-type: repository
+          stringData:
+            url: "$ECR_HOST"
+            name: ecr-helm
+            type: helm
+            enableOCI: "true"
+            username: AWS
+            password: "$ECR_PASSWORD"
+          HELM_ECR_EOF
+          unset ECR_PASSWORD
+          echo "✓ Argo CD Helm OCI secret helm-ecr applied"
+
           # Preserve the previous guard: static clusters may already have Argo CD
           # resources that bootstrap must not try to adopt or reconcile.
           if ! kubectl get deployment argocd-server -n argocd 2>/dev/null; then
             echo "Installing ArgoCD from repo chart..."
-
-            # Create argocd namespace
-            kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
             # registry.redhat.io pull secret before Helm installs Argo CD images.
             aws ssm get-parameter --name /infra/pull-secret --with-decryption \
@@ -163,6 +201,8 @@ resource "aws_ecs_task_definition" "bootstrap" {
               --namespace argocd \
               --values "$ARGOCD_VALUES" \
               --set pullSecret.externalSecret.enabled=false \
+              --set global.aws_region="$AWS_REGION" \
+              --set global.aws_account_id="$AWS_ACCOUNT_ID" \
               --set argo-cd.redisSecretInit.enabled=true \
               --set-string 'argo-cd.controller.annotations.argocd\.argoproj\.io/tracking-id=argocd:argoproj.io/Application:argocd/argocd' \
               --set-string 'argo-cd.server.annotations.argocd\.argoproj\.io/tracking-id=argocd:argoproj.io/Application:argocd/argocd' \

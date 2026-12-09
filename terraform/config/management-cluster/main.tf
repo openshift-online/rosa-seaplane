@@ -177,6 +177,17 @@ module "ecr_creds_sync" {
 }
 
 # =============================================================================
+# Helm chart ECR (ROSAENG-76426 Vector OCI pilot)
+# =============================================================================
+module "helm_chart_ecr" {
+  source = "../../modules/helm-chart-ecr"
+
+  cluster_id       = var.management_id
+  eks_cluster_name = module.management_cluster.cluster_name
+  environment      = var.environment
+}
+
+# =============================================================================
 # HyperShift OIDC (Private S3 + CloudFront + Pod Identity)
 # =============================================================================
 

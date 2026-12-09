@@ -185,12 +185,12 @@ All logs are stored under a single Loki tenant. Cluster identity is enforced at 
 | App (`argocd/config/`)      | Cluster | Chart                                        | Purpose                                                                   |
 | --------------------------- | ------- | -------------------------------------------- | ------------------------------------------------------------------------- |
 | `regional-cluster/loki/`    | RC      | `grafana/loki` v7.0.0 (Kustomize helmCharts) | Loki Distributed + platform templates (SA, TGB, PDB)                      |
-| `shared/vector/`            | RC + MC | `vector/vector` v0.52.0 (subchart)           | Shared collector chart; overlays select local Loki or sigv4-proxy routing |
+| `shared/vector/`            | RC + MC | `vector/vector` v0.52.0 (Helm OCI in account ECR) | Shared collector chart; overlays select local Loki or sigv4-proxy routing |
 | `regional-cluster/grafana/` | RC      | (existing)                                   | Logging dashboards in `dashboards/logging/`                               |
 
 ### Helm Chart Structure
 
-Vector uses an upstream chart as a subchart dependency. Loki vendors grafana/loki the same way as cert-manager (`loki-chart/` + Kustomize `helmCharts` and command patches):
+Vector (ROSAENG-76426) keeps the operand in git (`operand/`) for zero-egress bootstrap, then ECS bootstrap `helm package` + `helm push`es it to the account ECR as Helm OCI. The wrapper renders a child Application whose `repoURL` is templated with `global.aws_account_id`. Loki vendors grafana/loki the same way as cert-manager (`loki-chart/` + Kustomize `helmCharts` and command patches):
 
 ```text
 argocd/config/regional-cluster/loki/
@@ -206,15 +206,15 @@ argocd/config/regional-cluster/loki/
     └── _helpers.tpl             # Shared labels
 
 argocd/config/shared/vector/
-├── Chart.yaml                    # depends on vector/vector v0.52.0
-├── Chart.lock                    # shared dependency lock
-├── charts/vector-0.52.0.tgz      # vendored chart dependency
+├── Chart.yaml                    # wrapper only (no Helm dependencies)
+├── operand/                      # Vector 0.52.0 source; bootstrap pushes OCI to ECR
 ├── values.yaml                   # common RHOBS-aligned collector configuration
 ├── values-regional-cluster.yaml  # local Loki sink
 ├── values-management-cluster.yaml # sigv4-proxy sink and proxy settings
 └── templates/
     ├── namespace.yaml
     ├── pull-secret.yaml
+    ├── oci-application.yaml      # child Application → account ECR Helm OCI
     └── management/
         ├── serviceaccount.yaml        # sigv4-proxy SA (Pod Identity)
         ├── sigv4-proxy-deployment.yaml

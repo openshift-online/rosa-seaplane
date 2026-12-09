@@ -3,8 +3,15 @@ global:
   cluster_type: ""
   environment: ""
   aws_region: ""
+  aws_account_id: ""
   cluster_name: ""
   rhobs_api_url: ""
+
+# ROSAENG-76426: operand chart pushed to account ECR as Helm OCI.
+# Must match argocd/config/shared/vector/operand/Chart.yaml.
+operand:
+  chart: vector
+  version: "0.52.0"
 
 # =====================================================================
 # Upstream vector/vector subchart values
@@ -121,8 +128,8 @@ vector:
 
   # ── Vector pipeline configuration ──────────────────────────────────────
   # Replaces chart defaults entirely. Aligned with RHOBS CLF patterns.
-  # NOTE: customConfig is processed via Helm tpl within the subchart scope.
-  # Only .Values.global.* is accessible (Helm propagates globals to subcharts).
+  # NOTE: customConfig is processed via Helm tpl in the operand chart.
+  # The child Application must pass global into valuesObject.
   customConfig:
     data_dir: /vector-data-dir
 

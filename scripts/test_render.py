@@ -2232,6 +2232,50 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
+    def test_vector_wrapper_uses_account_ecr_helm_oci(self):
+        vector = REAL_ARGOCD_CONFIG_DIR / "shared/vector"
+        wrapper = load_yaml(vector / "Chart.yaml")
+        operand = load_yaml(vector / "operand/Chart.yaml")
+        values = load_yaml(vector / "values.yaml")
+        oci_app = (vector / "templates/oci-application.yaml").read_text()
+        bootstrap = (PROJECT_ROOT / "terraform/modules/ecs-bootstrap/main.tf").read_text()
+        bootstrap_iam = (PROJECT_ROOT / "terraform/modules/ecs-bootstrap/iam.tf").read_text()
+        rc_tf = (PROJECT_ROOT / "terraform/config/regional-cluster/main.tf").read_text()
+        mc_tf = (PROJECT_ROOT / "terraform/config/management-cluster/main.tf").read_text()
+        argocd_values = load_yaml(
+            REAL_ARGOCD_CONFIG_DIR / "shared/argocd/values.yaml"
+        )
+        ecr_login = (
+            REAL_ARGOCD_CONFIG_DIR / "shared/argocd/templates/ecr-helm-login.yaml"
+        ).read_text()
+        makefile = (PROJECT_ROOT / "Makefile").read_text()
+
+        assert "dependencies" not in wrapper or not wrapper.get("dependencies")
+        assert not (vector / "Chart.lock").exists()
+        assert not (vector / "charts").exists()
+        assert operand["name"] == "vector"
+        assert operand["version"] == values["operand"]["version"] == "0.52.0"
+        assert values["operand"]["chart"] == "vector"
+        assert "dkr.ecr" in oci_app
+        assert "chart: {{ .Values.operand.chart | quote }}" in oci_app
+        assert 'name: vector-operand' in oci_app
+        assert "helm package" in bootstrap
+        assert "helm push" in bootstrap
+        assert "oci://${ECR_HOST}" in bootstrap
+        assert "name: helm-ecr" in bootstrap
+        assert "argocd.argoproj.io/secret-type: repository" in bootstrap
+        assert "ECRPushVectorChart" in bootstrap_iam
+        assert 'repository/vector' in bootstrap_iam
+        assert 'source = "../../modules/helm-chart-ecr"' in rc_tf
+        assert 'source = "../../modules/helm-chart-ecr"' in mc_tf
+        assert argocd_values["ecrHelmLogin"]["enabled"] is True
+        assert argocd_values["ecrHelmLogin"]["repositorySecretName"] == "helm-ecr"
+        assert "kind: CronJob" in ecr_login
+        assert "argocd-ecr-helm-login" in ecr_login
+        assert "ecr get-login-password" in ecr_login
+        assert "initContainers:" in ecr_login
+        assert "--set-string global.aws_account_id=123456789012" in makefile
+
     def test_monitoring_kustomize_presync_hooks_and_argo_managed_crds(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
@@ -2292,6 +2336,8 @@ class TestMainIntegration:
             in bootstrap
         )
         assert "--set pullSecret.externalSecret.enabled=false" in bootstrap
+        assert '--set global.aws_region="$AWS_REGION"' in bootstrap
+        assert '--set global.aws_account_id="$AWS_ACCOUNT_ID"' in bootstrap
         assert (
             "if ! kubectl get deployment argocd-server -n argocd 2>/dev/null; then"
             in bootstrap

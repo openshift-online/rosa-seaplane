@@ -971,3 +971,14 @@ module "loki_infrastructure" {
   loki_namespace       = var.loki_namespace
   loki_service_account = var.loki_service_account
 }
+
+# =============================================================================
+# Helm chart ECR (ROSAENG-76426 Vector OCI pilot)
+# =============================================================================
+module "helm_chart_ecr" {
+  source = "../../modules/helm-chart-ecr"
+
+  cluster_id       = var.regional_id
+  eks_cluster_name = module.regional_cluster.cluster_name
+  environment      = var.environment
+}

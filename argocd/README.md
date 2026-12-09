@@ -90,6 +90,8 @@ make helm-deps CHART=argocd/config/shared/argocd   # or make helm-deps for every
 
 Commit the lock and tgz. `make check-helm-locks` (also in `make pre-push`) fails if they drift. Cert-manager (`jetstack-chart/`) and Loki (`loki-chart/`) vendor the operand that way and Kustomize applies the Red Hat command patches.
 
+Vector (ROSAENG-76426) is the Helm OCI exception: `operand/` is packaged at ECS bootstrap and pushed to the account ECR repository `vector`. The wrapper has no `dependencies:` / `Chart.lock`. A child Application pulls `oci://<account>.dkr.ecr.<region>.amazonaws.com/vector`. Do not `helm-pull` from helm.vector.dev at cluster runtime.
+
 ## How It Works
 
 ArgoCD uses a **Matrix Generator** pattern combining a Git Generator (discovers Helm charts) with a Cluster Generator (reads cluster identity). Charts are sourced from either a pinned commit hash or the current git revision, while rendered values always come from the latest revision.
