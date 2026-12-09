@@ -103,10 +103,9 @@ ensure_image() {
     fi
 }
 
-# Ephemeral account pool: an explicit EPH_POOL (eph-dev or eph-ci), otherwise
-# eph-dev. Nothing is inferred from the environment (no BUILD_ID / OPENSHIFT_CI
-# detection): CI sets EPH_POOL=eph-ci explicitly. Must match resolve_eph_pool in
-# scripts/render.py. See "Account pool (EPH_POOL)" in
+# Ephemeral account pool for local runs: an explicit EPH_POOL (eph-dev or eph-ci),
+# otherwise eph-dev. (In Prow, main.py and render.py also map BUILD_ID without
+# EPH_POOL to eph-ci.) See "Account pool (EPH_POOL)" in
 # ci/hypershift-conformance/README.md.
 resolve_eph_pool() {
     EPH_POOL="${EPH_POOL:-eph-dev}"

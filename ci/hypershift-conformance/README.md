@@ -108,12 +108,11 @@ RC, MC, customer and DNS shard accounts, and its own DNS domain.
 | `eph-ci`            | `infra/accounts/eph-ci/terragrunt-accounts.json`  | `rosa-hyperfleet-eph-ci-admin`  | `eph-ci0.rosa.devshift.org`  |
 
 The pool is resolved once, at provision time: an explicit `EPH_POOL` (`eph-dev` or `eph-ci`;
-anything else fails), otherwise `eph-dev`. Nothing is inferred from the environment: Prow is not
-auto-detected (`OPENSHIFT_CI` and `BUILD_ID` are ignored).
+anything else fails); otherwise `eph-ci` when `BUILD_ID` is set (Prow), otherwise `eph-dev`.
 
 - **Local runs default to `eph-dev`.** Pass `EPH_POOL=eph-ci` to use the CI accounts.
-- **Prow:** the step registry exports `EPH_POOL=eph-ci`. A CI job that doesn't set it lands in
-  `eph-dev`.
+- **Prow:** jobs land in `eph-ci` through `BUILD_ID`, as before `EPH_POOL` existed; a step can
+  also set `EPH_POOL` explicitly.
 - **The pool is pinned per environment.** It is recorded as `POOL=` in `.ephemeral-envs`, and
   `ephemeral-provision-resume`, `ephemeral-teardown` and the `ephemeral-hc-eks-*` targets reuse it. A
   different explicit `EPH_POOL` for an existing ID is rejected.

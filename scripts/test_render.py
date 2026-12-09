@@ -47,7 +47,7 @@ REAL_TEMPLATES_DIR = PROJECT_ROOT / "config" / "templates"
 REAL_ARGOCD_CONFIG_DIR = PROJECT_ROOT / "argocd" / "config"
 
 
-# EPH_POOL selects the eph-ci pool (CI mode); BUILD_ID must not. Tests opt in explicitly.
+# EPH_POOL (or BUILD_ID without EPH_POOL) selects the eph-ci pool. Tests opt in explicitly.
 @pytest.fixture(autouse=True)
 def _no_ci_build_id(monkeypatch):
     monkeypatch.delenv("BUILD_ID", raising=False)
@@ -796,8 +796,10 @@ class TestBuildContext:
             ({"EPH_POOL": "eph-ci"}, "xg4y", True),
             ({"EPH_POOL": "eph-dev"}, "xg4y", False),
             ({}, "xg4y", False),
-            # No implicit CI detection: BUILD_ID alone stays in eph-dev.
-            ({"BUILD_ID": "prow-123"}, "xg4y", False),
+            # Prow without EPH_POOL (BUILD_ID only): eph-ci, as before EPH_POOL.
+            ({"BUILD_ID": "prow-123"}, "xg4y", True),
+            # An explicit EPH_POOL wins over BUILD_ID.
+            ({"BUILD_ID": "prow-123", "EPH_POOL": "eph-dev"}, "xg4y", False),
             # Committed renders (no prefix) never switch, whatever the pool.
             ({"EPH_POOL": "eph-ci"}, "", False),
         ],

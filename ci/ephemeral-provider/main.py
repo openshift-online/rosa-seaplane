@@ -171,9 +171,10 @@ def main():
     if args.resume and args.resync:
         parser.error("--resume uses --resync-before-resume, not --resync")
 
-    # Account pool: explicit EPH_POOL, otherwise eph-dev (no implicit CI detection).
-    # render.py reads it from the environment; validate early for a clear error.
-    eph_pool = os.environ.get("EPH_POOL") or "eph-dev"
+    # Account pool: explicit EPH_POOL; otherwise eph-ci when BUILD_ID is set (Prow
+    # jobs that don't set EPH_POOL yet, the behaviour before EPH_POOL), else eph-dev.
+    # Exported so render.py sees the same value; validated early for a clear error.
+    eph_pool = os.environ.get("EPH_POOL") or ("eph-ci" if os.environ.get("BUILD_ID") else "eph-dev")
     if eph_pool not in ("eph-dev", "eph-ci"):
         parser.error(f"EPH_POOL must be eph-dev or eph-ci (got: {eph_pool!r})")
     os.environ["EPH_POOL"] = eph_pool

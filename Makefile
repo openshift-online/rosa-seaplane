@@ -229,7 +229,7 @@ REPO   ?= openshift-online/rosa-seaplane
 BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD)
 
 # Passed through to every ephemeral-* target (empty = unset):
-#   EPH_POOL=eph-dev|eph-ci       account pool; default eph-dev, CI sets eph-ci explicitly
+#   EPH_POOL=eph-dev|eph-ci       account pool; default eph-dev (Prow: eph-ci via BUILD_ID)
 #   HYPERSHIFT_CONFORMANCE=true   RC creates only DNS + OIDC, MC is public with HyperShift only
 #   HO_IMAGE=<image>              optional HyperShift operator image override
 #   HCP_CONFORMANCE_PREFIX=<p>    conformance environment names, eph-<p>-<ID>

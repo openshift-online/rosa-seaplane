@@ -372,14 +372,12 @@ EPH_POOLS = ("eph-dev", "eph-ci")
 
 
 def resolve_eph_pool() -> str:
-    """Ephemeral account pool from EPH_POOL: an explicit value, otherwise eph-dev.
-
-    Nothing is inferred from the environment (no BUILD_ID / OPENSHIFT_CI
-    detection): CI sets EPH_POOL=eph-ci explicitly. Must match
-    resolve_eph_pool in scripts/dev/env-common.sh. See "Account pool
+    """Ephemeral account pool: an explicit EPH_POOL; otherwise eph-ci when BUILD_ID
+    is set (Prow jobs that don't set EPH_POOL yet, the behaviour before EPH_POOL);
+    otherwise eph-dev. Must match ci/ephemeral-provider/main.py. See "Account pool
     (EPH_POOL)" in ci/hypershift-conformance/README.md.
     """
-    pool = os.environ.get("EPH_POOL") or "eph-dev"
+    pool = os.environ.get("EPH_POOL") or ("eph-ci" if os.environ.get("BUILD_ID") else "eph-dev")
     if pool not in EPH_POOLS:
         raise ValueError(f"EPH_POOL must be one of {', '.join(EPH_POOLS)} (got: {pool!r})")
     return pool
