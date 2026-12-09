@@ -451,6 +451,9 @@ module "rhobs_api_gateway" {
 
   # Method-level observability
   metrics_enabled = var.rhobs_apigw_metrics_enabled
+
+  # RHOBS stage access logs need API Gateway account CloudWatch role (platform module).
+  depends_on = [module.api_gateway]
 }
 
 # =============================================================================
