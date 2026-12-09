@@ -22,6 +22,8 @@ seaplane-api:
   app:
     args:
       defaultClusterExpiration: 24h
+    image:
+      tag: 25774be859e6aa1d010b5a08ec608daa18e49996@sha256:84861ecb449ef5efeee64acb3056d344cb8e915bfde8304c7382e44ccd033614
   limits:
     maxRequestBodyBytes: 10485760
     maxRequestHeaderBytes: 16384
