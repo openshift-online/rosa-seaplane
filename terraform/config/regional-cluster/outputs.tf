@@ -5,54 +5,54 @@
 # Cluster identification
 output "cluster_name" {
   description = "EKS cluster name"
-  value       = module.regional_cluster.cluster_name
+  value       = one(module.regional_cluster[*].cluster_name)
 }
 
 output "cluster_arn" {
   description = "EKS cluster ARN"
-  value       = module.regional_cluster.cluster_arn
+  value       = one(module.regional_cluster[*].cluster_arn)
 }
 
 output "cluster_endpoint" {
   description = "EKS cluster API server endpoint"
-  value       = module.regional_cluster.cluster_endpoint
+  value       = one(module.regional_cluster[*].cluster_endpoint)
 }
 
 output "cluster_certificate_authority_data" {
   description = "Base64 encoded certificate data for kubectl"
-  value       = module.regional_cluster.cluster_certificate_authority_data
+  value       = one(module.regional_cluster[*].cluster_certificate_authority_data)
   sensitive   = true
 }
 
 # Networking
 output "vpc_id" {
   description = "VPC ID where cluster is deployed"
-  value       = module.vpc.vpc_id
+  value       = one(module.vpc[*].vpc_id)
 }
 
 output "private_subnets" {
   description = "Private subnet IDs where worker nodes are deployed"
-  value       = module.vpc.private_subnet_ids
+  value       = one(module.vpc[*].private_subnet_ids)
 }
 
 output "vpc_cidr" {
   description = "VPC CIDR block"
-  value       = module.vpc.vpc_cidr
+  value       = one(module.vpc[*].vpc_cidr)
 }
 
 output "cluster_security_group_id" {
   description = "EKS cluster security group ID"
-  value       = module.vpc.cluster_security_group_id
+  value       = one(module.vpc[*].cluster_security_group_id)
 }
 
 output "seaplane_db_security_group_id" {
   description = "Seaplane DB RDS security group ID"
-  value       = module.seaplane_db.security_group_id
+  value       = one(module.seaplane_db[*].security_group_id)
 }
 
 output "node_security_group_id" {
   description = "EKS node/pod security group ID (Auto Mode primary SG)"
-  value       = module.regional_cluster.node_security_group_id
+  value       = one(module.regional_cluster[*].node_security_group_id)
 }
 
 # =============================================================================
@@ -61,27 +61,27 @@ output "node_security_group_id" {
 
 output "ecs_cluster_arn" {
   description = "ECS cluster ARN for bootstrap tasks"
-  value       = module.ecs_bootstrap.ecs_cluster_arn
+  value       = one(module.ecs_bootstrap[*].ecs_cluster_arn)
 }
 
 output "ecs_cluster_name" {
   description = "ECS cluster name for bootstrap tasks"
-  value       = module.ecs_bootstrap.ecs_cluster_name
+  value       = one(module.ecs_bootstrap[*].ecs_cluster_name)
 }
 
 output "ecs_task_definition_arn" {
   description = "ECS task definition ARN for bootstrap execution"
-  value       = module.ecs_bootstrap.task_definition_arn
+  value       = one(module.ecs_bootstrap[*].task_definition_arn)
 }
 
 output "bootstrap_log_group_name" {
   description = "CloudWatch log group name for bootstrap operations"
-  value       = module.ecs_bootstrap.log_group_name
+  value       = one(module.ecs_bootstrap[*].log_group_name)
 }
 
 output "bootstrap_security_group_id" {
   description = "Security group ID for bootstrap ECS tasks"
-  value       = module.ecs_bootstrap.bootstrap_security_group_id
+  value       = one(module.ecs_bootstrap[*].bootstrap_security_group_id)
 }
 
 # =============================================================================
@@ -90,12 +90,12 @@ output "bootstrap_security_group_id" {
 
 output "repository_url" {
   description = "Git repository URL for cluster configuration"
-  value       = module.ecs_bootstrap.repository_url
+  value       = one(module.ecs_bootstrap[*].repository_url)
 }
 
 output "repository_branch" {
   description = "Git branch for cluster configuration"
-  value       = module.ecs_bootstrap.repository_branch
+  value       = one(module.ecs_bootstrap[*].repository_branch)
 }
 
 # =============================================================================
@@ -104,32 +104,32 @@ output "repository_branch" {
 
 output "bastion_ecs_cluster_name" {
   description = "ECS cluster name for bastion tasks"
-  value       = var.enable_bastion ? module.bastion[0].ecs_cluster_name : null
+  value       = one(module.bastion[*].ecs_cluster_name)
 }
 
 output "bastion_log_group_name" {
   description = "CloudWatch log group name for bastion logs"
-  value       = var.enable_bastion ? module.bastion[0].log_group_name : null
+  value       = one(module.bastion[*].log_group_name)
 }
 
 output "bastion_run_task_command" {
   description = "AWS CLI command to start a bastion task"
-  value       = var.enable_bastion ? module.bastion[0].run_task_command : null
+  value       = one(module.bastion[*].run_task_command)
 }
 
 output "bastion_exec_command_template" {
   description = "AWS CLI command template to connect to a running bastion (replace <TASK_ID>)"
-  value       = var.enable_bastion ? module.bastion[0].exec_command_template : null
+  value       = one(module.bastion[*].exec_command_template)
 }
 
 output "bastion_ssm_port_forward_template" {
   description = "AWS CLI command template for SSM port forwarding (replace <TASK_ID> and <RUNTIME_ID>)"
-  value       = var.enable_bastion ? module.bastion[0].ssm_port_forward_template : null
+  value       = one(module.bastion[*].ssm_port_forward_template)
 }
 
 output "log_collector_task_family" {
   description = "Family name of the log-collector task definition"
-  value       = var.enable_bastion ? module.bastion[0].log_collector_task_family : null
+  value       = one(module.bastion[*].log_collector_task_family)
 }
 
 # =============================================================================
@@ -138,47 +138,47 @@ output "log_collector_task_family" {
 
 output "api_gateway_invoke_url" {
   description = "API Gateway invoke URL for testing"
-  value       = module.api_gateway.invoke_url
+  value       = one(module.api_gateway[*].invoke_url)
 }
 
 output "api_gateway_id" {
   description = "API Gateway REST API ID"
-  value       = module.api_gateway.api_gateway_id
+  value       = one(module.api_gateway[*].api_gateway_id)
 }
 
 output "api_target_group_arn" {
   description = "Target group ARN for TargetGroupBinding in Kubernetes"
-  value       = module.api_gateway.target_group_arn
+  value       = one(module.api_gateway[*].target_group_arn)
 }
 
 output "thanos_target_group_arn" {
   description = "Target group ARN for Thanos Receive TargetGroupBinding (dedicated RHOBS ALB)"
-  value       = module.rhobs_api_gateway.thanos_receive_target_group_arn
+  value       = one(module.rhobs_api_gateway[*].thanos_receive_target_group_arn)
 }
 
 output "thanos_query_target_group_arn" {
   description = "Target group ARN for Thanos Query Frontend TargetGroupBinding (dedicated RHOBS ALB)"
-  value       = module.rhobs_api_gateway.thanos_query_target_group_arn
+  value       = one(module.rhobs_api_gateway[*].thanos_query_target_group_arn)
 }
 
 output "rhobs_api_url" {
   description = "RHOBS API Gateway invoke URL (used for both MC remote_write and Thanos Query)"
-  value       = module.rhobs_api_gateway.invoke_url
+  value       = one(module.rhobs_api_gateway[*].invoke_url)
 }
 
 output "api_alb_dns_name" {
   description = "Internal ALB DNS name"
-  value       = module.api_gateway.alb_dns_name
+  value       = one(module.api_gateway[*].alb_dns_name)
 }
 
 output "api_alb_security_group_id" {
   description = "ALB security group ID"
-  value       = module.api_gateway.alb_security_group_id
+  value       = one(module.api_gateway[*].alb_security_group_id)
 }
 
 output "api_test_command" {
   description = "awscurl command to test the API"
-  value       = module.api_gateway.test_command
+  value       = one(module.api_gateway[*].test_command)
 }
 
 # =============================================================================
@@ -208,12 +208,12 @@ output "dns_zone_operator_role_arn" {
 
 output "api_domain_name" {
   description = "Custom domain name for the API (e.g. api.us-east-1.int0.rosa.devshift.net)"
-  value       = module.api_gateway.api_domain_name
+  value       = one(module.api_gateway[*].api_domain_name)
 }
 
 output "api_domain_regional_domain_name" {
   description = "API Gateway regional domain name — target for DNS alias/CNAME"
-  value       = module.api_gateway.api_domain_regional_domain_name
+  value       = one(module.api_gateway[*].api_domain_regional_domain_name)
 }
 
 # =============================================================================
@@ -222,33 +222,33 @@ output "api_domain_regional_domain_name" {
 
 output "seaplane_operator_role_arn" {
   description = "IAM role ARN for seaplane-operator (Pod Identity)"
-  value       = aws_iam_role.seaplane_operator.arn
+  value       = one(aws_iam_role.seaplane_operator[*].arn)
 }
 
 output "seaplane_db_endpoint" {
   description = "Seaplane DB RDS endpoint (host:port)"
-  value       = module.seaplane_db.endpoint
+  value       = one(module.seaplane_db[*].endpoint)
 }
 
 output "seaplane_db_dsn_secret_arn" {
   description = "ARN of the Secrets Manager secret containing the PostgreSQL DSN"
-  value       = module.seaplane_db.dsn_secret_arn
+  value       = one(module.seaplane_db[*].dsn_secret_arn)
 }
 
 output "seaplane_db_dsn_secret_name" {
   description = "Name of the Secrets Manager secret containing the PostgreSQL DSN"
-  value       = module.seaplane_db.dsn_secret_name
+  value       = one(module.seaplane_db[*].dsn_secret_name)
 }
 
 # ElastiCache Valkey
 output "seaplane_redis_endpoint" {
   description = "ElastiCache Valkey endpoint for rate limiting (null if disabled)"
-  value       = var.enable_rate_limit_redis ? module.elasticache_valkey[0].endpoint : null
+  value       = one(module.elasticache_valkey[*].endpoint)
 }
 
 output "seaplane_redis_port" {
   description = "ElastiCache Valkey port (null if disabled)"
-  value       = var.enable_rate_limit_redis ? module.elasticache_valkey[0].port : null
+  value       = one(module.elasticache_valkey[*].port)
 }
 
 # =============================================================================
@@ -257,7 +257,7 @@ output "seaplane_redis_port" {
 
 output "cloudwatch_exporter_role_arn" {
   description = "IAM role ARN for CloudWatch Exporter (Pod Identity)"
-  value       = module.cloudwatch_exporter.role_arn
+  value       = one(module.cloudwatch_exporter[*].role_arn)
 }
 
 # =============================================================================
@@ -294,7 +294,7 @@ output "oidc_writer_role_arn" {
 # =============================================================================
 output "thanos_helm_values" {
   description = "Helm values for Thanos Receiver chart (use with -f flag)"
-  value       = module.thanos_infrastructure.helm_values
+  value       = one(module.thanos_infrastructure[*].helm_values)
 }
 
 # =============================================================================
@@ -303,17 +303,17 @@ output "thanos_helm_values" {
 
 output "loki_kms_key_arn" {
   description = "KMS key ARN for Loki S3 SSE-KMS encryption"
-  value       = module.loki_infrastructure.kms_key_arn
+  value       = one(module.loki_infrastructure[*].kms_key_arn)
 }
 
 output "loki_distributor_target_group_arn" {
   description = "Target group ARN for Loki Distributor TargetGroupBinding (dedicated RHOBS ALB)"
-  value       = module.rhobs_api_gateway.loki_distributor_target_group_arn
+  value       = one(module.rhobs_api_gateway[*].loki_distributor_target_group_arn)
 }
 
 output "loki_query_frontend_target_group_arn" {
   description = "Target group ARN for Loki Query Frontend TargetGroupBinding (dedicated RHOBS ALB)"
-  value       = module.rhobs_api_gateway.loki_query_frontend_target_group_arn
+  value       = one(module.rhobs_api_gateway[*].loki_query_frontend_target_group_arn)
 }
 
 # =============================================================================
@@ -356,62 +356,62 @@ output "sre_domain" {
 
 output "zoa_table_name" {
   description = "DynamoDB table name for ZOA executions"
-  value       = module.zoa.table_name
+  value       = one(module.zoa[*].table_name)
 }
 
 output "zoa_audit_table_name" {
   description = "DynamoDB table name for ZOA audit log"
-  value       = module.zoa.audit_table_name
+  value       = one(module.zoa[*].audit_table_name)
 }
 
 output "zoa_sessions_table_name" {
   description = "DynamoDB table name for ZOA boundary sessions (single table in RC, all clusters)"
-  value       = module.zoa.sessions_table_name
+  value       = one(module.zoa[*].sessions_table_name)
 }
 
 output "zoa_breakglass_table_name" {
   description = "DynamoDB table name for ZOA break-glass requests (single table in RC, all clusters)"
-  value       = module.zoa.breakglass_table_name
+  value       = one(module.zoa[*].breakglass_table_name)
 }
 
 output "zoa_bucket_name" {
   description = "S3 bucket name for ZOA outputs"
-  value       = module.zoa.bucket_name
+  value       = one(module.zoa[*].bucket_name)
 }
 
 output "zoa_bucket_arn" {
   description = "S3 bucket ARN for ZOA outputs (used by MC Pod Identity)"
-  value       = module.zoa.bucket_arn
+  value       = one(module.zoa[*].bucket_arn)
 }
 
 output "zoa_kms_key_arn" {
   description = "KMS key ARN for ZOA encryption (used by MC Pod Identity for S3 SSE-KMS)"
-  value       = module.zoa.kms_key_arn
+  value       = one(module.zoa[*].kms_key_arn)
 }
 
 output "zoa_uploader_role_arn" {
   description = "ARN of the ZOA uploader role (MC Lambdas assume this for scoped S3 creds)"
-  value       = module.zoa.uploader_role_arn
+  value       = one(module.zoa[*].uploader_role_arn)
 }
 
 output "zoa_data_access_role_arn" {
   description = "ARN of the ZOA data-access role (MC Lambdas assume this for cross-account DynamoDB+S3)"
-  value       = module.zoa.data_access_role_arn
+  value       = one(module.zoa[*].data_access_role_arn)
 }
 
 output "zoa_lambda_ecr_url" {
   description = "ECR repository URL for ZOA Lambda (MC appends tag for cross-account pull)"
-  value       = module.zoa.lambda_ecr_url
+  value       = one(module.zoa[*].lambda_ecr_url)
 }
 
 output "zoa_access_lambda_role_arn" {
   description = "ARN of the ZOA Access Lambda execution role (MC boundary IAM trusts this for cross-account ECS)"
-  value       = module.zoa_lambda.access_lambda_role_arn
+  value       = one(module.zoa_lambda[*].access_lambda_role_arn)
 }
 
 output "zoa_api_function_url" {
   description = "Function URL for the ZOA API Lambda (used by ZOA boundary tasks and CLI)"
-  value       = module.zoa_lambda.api_function_url
+  value       = one(module.zoa_lambda[*].api_function_url)
 }
 
 output "deployment_name" {

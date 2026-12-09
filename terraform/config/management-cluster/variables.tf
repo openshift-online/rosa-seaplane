@@ -58,6 +58,35 @@ variable "enable_bastion" {
   default     = false
 }
 
+variable "hypershift_conformance" {
+  description = "HyperShift conformance mode (ephemeral only, set by the ephemeral provider for HYPERSHIFT_CONFORMANCE=true): skip RC integrations (ZOA, kube-applier, metrics/log forwarding, RC Grafana/YACE). See ci/hypershift-conformance/README.md."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.hypershift_conformance || var.environment == "ephemeral"
+    error_message = "hypershift_conformance is only supported for ephemeral environments."
+  }
+}
+
+variable "endpoint_public_access" {
+  description = "Expose the MC EKS API endpoint publicly (in addition to the private endpoint). Set by the HyperShift conformance mode only; production MCs stay fully private."
+  type        = bool
+  default     = false
+}
+
+variable "public_access_cidrs" {
+  description = "CIDRs allowed to reach the public EKS API endpoint when endpoint_public_access is true."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
+variable "hypershift_operator_image" {
+  description = "Optional HyperShift operator image override (e.g. a PR build). Empty keeps the hypershift chart value."
+  type        = string
+  default     = ""
+}
+
 variable "enable_ecr_creds_sync" {
   description = "Enable the ecr-creds-sync Pod Identity role and association. Required when zero-egress ECR mirroring is active so the controller can call ecr:GetAuthorizationToken."
   type        = bool
@@ -124,8 +153,8 @@ variable "zoa_lambda_ecr_url" {
   type        = string
 
   validation {
-    condition     = var.zoa_lambda_ecr_url != ""
-    error_message = "zoa_lambda_ecr_url must be set from regional cluster outputs; Seaplane always deploys the full ZOA stack on MC."
+    condition     = var.hypershift_conformance || var.zoa_lambda_ecr_url != ""
+    error_message = "zoa_lambda_ecr_url must be set from regional cluster outputs; Seaplane always deploys the full ZOA stack on MC (except in HyperShift conformance mode)."
   }
 }
 
@@ -204,8 +233,8 @@ variable "zoa_boundary_image" {
   type        = string
 
   validation {
-    condition     = var.zoa_boundary_image != ""
-    error_message = "zoa_boundary_image must be set; Seaplane always deploys the full ZOA stack."
+    condition     = var.hypershift_conformance || var.zoa_boundary_image != ""
+    error_message = "zoa_boundary_image must be set; Seaplane always deploys the full ZOA stack (except in HyperShift conformance mode)."
   }
 }
 

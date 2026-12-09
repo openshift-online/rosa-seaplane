@@ -1,13 +1,127 @@
-# ZOA Lambda was previously optional via count on module.zoa_lambda (integration/stage
-# state may still use module.zoa_lambda[0].*). #853 removed count so the module is
-# always provisioned; this block renames state addresses without destroy/create in AWS.
-moved {
-  from = module.zoa_lambda[0]
-  to   = module.zoa_lambda
-}
-
 # Environments that created disposable authz tables keep them across the rename.
 moved {
   from = module.ephemeral_authz_tables
   to   = module.authz_tables
+}
+
+# HyperShift conformance mode (local.create_cluster) put count on everything that
+# needs the RC EKS cluster or Platform API. These blocks rename existing state
+# addresses (X -> X[0]) without destroy/create in AWS.
+#
+# module.zoa_lambda: #853 removed its count (module.zoa_lambda[0] -> module.zoa_lambda);
+# that block is replaced by the reverse below. States still at module.zoa_lambda[0]
+# already match the new address; Terraform rejects keeping both (cycle).
+moved {
+  from = module.vpc
+  to   = module.vpc[0]
+}
+
+moved {
+  from = module.regional_cluster
+  to   = module.regional_cluster[0]
+}
+
+moved {
+  from = module.ecs_bootstrap
+  to   = module.ecs_bootstrap[0]
+}
+
+moved {
+  from = module.api_gateway
+  to   = module.api_gateway[0]
+}
+
+moved {
+  from = module.rhobs_api_gateway
+  to   = module.rhobs_api_gateway[0]
+}
+
+moved {
+  from = module.zoa
+  to   = module.zoa[0]
+}
+
+moved {
+  from = module.zoa_lambda
+  to   = module.zoa_lambda[0]
+}
+
+moved {
+  from = module.zoa_access
+  to   = module.zoa_access[0]
+}
+
+moved {
+  from = module.seaplane_db
+  to   = module.seaplane_db[0]
+}
+
+moved {
+  from = module.cloudwatch_exporter
+  to   = module.cloudwatch_exporter[0]
+}
+
+moved {
+  from = module.aws_load_balancer_controller
+  to   = module.aws_load_balancer_controller[0]
+}
+
+moved {
+  from = module.grafana_cloudwatch_logs
+  to   = module.grafana_cloudwatch_logs[0]
+}
+
+moved {
+  from = module.thanos_infrastructure
+  to   = module.thanos_infrastructure[0]
+}
+
+moved {
+  from = module.loki_infrastructure
+  to   = module.loki_infrastructure[0]
+}
+
+moved {
+  from = aws_iam_role.external_secrets_operator
+  to   = aws_iam_role.external_secrets_operator[0]
+}
+
+moved {
+  from = aws_iam_role_policy.eso_ssm
+  to   = aws_iam_role_policy.eso_ssm[0]
+}
+
+moved {
+  from = aws_iam_role_policy.eso_secretsmanager
+  to   = aws_iam_role_policy.eso_secretsmanager[0]
+}
+
+moved {
+  from = aws_eks_pod_identity_association.external_secrets_operator
+  to   = aws_eks_pod_identity_association.external_secrets_operator[0]
+}
+
+moved {
+  from = aws_iam_role.seaplane_operator
+  to   = aws_iam_role.seaplane_operator[0]
+}
+
+moved {
+  from = aws_eks_pod_identity_association.seaplane_operator
+  to   = aws_eks_pod_identity_association.seaplane_operator[0]
+}
+
+moved {
+  from = aws_iam_role_policy.seaplane_operator_oidc
+  to   = aws_iam_role_policy.seaplane_operator_oidc[0]
+}
+
+moved {
+  from = aws_iam_role_policy.seaplane_operator_secrets
+  to   = aws_iam_role_policy.seaplane_operator_secrets[0]
+}
+
+moved {
+  from = aws_iam_role_policy.seaplane_operator_assume_role
+  to   = aws_iam_role_policy.seaplane_operator_assume_role[0]
 }

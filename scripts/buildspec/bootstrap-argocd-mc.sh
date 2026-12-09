@@ -51,7 +51,9 @@ terraform -chdir="$_RC_TF_DIR" init -reconfigure \
 _RC_TIMEOUT=1800
 _RC_START=$(date +%s)
 export RHOBS_API_URL=""
-while [ -z "$RHOBS_API_URL" ]; do
+# Conformance mode: no RC observability gateway, so don't wait for rhobs_api_url.
+_HYPERSHIFT_CONFORMANCE=$(parseBool '.hypershift_conformance' false "$DEPLOY_CONFIG_FILE")
+while [ "${_HYPERSHIFT_CONFORMANCE}" != "true" ] && [ -z "$RHOBS_API_URL" ]; do
     RHOBS_API_URL=$(
         AWS_ACCESS_KEY_ID=$(echo "$_rc_creds" | awk '{print $1}') \
         AWS_SECRET_ACCESS_KEY=$(echo "$_rc_creds" | awk '{print $2}') \
@@ -70,7 +72,7 @@ while [ -z "$RHOBS_API_URL" ]; do
     sleep 30
 done
 
-if [[ ! "$RHOBS_API_URL" =~ ^https:// ]]; then
+if [[ "${_HYPERSHIFT_CONFORMANCE}" != "true" && ! "$RHOBS_API_URL" =~ ^https:// ]]; then
     echo "ERROR: RC rhobs_api_url is present but invalid: ${RHOBS_API_URL}" >&2
     exit 1
 fi

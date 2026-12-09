@@ -246,6 +246,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
               ecr_mirror_base_secret_name: "$ECR_MIRROR_BASE_SECRET_NAME"
               ecr_mirror_ecr_repository: "$ECR_MIRROR_ECR_REPOSITORY"
               vpc_id: "$VPC_ID"
+              hypershift_operator_image: "$HYPERSHIFT_OPERATOR_IMAGE"
           type: Opaque
           stringData:
             name: in-cluster
@@ -345,6 +346,10 @@ resource "aws_ecs_task_definition" "bootstrap" {
         {
           name  = "REDIS_ENDPOINT"
           value = var.redis_endpoint
+        },
+        {
+          name  = "HYPERSHIFT_OPERATOR_IMAGE"
+          value = var.hypershift_operator_image
         },
         {
           name  = "VPC_ID"
