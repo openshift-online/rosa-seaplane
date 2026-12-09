@@ -228,7 +228,9 @@ def main():
     # scripts/hypershift-conformance/lib.sh); written before provisioning so it is
     # there even if provisioning fails.
     if args.save_regional_state:
-        Path(args.save_regional_state).parent.joinpath("eph-prefix").write_text(eph_prefix + "\n")
+        out_dir = Path(args.save_regional_state).parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.joinpath("eph-prefix").write_text(eph_prefix + "\n")
 
     # Discover region from config files (override dir takes precedence).
     # For teardown, region is discovered from the ephemeral branch after checkout

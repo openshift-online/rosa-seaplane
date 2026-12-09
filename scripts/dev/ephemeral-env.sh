@@ -1037,11 +1037,16 @@ run_hc_conformance() {
     rm -f "${_CONTAINER_CONFIG:-}"
     write_eph_container_config
 
+    # Mapped separately: a failure inside "$(...)" in an array assignment would be ignored.
+    local shared work=""
+    shared="$(container_repo_path SHARED_DIR "${SHARED_DIR:-${REPO_ROOT}/.hypershift-conformance/${ENV_ID}}")" || exit 1
+    if [[ -n "${HCP_CONFORMANCE_WORK_DIR:-}" ]]; then
+        work="$(container_repo_path HCP_CONFORMANCE_WORK_DIR "$HCP_CONFORMANCE_WORK_DIR")" || exit 1
+    fi
     local env_flags=(-e "ID=${ENV_ID}" -e "EPH_PREFIX=$(eph_prefix_for "$ENV_ID")" -e "REGION=${region:-us-east-1}"
-        -e "SHARED_DIR=$(container_repo_path SHARED_DIR "${SHARED_DIR:-${REPO_ROOT}/.hypershift-conformance/${ENV_ID}}")")
+        -e "SHARED_DIR=${shared}")
     local v
-    [[ -z "${HCP_CONFORMANCE_WORK_DIR:-}" ]] \
-        || env_flags+=(-e "HCP_CONFORMANCE_WORK_DIR=$(container_repo_path HCP_CONFORMANCE_WORK_DIR "$HCP_CONFORMANCE_WORK_DIR")")
+    [[ -z "$work" ]] || env_flags+=(-e "HCP_CONFORMANCE_WORK_DIR=${work}")
     for v in RELEASE_IMAGE CPO_IMAGE HC_NAME HC_NAMESPACE TEST_SUITE TEST_ARGS; do
         [[ -z "${!v:-}" ]] || env_flags+=(-e "${v}=${!v}")
     done

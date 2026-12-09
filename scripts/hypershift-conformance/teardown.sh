@@ -28,9 +28,23 @@ note_incomplete() { echo "$*" >> "$INCOMPLETE_FILE"; log "cleanup incomplete: $*
 # costs more), but teardown exits non-zero at the end so the leak is visible.
 SWEEP_FAILED=()
 sweep_hostedclusters() {
-    local hcs hc
-    hcp_conformance_iam_kubeconfig 2>/dev/null || { log "MC API not reachable; skipping HostedCluster sweep"; return 0; }
-    hcs="$(hcp_conformance_kubectl --request-timeout=30s get hostedclusters -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null || true)"
+    local hcs hc err
+    if ! hcp_conformance_iam_kubeconfig 2>/dev/null; then
+        note_incomplete "MC API not reachable: HostedCluster inventory of ${MC_ID} not checked"
+        return 0
+    fi
+    err="$(mktemp)"
+    if ! hcs="$(hcp_conformance_kubectl --request-timeout=30s get hostedclusters -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>"$err")"; then
+        # No HostedCluster API (HyperShift never installed) means none can exist.
+        if grep -q "the server doesn't have a resource type" "$err"; then
+            hcs=""
+        else
+            note_incomplete "HostedCluster inventory of ${MC_ID} failed: $(tail -n1 "$err")"
+            rm -f "$err"
+            return 0
+        fi
+    fi
+    rm -f "$err"
     if [[ -z "$hcs" ]]; then
         log "no HostedClusters left on the MC"
         return 0
@@ -117,11 +131,13 @@ mc_may_exist() {
 }
 
 teardown_pre() {
-    rm -f "$INCOMPLETE_FILE"
     if ! mc_may_exist; then
+        # Keep entries from an earlier attempt: nothing here can re-check them.
         log "MC ${MC_ID} not found; no HostedCluster or PersistentVolumes to clean up"
         return 0
     fi
+    # The MC is up, so everything below is re-checked and re-recorded.
+    rm -f "$INCOMPLETE_FILE"
     hcp_conformance_phase "HostedCluster sweep"
     sweep_hostedclusters
     # Guest infra and zones by infra ID even without a HostedCluster object.
