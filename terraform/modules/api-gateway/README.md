@@ -61,11 +61,6 @@ exists and its trust policy text mentions API Gateway", not "the prerequisite is
 configured" — see
 [Diagnostic scope](../../../docs/design/api-gateway-account-ownership.md#diagnostic-scope).
 
-The `removed` blocks in `main.tf` hand the previously cluster-owned copies back without
-deleting them, and `terraform/config/regional-cluster/pre-destroy.sh` covers states torn
-down before they apply the handover. Both are transitional; see
-[API Gateway Account Ownership](../../../docs/design/api-gateway-account-ownership.md).
-
 ## Connecting the Backend
 
 After Terraform creates the infrastructure, deploy a `TargetGroupBinding` in Kubernetes

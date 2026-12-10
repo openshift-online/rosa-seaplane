@@ -139,35 +139,6 @@ resource "aws_api_gateway_deployment" "main" {
 # See docs/design/api-gateway-account-ownership.md.
 # -----------------------------------------------------------------------------
 
-# Ownership handover. `removed` forgets the previous per-cluster copies on the
-# next apply without destroying anything — in particular without triggering the
-# account reset. Harmless on a state that never had them, and a no-op once the
-# state has applied this change. Keep until every regional cluster state has
-# applied at least once.
-removed {
-  from = aws_api_gateway_account.main
-
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role_policy_attachment.api_gateway_cloudwatch
-
-  lifecycle {
-    destroy = false
-  }
-}
-
-removed {
-  from = aws_iam_role.api_gateway_cloudwatch
-
-  lifecycle {
-    destroy = false
-  }
-}
-
 # The prerequisite is mandatory, not optional: aws_api_gateway_method_settings
 # below enables execution logging, and API Gateway rejects that with
 # "CloudWatch Logs role ARN must be set in account settings to enable logging"
