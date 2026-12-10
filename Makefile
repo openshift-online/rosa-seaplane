@@ -1,4 +1,4 @@
-.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
+.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-post-account-shell int-seed-authz-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-post-account-shell stage-seed-authz-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
 
 # =============================================================================
 # Local tool management
@@ -306,6 +306,12 @@ ephemeral-dump-env: ## Dump EKS must-gather and DB state from an ephemeral env (
 int-shell: ## Interactive shell for Platform API access (int)
 	@./scripts/dev/int-env.sh shell
 
+int-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh post-account
+
+int-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh seed-authz
+
 int-bastion-rc: ## Connect to RC bastion in int env
 	@./scripts/dev/int-env.sh bastion --cluster-type regional
 
@@ -338,6 +344,12 @@ int-dump-env: ## Dump EKS must-gather and DB state from int env (CLUSTER=rc|mc)
 
 stage-shell: ## Interactive shell for Platform API access (stage)
 	@./scripts/dev/stage-env.sh shell
+
+stage-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh post-account
+
+stage-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh seed-authz
 
 stage-bastion-rc: ## Connect to RC bastion in stage env
 	@./scripts/dev/stage-env.sh bastion --cluster-type regional
