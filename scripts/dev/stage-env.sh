@@ -37,6 +37,9 @@ usage() {
     echo ""
     echo "Commands:"
     echo "  shell           Interactive shell for Platform API access"
+    echo "  post-account    Allowlist a customer AWS account with the RC platform API"
+    echo "  delete-account  Revoke an allowlisted customer AWS account"
+    echo "  seed-authz      Seed an enrolled account's first authz grants"
     echo "  bastion         Connect to RC/MC bastion"
     echo "  port-forward    Forward ports through RC/MC bastion"
     echo "  e2e             Run e2e tests"
@@ -210,6 +213,59 @@ cmd_shell() {
             echo "Example commands:"
             echo "  awscurl --service execute-api \$API_URL/api/v0/live"
             exec bash'
+}
+
+# Allowlist (POST) or revoke (DELETE) a customer account.
+cmd_account_allowlist() {
+    local method="$1"
+    [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
+
+    setup_aws_config
+    write_stage_container_config
+
+    local api_url="${API_URL:-$STAGE_API_URL}"
+
+    local request=(-X DELETE "$api_url/api/v0/accounts/$ACCOUNT_ID")
+    if [[ "$method" == "POST" ]]; then
+        request=(-X POST -H "Content-Type: application/json" -d "{\"accountId\":\"$ACCOUNT_ID\"}" "$api_url/api/v0/accounts")
+    fi
+
+    echo "Account allowlist (method=${method})..."
+    echo "  API_URL: $api_url"
+    echo "  REGION:  $STAGE_REGION"
+
+    # shellcheck disable=SC2086
+    $CONTAINER_ENGINE run --rm \
+        $_CONTAINER_AWS_FLAGS \
+        -e "AWS_PROFILE=rrp-rc" \
+        -e "AWS_DEFAULT_REGION=$STAGE_REGION" \
+        -e "AWS_REGION=$STAGE_REGION" \
+        "$CI_IMAGE" \
+        awscurl --service execute-api --fail-with-body "${request[@]}"
+    echo "==> $method account $ACCOUNT_ID: done"
+}
+
+# Seeds an enrolled account's first authz grants (see scripts/dev/seed-authz-grants.sh).
+cmd_seed_authz() {
+    [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
+
+    setup_aws_config
+    write_stage_container_config
+
+    echo "Seeding authz grants for account ${ACCOUNT_ID}..."
+    echo "  REGION:       $STAGE_REGION"
+    echo "  TABLE_PREFIX: $STAGE_REGION"
+
+    # shellcheck disable=SC2086
+    $CONTAINER_ENGINE run --rm \
+        $_CONTAINER_AWS_FLAGS \
+        -v "${REPO_ROOT}:/workspace:ro,z" \
+        -w /workspace \
+        -e "AWS_DEFAULT_REGION=$STAGE_REGION" \
+        -e "AWS_REGION=$STAGE_REGION" \
+        "$CI_IMAGE" \
+        scripts/dev/seed-authz-grants.sh "$ACCOUNT_ID" "$STAGE_REGION"
+    echo "==> seeded authz grants for $ACCOUNT_ID: done"
 }
 
 cmd_bastion() {
@@ -550,7 +606,7 @@ case "${1:-help}" in
             command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
         done
         ;;
-    shell|e2e)
+    post-account|delete-account|seed-authz|shell|e2e)
         for tool in jq uv aws; do
             command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
         done
@@ -560,6 +616,9 @@ esac
 
 case "${1:-help}" in
     shell)          cmd_shell ;;
+    post-account)   cmd_account_allowlist POST ;;
+    delete-account) cmd_account_allowlist DELETE ;;
+    seed-authz)     cmd_seed_authz ;;
     bastion)        shift; cmd_bastion "$@" ;;
     port-forward)   shift; cmd_port_forward "$@" ;;
     e2e)            cmd_e2e ;;
