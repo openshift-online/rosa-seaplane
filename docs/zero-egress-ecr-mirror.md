@@ -59,10 +59,9 @@ HyperShift reads `pull-secret` for ignition config — it always gets both the
 SSM credentials and a fresh ECR token, with no overwrite conflict between ESO
 and ecr-creds-sync.
 
-The ApplicationSet passes this as
-`ecr-creds-sync.ecrCredsSync.sourceSecrets` from the cluster secret
-annotation. Ensure the seaplane-operator has `ECR_MIRROR_BASE_SECRET_NAME` set
-to the same name.
+The ApplicationSet passes this as `ecr-creds-sync.sourceSecrets` from the
+cluster secret annotation. Ensure the seaplane-operator has
+`ECR_MIRROR_BASE_SECRET_NAME` set to the same name.
 
 ## Configuration
 

@@ -1,6 +1,6 @@
 dependencies:
 - name: ecr-creds-sync
-  version: 0.1.0
+  version: 0.2.0
   repository: git+https://github.com/openshift-online/rosa-seaplane-ecr-creds-sync.git
-digest: sha256:1de5456a126c0327c6272fdc06b3568c68093aeef4f40191cb109004584e1325
-generated: '2026-12-10T16:20:00.592291+00:00'
+digest: sha256:3e16a17bff41f968a147e3dc36b17c4a5440ffd881ab8f9d6057ac7e56418193
+generated: '2026-12-10T18:35:43.642436+00:00'

@@ -1,7 +1,6 @@
 ecr-creds-sync:
-  ecrCredsSync:
-    # Enabled per environment via the ApplicationSet valuesObject.
-    enabled: false
+  # Enabled per environment via the ApplicationSet valuesObject.
+  enabled: false
 
 # Global values injected by the ArgoCD ApplicationSet valuesObject.
 global:

@@ -113,11 +113,10 @@ spec:
             # ecrRepository, awsRegion, and sourceSecrets come from SSM-sourced
             # annotations so that sensitive ECR config stays out of git.
             ecr-creds-sync:
-              ecrCredsSync:
-                enabled: {{ management_cluster_defaults.get("enable_ecr_creds_sync", false) }}
-                ecrRepository: '{{ '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}' }}'
-                awsRegion: '{{ '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}' }}'
-                sourceSecrets: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
+              enabled: {{ management_cluster_defaults.get("enable_ecr_creds_sync", false) }}
+              ecrRepository: '{{ '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}' }}'
+              awsRegion: '{{ '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}' }}'
+              sourceSecrets: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
 {% endif %}
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:

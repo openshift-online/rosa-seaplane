@@ -1,12 +1,12 @@
 apiVersion: v2
 name: ecr-creds-sync
-version: 0.1.0
+version: 0.2.0
 description: >
   ECR credentials sync controller for Management Clusters, deployed from the
   vendored ecr-creds-sync chart.
 dependencies:
   - name: ecr-creds-sync
-    version: 0.1.0
+    version: 0.2.0
     repository: git+https://github.com/openshift-online/rosa-seaplane-ecr-creds-sync.git
-    revision: 5a9a67198b6e30c3430e3042df71559908b733df
+    revision: 87045f42c9d9d62e481a8139c29e816f09e95a7d
     chartPath: helm
