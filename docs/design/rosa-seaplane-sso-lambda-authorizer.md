@@ -40,7 +40,9 @@ The authorizer fetches the configured Red Hat JWKS/public-key set directly. Cach
 
 ### Accepted first-pass risk
 
-A valid token from an allowlisted RH organization may select any backend-supported ARN; the token does not prove the user owns or is associated with that ARN. The selected principal may inherit that ARN's grants in an enrolled AWS account. This risk is accepted for the first pass and must remain documented.
+The initial scope is to validate Red Hat token verification, Org ID allowlisting, and gateway-to-Platform-API identity forwarding without blocking integration/ephemeral testing on a database schema and mapping-management API. SSO is enabled in integration and ephemeral and remains disabled in stage. The planned replacement is described under [Managed RH Org ID-to-ARN mappings](#managed-rh-org-id-to-arn-mappings).
+
+A valid token from an allowlisted RH organization may select any backend-supported ARN; the token does not prove the user owns or is associated with that ARN. The selected principal may inherit that ARN's grants in an enrolled AWS account. This is an explicitly accepted, non-production first-pass risk—not a claim that Red Hat SSO verifies ownership of the ARN.
 
 ## Future work
 
