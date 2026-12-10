@@ -7,7 +7,7 @@ seaplane-operator:
   image:
     registry: ""
     repository: rosa-seaplane-operator
-    tag: "5faf787ba7fa3f84d60d7faf74d74e4eedf43768@sha256:5da00742bf29d9e0db092df1b4a7f31679f202a24d82673c06de3e25223d9e62"
+    tag: "792b8aaf9e5759cd89ae299550d85641f539ab0a@sha256:76077b1de4626aaa66835bc2e6629bc06166dc5df4f641b8f5b37742821034f2"
     pullPolicy: Always
 
   awsRegion: ""
