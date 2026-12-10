@@ -21,9 +21,18 @@ provider "aws" {
         cost-center   = var.cost_center
         environment   = var.environment
       },
-      var.eph_prefix != "" ? { ephemeral-prefix = var.eph_prefix } : {}
+      var.eph_prefix != "" ? { ephemeral-prefix = var.eph_prefix } : {},
+      var.hypershift_conformance ? { hypershift-conformance = "true" } : {}
     )
   }
+}
+
+locals {
+  # HyperShift conformance mode (ephemeral only): no regional cluster EKS, so skip
+  # everything that talks to the RC (ZOA, kube-applier, metrics/log forwarding,
+  # RC Grafana/YACE). DNS (dns_pod_identity) and OIDC (hypershift_oidc) still use
+  # the RC's outputs. See ci/hypershift-conformance/README.md.
+  rc_integrations = !var.hypershift_conformance
 }
 
 # =============================================================================
@@ -58,6 +67,10 @@ module "management_cluster" {
   worker_node_root_volume_size = var.worker_node_root_volume_size
 
   hcp_slot_subnet_arns = module.vpc.hcp_slot_subnet_arns
+
+  # Conformance mode only: Prow and laptops reach the API directly (auth-gated).
+  endpoint_public_access = var.endpoint_public_access
+  public_access_cidrs    = var.public_access_cidrs
 }
 
 # =============================================================================
@@ -92,6 +105,8 @@ module "ecs_bootstrap" {
 
   repository_url    = var.repository_url
   repository_branch = var.repository_branch
+
+  hypershift_operator_image = var.hypershift_operator_image
 }
 
 # =============================================================================
@@ -115,6 +130,7 @@ module "bastion" {
 # =============================================================================
 
 module "zoa_lambda" {
+  count  = local.rc_integrations ? 1 : 0
   source = "../../modules/zoa-lambda"
 
   cluster_id  = var.management_id
@@ -169,7 +185,7 @@ module "dns_pod_identity" {
 # =============================================================================
 
 module "ecr_creds_sync" {
-  count  = var.enable_ecr_creds_sync ? 1 : 0
+  count  = local.rc_integrations && var.enable_ecr_creds_sync ? 1 : 0
   source = "../../modules/ecr-creds-sync"
 
   management_id    = var.management_id
@@ -192,6 +208,10 @@ module "hypershift_oidc" {
   oidc_writer_role_arn     = var.oidc_writer_role_arn
   oidc_key_reader_role_arn = var.oidc_key_reader_role_arn
   oidc_cloudfront_domain   = var.oidc_cloudfront_domain
+
+  # Conformance mode: delete the config secret immediately on destroy so a reused
+  # ephemeral ID doesn't hit a secret still in its recovery window.
+  secret_recovery_window_in_days = var.hypershift_conformance ? 0 : 30
 }
 
 # =============================================================================
@@ -199,6 +219,7 @@ module "hypershift_oidc" {
 # =============================================================================
 
 module "prometheus_remote_write" {
+  count  = local.rc_integrations ? 1 : 0
   source = "../../modules/prometheus-remote-write"
 
   management_id           = var.management_id
@@ -211,6 +232,7 @@ module "prometheus_remote_write" {
 # =============================================================================
 
 module "loki_log_forwarder" {
+  count  = local.rc_integrations ? 1 : 0
   source = "../../modules/loki-log-forwarder"
 
   management_id           = var.management_id
@@ -223,6 +245,7 @@ module "loki_log_forwarder" {
 # =============================================================================
 
 module "cloudwatch_exporter" {
+  count        = local.rc_integrations ? 1 : 0
   source       = "../../modules/cloudwatch-exporter"
   cluster_name = module.management_cluster.cluster_name
 }
@@ -232,6 +255,7 @@ module "cloudwatch_exporter" {
 # =============================================================================
 
 module "grafana_cloudwatch_logs" {
+  count                   = local.rc_integrations ? 1 : 0
   source                  = "../../modules/grafana-cloudwatch-logs"
   mode                    = "reader"
   cluster_name            = module.management_cluster.cluster_name
@@ -244,6 +268,7 @@ module "grafana_cloudwatch_logs" {
 # =============================================================================
 
 module "kube_applier" {
+  count  = local.rc_integrations ? 1 : 0
   source = "../../modules/kube-applier"
 
   management_id     = var.management_id

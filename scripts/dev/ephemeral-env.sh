@@ -51,6 +51,7 @@ usage() {
     echo "  e2e             Run e2e tests against an ephemeral env"
     echo "  zoa-e2e         Run rosa-seaplane-zoa's deep e2e suite against an ephemeral env"
     echo "  dump-env        Dump EKS must-gather and DB state from RC/MC in an ephemeral env"
+    echo "  hc-eks <action> HostedCluster on a HyperShift conformance env (create|delete|conformance|gather|kubeconfig)"
 }
 
 usage_bastion_interactive() {
@@ -78,7 +79,7 @@ get_field() {
     echo "$1" | sed -n "s/.* ${2}=\([^ ]*\).*/\1/p"
 }
 
-# Update the STATE field for a BUILD_ID in .ephemeral-envs.
+# Update the STATE field for a ENV_ID in .ephemeral-envs.
 update_state() {
     local id="$1" new_state="$2"
     grep -v "^${id} " "$ENVS_FILE" > "${ENVS_FILE}.tmp" || true
@@ -87,7 +88,7 @@ update_state() {
     mv "${ENVS_FILE}.tmp" "$ENVS_FILE"
 }
 
-# Append KEY=VALUE to a BUILD_ID's line in .ephemeral-envs.
+# Append KEY=VALUE to a ENV_ID's line in .ephemeral-envs.
 append_field() {
     local id="$1" key="$2" value="$3"
     sed "s|^${id} .*|& ${key}=${value}|" "$ENVS_FILE" > "${ENVS_FILE}.tmp" \
@@ -131,11 +132,39 @@ record_ready_environment() {
     fi
 }
 
+# Default conformance prefix: HCP_CONFORMANCE_PREFIX_DEFAULT from the Makefile, with
+# the same value as a fallback for direct runs. Must match DEFAULT_CONFORMANCE_PREFIX
+# in ci/ephemeral-provider/__init__.py and the Makefile; keep them in sync.
+conformance_prefix_default() {
+    echo "${HCP_CONFORMANCE_PREFIX_DEFAULT:-eks-ci}"
+}
+
+# eph-<prefix>-<ID> limit: keeps IAM role names within 64 and the OIDC bucket within 63.
+MAX_CONFORMANCE_PREFIX_LEN=19
+
+# Ephemeral prefix for an env ID: eph-<prefix>-<id> in HyperShift conformance mode
+# (recorded CONFORMANCE_PREFIX, else the resolved/overridden HCP_CONFORMANCE_PREFIX,
+# else the default from conformance_prefix_default), eph-<id> otherwise.
+# Must match make_eph_prefix in ci/ephemeral-provider/main.py.
+#   $1 = env ID, $2 = true|false (default: the recorded HCP_CONFORMANCE of ENV_LINE)
+eph_prefix_for() {
+    local id="$1" conformance="${2:-}" prefix
+    [[ -n "$conformance" ]] || conformance=$(get_field "${ENV_LINE:-}" HCP_CONFORMANCE)
+    if [[ "$conformance" == "true" ]]; then
+        prefix=$(get_field "${ENV_LINE:-}" CONFORMANCE_PREFIX)
+        prefix="${prefix:-${CONFORMANCE_PREFIX:-${HCP_CONFORMANCE_PREFIX:-$(conformance_prefix_default)}}}"
+        echo "eph-${prefix}-${id}"
+    else
+        echo "eph-${id}"
+    fi
+}
+
 # Derive the ephemeral branch name from an env ID and branch name.
 # Must match the Python logic in ci/ephemeral-provider/git.py and main.py.
+#   $3 = conformance mode (optional, see eph_prefix_for)
 derive_eph_branch() {
-    local env_id="$1" branch="$2"
-    echo "eph-${env_id}-$(echo "$branch" | tr '/' '-')-ci"
+    local env_id="$1" branch="$2" conformance="${3:-}"
+    echo "$(eph_prefix_for "$env_id" "$conformance")-$(echo "$branch" | tr '/' '-')-ci"
 }
 
 # Interactive fzf picker for remote + branch.
@@ -160,7 +189,7 @@ pick_remote_branch() {
 }
 
 # Select an environment by explicit ID or interactive fzf picker.
-# Sets global: BUILD_ID, ENV_LINE
+# Sets global: ENV_ID, ENV_LINE
 #   $1 = grep pattern to filter candidates
 #   $2 = fzf header text
 #   $3 = "no match" message
@@ -169,7 +198,7 @@ select_env() {
     local state_filter="$1" header="$2" no_match_msg="$3" auto_select_single=${4:-false}
 
     if [[ -n "${ID:-}" ]]; then
-        BUILD_ID="$ID"
+        ENV_ID="$ID"
     else
         command -v fzf >/dev/null 2>&1 \
             || die "fzf is required for interactive selection. Install fzf or pass ID=<id> directly."
@@ -185,17 +214,17 @@ select_env() {
 
         if [ $auto_select_single == true ] && [ $candidate_count -eq 1 ]; then
             selected="$candidates"
-            BUILD_ID=$(echo "$selected" | awk '{print $1}')
-            echo "Only one ready environment found. Defaulting to: $BUILD_ID"
+            ENV_ID=$(echo "$selected" | awk '{print $1}')
+            echo "Only one ready environment found. Defaulting to: $ENV_ID"
         else
             selected=$(echo "$candidates" | fzf --height=20 --header="$header") \
                 || { echo "Aborted."; exit 1; }
-            BUILD_ID=$(echo "$selected" | awk '{print $1}')
+            ENV_ID=$(echo "$selected" | awk '{print $1}')
         fi
     fi
 
-    ENV_LINE=$(grep "^${BUILD_ID} " "$ENVS_FILE" 2>/dev/null) \
-        || die "ID $BUILD_ID not found in $ENVS_FILE."
+    ENV_LINE=$(grep "^${ENV_ID} " "$ENVS_FILE" 2>/dev/null) \
+        || die "ID $ENV_ID not found in $ENVS_FILE."
 }
 
 fzf_pick() {
@@ -235,10 +264,83 @@ $(cat "$ssm_err")"
     export SEAPLANE_CI_GITHUB_TOKEN
 }
 
-# Create temporary AWS config with ephemeral profiles.
+# Account pool for this command. For an existing environment (ENV_LINE set by
+# select_env) the recorded POOL= wins and a different explicit EPH_POOL is
+# rejected; environments recorded before POOL= existed are eph-dev. New
+# environments use resolve_eph_pool (explicit EPH_POOL, otherwise eph-dev).
+resolve_env_pool() {
+    local recorded=""
+    if [[ -n "${ENV_LINE:-}" ]]; then
+        recorded=$(get_field "$ENV_LINE" POOL)
+        recorded="${recorded:-eph-dev}"
+        [[ -z "${EPH_POOL:-}" || "$EPH_POOL" == "$recorded" ]] \
+            || die "EPH_POOL=${EPH_POOL} does not match recorded POOL=${recorded} for ID ${ENV_ID}; drop EPH_POOL or use a new ID"
+        EPH_POOL="$recorded"
+    fi
+    resolve_eph_pool
+}
+
+# HyperShift conformance mode for this command (see ci/hypershift-conformance/README.md).
+# Existing environment: the recorded HCP_CONFORMANCE wins and a different explicit
+# HYPERSHIFT_CONFORMANCE is rejected. HO_IMAGE: an explicit value wins (and is
+# re-recorded), otherwise the recorded one is reused so resync keeps it.
+# Conformance prefix (conformance mode only): the recorded CONFORMANCE_PREFIX wins and a different explicit
+# HCP_CONFORMANCE_PREFIX is rejected; new envs use HCP_CONFORMANCE_PREFIX, else the
+# default (conformance_prefix_default).
+# Sets: HCP_CONFORMANCE (true|false), HO_IMAGE, CONFORMANCE_PREFIX,
+#       PROVIDER_MODE_ARGS (main.py flags).
+resolve_env_mode() {
+    local want="" recorded
+    case "${HYPERSHIFT_CONFORMANCE:-}" in
+        true|1|yes|TRUE|YES) want=true ;;
+        false|0|no|FALSE|NO) want=false ;;
+        "") ;;
+        *) die "HYPERSHIFT_CONFORMANCE must be true or false (got: ${HYPERSHIFT_CONFORMANCE})" ;;
+    esac
+    if [[ -n "${ENV_LINE:-}" ]]; then
+        recorded=$(get_field "$ENV_LINE" HCP_CONFORMANCE)
+        recorded="${recorded:-false}"
+        [[ -z "$want" || "$want" == "$recorded" ]] \
+            || die "HYPERSHIFT_CONFORMANCE=${want} does not match recorded HCP_CONFORMANCE=${recorded} for ID ${ENV_ID}; use a new ID"
+        want="$recorded"
+        recorded=$(get_field "$ENV_LINE" HO_IMAGE)
+        if [[ -z "${HO_IMAGE:-}" ]]; then
+            HO_IMAGE="$recorded"
+        elif [[ "$HO_IMAGE" != "$recorded" ]]; then
+            update_fields "$ENV_ID" "HO_IMAGE=$HO_IMAGE"
+        fi
+    fi
+    HCP_CONFORMANCE="${want:-false}"
+    HO_IMAGE="${HO_IMAGE:-}"
+
+    CONFORMANCE_PREFIX=""
+    if [[ "$HCP_CONFORMANCE" == "true" ]]; then
+        local prefix_recorded=""
+        [[ -z "${ENV_LINE:-}" ]] || prefix_recorded=$(get_field "$ENV_LINE" CONFORMANCE_PREFIX)
+        if [[ -n "$prefix_recorded" ]]; then
+            [[ -z "${HCP_CONFORMANCE_PREFIX:-}" || "$HCP_CONFORMANCE_PREFIX" == "$prefix_recorded" ]] \
+                || die "HCP_CONFORMANCE_PREFIX=${HCP_CONFORMANCE_PREFIX} does not match recorded CONFORMANCE_PREFIX=${prefix_recorded} for ID ${ENV_ID}; drop it or use a new ID"
+            CONFORMANCE_PREFIX="$prefix_recorded"
+        else
+            CONFORMANCE_PREFIX="${HCP_CONFORMANCE_PREFIX:-$(conformance_prefix_default)}"
+        fi
+        [[ "$CONFORMANCE_PREFIX" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] \
+            || die "HCP_CONFORMANCE_PREFIX must be lowercase letters, digits and inner hyphens (got: ${CONFORMANCE_PREFIX})"
+    fi
+    [[ "$HO_IMAGE" != *" "* ]] || die "HO_IMAGE must not contain spaces"
+    PROVIDER_MODE_ARGS=()
+    [[ "$HCP_CONFORMANCE" == true ]] && PROVIDER_MODE_ARGS+=(--hypershift-conformance)
+    [[ -z "$HO_IMAGE" ]] || PROVIDER_MODE_ARGS+=(--hypershift-operator-image "$HO_IMAGE")
+    return 0
+}
+
+# Create temporary AWS config with ephemeral profiles for the account pool.
 setup_aws_config() {
+    resolve_env_pool
+    echo "Account pool: ${EPH_POOL}"
+
     if [[ -n "${RRP_AWS_PROFILES_PRESET:-}" ]]; then
-        echo "Using pre-existing AWS credentials (RRP_AWS_PROFILES_PRESET)"
+        echo "Using pre-existing AWS credentials (RRP_AWS_PROFILES_PRESET); they must point at the ${EPH_POOL} accounts"
         export AWS_CONFIG_FILE=${AWS_CONFIG_FILE:-$HOME/.aws/config}
         return 0
     fi
@@ -246,11 +348,21 @@ setup_aws_config() {
     # Account IDs live only in the (private) rosa-seaplane-internal repo; this
     # public script reads them at runtime and never hardcodes them. Reuse the
     # Terragrunt account snapshot rather than a second hand-maintained file.
-    local accounts_file="${RRP_ACCOUNTS_DEV:-${REPO_ROOT}/../rosa-seaplane-internal/infra/accounts/eph-dev/terragrunt-accounts.json}"
+    # RRP_ACCOUNTS_FILE overrides it; RRP_ACCOUNTS_DEV is the deprecated
+    # eph-dev-only name.
+    local accounts_file="${REPO_ROOT}/../rosa-seaplane-internal/infra/accounts/${EPH_POOL}/terragrunt-accounts.json"
+    if [[ -n "${RRP_ACCOUNTS_FILE:-}" ]]; then
+        accounts_file="$RRP_ACCOUNTS_FILE"
+    elif [[ -n "${RRP_ACCOUNTS_DEV:-}" ]]; then
+        [[ "$EPH_POOL" == eph-dev ]] \
+            || die "RRP_ACCOUNTS_DEV only applies to eph-dev; set RRP_ACCOUNTS_FILE for ${EPH_POOL}"
+        echo "Warning: RRP_ACCOUNTS_DEV is deprecated; use RRP_ACCOUNTS_FILE." >&2
+        accounts_file="$RRP_ACCOUNTS_DEV"
+    fi
     [[ -f "$accounts_file" ]] \
         || die "Account IDs file not found: $accounts_file
     Either clone rosa-seaplane-internal as a sibling directory,
-    or set RRP_ACCOUNTS_DEV to point to your accounts JSON file.
+    or set RRP_ACCOUNTS_FILE to point to your ${EPH_POOL} accounts JSON file.
     See docs/development-environment.md for details."
 
     local region="us-east-1"
@@ -264,12 +376,12 @@ setup_aws_config() {
 
     init_aws_config
 
-    # eph-dev auth model (matches the generated seaplane-*-eph-dev profiles):
+    # Pool auth model (matches the generated seaplane-*-<pool> profiles):
     # SAML into the control account, then assume rosa-seaplane-account-admin in
     # each child account.
     cat > "$AWS_CONFIG_FILE" <<AWSCFG
 [profile rrp-ephemeral-central]
-credential_process = uv run ${SCRIPT_DIR}/cached_saml_credentials_process.py ${CENTRAL_ACCOUNT} ${CENTRAL_ACCOUNT}-rosa-hyperfleet-eph-dev-admin
+credential_process = uv run ${SCRIPT_DIR}/cached_saml_credentials_process.py ${CENTRAL_ACCOUNT} ${CENTRAL_ACCOUNT}-rosa-hyperfleet-${EPH_POOL}-admin
 region = us-east-1
 duration_seconds = 3600
 
@@ -336,10 +448,11 @@ bastion_setup() {
     local region
     region=$(get_field "$ENV_LINE" REGION)
     [[ -n "$region" ]] \
-        || die "No REGION found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No REGION found for ID $ENV_ID. Was it captured during provision?"
 
-    # Compute eph_prefix from BUILD_ID (must match ci/ephemeral-provider/main.py)
-    local eph_prefix="eph-${BUILD_ID}"
+    # Compute eph_prefix from ENV_ID (must match ci/ephemeral-provider/main.py)
+    local eph_prefix
+    eph_prefix=$(eph_prefix_for "$ENV_ID")
 
     # Derive cluster ID and ECS resource names from eph_prefix
     if [[ "$cluster_type" == "regional" ]]; then
@@ -358,7 +471,7 @@ bastion_setup() {
     export AWS_REGION="$region"
 
     echo "Connecting to ephemeral bastion..."
-    echo "  ID:           $BUILD_ID"
+    echo "  ID:           $ENV_ID"
     echo "  Eph prefix:   $eph_prefix"
     echo "  Cluster type: $cluster_type"
     echo "  Cluster ID:   $cluster_id"
@@ -414,6 +527,20 @@ cmd_provision() {
         ID=$(python3 -c "import uuid; print(uuid.uuid4().hex[:8])")
     fi
 
+    # Refuse an ID that is still recorded as live: resources, pipelines and the
+    # HostedCluster base domain are all named from it.
+    local existing
+    existing=$(grep "^${ID} " "$ENVS_FILE" 2>/dev/null | tail -n 1 || true)
+    if [[ -n "$existing" ]]; then
+        local existing_state
+        existing_state=$(get_field "$existing" STATE)
+        [[ "$existing_state" == "deprovisioned" ]] \
+            || die "ID ${ID} already exists in ${ENVS_FILE} (STATE=${existing_state}). Use another ID, resume it (make ephemeral-provision-resume ID=${ID}) or tear it down first."
+        # Drop the old deprovisioned record so the ID maps to one line again.
+        grep -v "^${ID} " "$ENVS_FILE" > "${ENVS_FILE}.tmp" || true
+        mv "${ENVS_FILE}.tmp" "$ENVS_FILE"
+    fi
+
     # Interactive remote + branch picker (when BRANCH not explicitly set)
     if [[ -z "${BRANCH:-}" ]] && command -v fzf >/dev/null 2>&1; then
         echo "Current branch: $branch"
@@ -429,20 +556,36 @@ cmd_provision() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_mode
+    if [[ "$HCP_CONFORMANCE" == "true" ]]; then
+        local conf_prefix
+        conf_prefix=$(eph_prefix_for "$ID" true)
+        [[ "$ID" =~ ^[a-z0-9]+$ ]] \
+            || die "ID must be lowercase letters or digits in HyperShift conformance mode (got: ${ID})"
+        (( ${#conf_prefix} <= MAX_CONFORMANCE_PREFIX_LEN )) \
+            || die "Prefix ${conf_prefix} is longer than ${MAX_CONFORMANCE_PREFIX_LEN} characters (IAM/S3 name limits); use a shorter ID or HCP_CONFORMANCE_PREFIX"
+    fi
     fetch_github_token
     write_eph_container_config
 
     # Print summary
     echo "Provisioning ephemeral environment..."
     echo "  ID:                $ID"
+    echo "  PREFIX:            $(eph_prefix_for "$ID" "$HCP_CONFORMANCE")"
     echo "  REPO:              $repo"
     echo "  BRANCH:            $branch"
+    echo "  POOL:              $EPH_POOL"
+    echo "  HCP_CONFORMANCE:   $HCP_CONFORMANCE"
+    [[ -z "$HO_IMAGE" ]] || echo "  HO_IMAGE:          $HO_IMAGE"
     echo "  ENV CONFIG:        $OVERRIDE_INFO"
     echo "  CONTAINER_ENGINE:  $CONTAINER_ENGINE"
     echo "  IMAGE:             $CI_IMAGE"
 
-    # Record initial state
-    echo "$ID REPO=$repo BRANCH=$branch STATE=provisioning CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    # Record initial state (POOL / HCP_CONFORMANCE / HO_IMAGE are reused by later commands)
+    local mode_fields="POOL=$EPH_POOL HCP_CONFORMANCE=$HCP_CONFORMANCE"
+    [[ -z "$CONFORMANCE_PREFIX" ]] || mode_fields+=" CONFORMANCE_PREFIX=$CONFORMANCE_PREFIX"
+    [[ -z "$HO_IMAGE" ]] || mode_fields+=" HO_IMAGE=$HO_IMAGE"
+    echo "$ID REPO=$repo BRANCH=$branch STATE=provisioning CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ) $mode_fields" \
         >> "$ENVS_FILE"
 
     # Run the ephemeral provider
@@ -467,10 +610,13 @@ cmd_provision() {
         -w /workspace \
         -e WORKSPACE_DIR=/workspace \
         -e ARTIFACT_DIR=/artifacts \
+        -e "EPH_POOL=$EPH_POOL" \
+        -e "HCP_CONFORMANCE_PREFIX=$CONFORMANCE_PREFIX" \
         "$CI_IMAGE" \
         uv run --no-cache ci/ephemeral-provider/main.py \
             --id "$ID" \
             --repo "$repo" --branch "$branch" \
+            ${PROVIDER_MODE_ARGS[@]+"${PROVIDER_MODE_ARGS[@]}"} \
             --save-regional-state /output/tf-outputs.json \
             --save-management-state /output/tf-outputs-mc.json \
     || rc=$?
@@ -505,7 +651,7 @@ cmd_provision() {
         record_ready_environment \
             "$ID" "$region" "$api_url" "$rhobs_api_url" \
             "$zoa_rc_api_url" "$zoa_mc_api_url" "$zoa_deployment_name" \
-            "$(derive_eph_branch "$ID" "$branch")"
+            "$(derive_eph_branch "$ID" "$branch" "$HCP_CONFORMANCE")"
 
         echo ""
         echo "Environment recorded in $ENVS_FILE."
@@ -545,18 +691,19 @@ cmd_provision_resume() {
     state=$(get_field "$ENV_LINE" STATE)
 
     [[ "$state" == "provisioning-failed" ]] \
-        || die "Environment $BUILD_ID is in state '$state'; only provisioning-failed environments can be resumed."
-    [[ -n "$repo" ]] || die "Environment $BUILD_ID has no REPO field."
-    [[ -n "$branch" ]] || die "Environment $BUILD_ID has no BRANCH field."
-    [[ -n "$eph_branch" ]] || eph_branch=$(derive_eph_branch "$BUILD_ID" "$branch")
+        || die "Environment $ENV_ID is in state '$state'; only provisioning-failed environments can be resumed."
+    [[ -n "$repo" ]] || die "Environment $ENV_ID has no REPO field."
+    [[ -n "$branch" ]] || die "Environment $ENV_ID has no BRANCH field."
+    [[ -n "$eph_branch" ]] || eph_branch=$(derive_eph_branch "$ENV_ID" "$branch")
 
     setup_override_mount
     setup_aws_config
+    resolve_env_mode
     fetch_github_token
     write_eph_container_config
 
     echo "Resuming ephemeral environment provisioning..."
-    echo "  ID:                $BUILD_ID"
+    echo "  ID:                $ENV_ID"
     echo "  REPO:              $repo"
     echo "  BRANCH:            $branch"
     echo "  EPH_BRANCH:        $eph_branch"
@@ -565,7 +712,7 @@ cmd_provision_resume() {
 
     local tmpdir artifacts_dir
     tmpdir=$(mktemp -d)
-    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${BUILD_ID}}}"
+    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${ENV_ID}}}"
     mkdir -p "$artifacts_dir"
     _prev_trap=$(trap -p EXIT | sed "s/^trap -- '//;s/' EXIT$//")
     trap 'rm -rf "${tmpdir:-}"; eval "$_prev_trap"' EXIT
@@ -585,7 +732,7 @@ cmd_provision_resume() {
             ;;
     esac
 
-    update_state "$BUILD_ID" "provisioning"
+    update_state "$ENV_ID" "provisioning"
 
     # shellcheck disable=SC2086
     $CONTAINER_ENGINE run --rm \
@@ -598,11 +745,14 @@ cmd_provision_resume() {
         -w /workspace \
         -e WORKSPACE_DIR=/workspace \
         -e ARTIFACT_DIR=/artifacts \
+        -e "EPH_POOL=$EPH_POOL" \
+        -e "HCP_CONFORMANCE_PREFIX=$CONFORMANCE_PREFIX" \
         "$CI_IMAGE" \
         uv run --no-cache ci/ephemeral-provider/main.py \
             --resume \
             ${resync_arg[@]+"${resync_arg[@]}"} \
-            --id "$BUILD_ID" \
+            ${PROVIDER_MODE_ARGS[@]+"${PROVIDER_MODE_ARGS[@]}"} \
+            --id "$ENV_ID" \
             --repo "$repo" --branch "$branch" \
             --eph-branch "$eph_branch" \
             --save-regional-state /output/tf-outputs.json \
@@ -635,15 +785,15 @@ cmd_provision_resume() {
             zoa_mc_api_url=$(jq -r '.zoa_api_function_url.value // empty' "$tmpdir/tf-outputs-mc.json" 2>/dev/null || true)
         fi
         record_ready_environment \
-            "$BUILD_ID" "$region" "$api_url" "$rhobs_api_url" \
+            "$ENV_ID" "$region" "$api_url" "$rhobs_api_url" \
             "$zoa_rc_api_url" "$zoa_mc_api_url" "$zoa_deployment_name" "$eph_branch"
-        echo "Environment $BUILD_ID provisioning resumed successfully."
+        echo "Environment $ENV_ID provisioning resumed successfully."
     else
-        update_state "$BUILD_ID" "provisioning-failed"
+        update_state "$ENV_ID" "provisioning-failed"
         echo "Resume failed. State updated to provisioning-failed."
         echo "CodeBuild logs (if captured): $artifacts_dir"
         echo "Fix the failure, then retry:"
-        echo "  make ephemeral-provision-resume ID=$BUILD_ID"
+        echo "  make ephemeral-provision-resume ID=$ENV_ID"
         exit $rc
     fi
 }
@@ -667,6 +817,7 @@ cmd_teardown() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_mode
     fetch_github_token
     write_eph_container_config
 
@@ -679,12 +830,12 @@ cmd_teardown() {
 
     # Set up artifacts directory for CodeBuild logs
     local artifacts_dir
-    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${BUILD_ID}}}"
+    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${ENV_ID}}}"
     mkdir -p "$artifacts_dir"
 
     # Print summary
     echo "Tearing down ephemeral environment..."
-    echo "  ID:                $BUILD_ID"
+    echo "  ID:                $ENV_ID"
     echo "  REPO:              $repo"
     echo "  BRANCH:            $branch"
     echo "  RESYNC:            $with_resync"
@@ -697,7 +848,18 @@ cmd_teardown() {
     echo "  ARTIFACTS_DIR:     $artifacts_dir"
 
     # Run teardown
-    update_state "$BUILD_ID" "deprovisioning"
+    update_state "$ENV_ID" "deprovisioning"
+
+    # Conformance env: delete HostedClusters and record the MC's PV volumes first
+    # (best effort; the pipeline destroy runs regardless).
+    local hc_conformance pre_ok=true
+    hc_conformance=$(get_field "$ENV_LINE" HCP_CONFORMANCE)
+    if [[ "$hc_conformance" == "true" ]]; then
+        run_hc_conformance ./scripts/hypershift-conformance/teardown.sh pre || {
+            pre_ok=false
+            echo "Warning: HostedCluster cleanup failed; continuing with the teardown." >&2
+        }
+    fi
 
     local rc=0
     # shellcheck disable=SC2086
@@ -710,18 +872,34 @@ cmd_teardown() {
         -w /workspace \
         -e WORKSPACE_DIR=/workspace \
         -e ARTIFACT_DIR=/artifacts \
+        -e "EPH_POOL=$EPH_POOL" \
+        -e "HCP_CONFORMANCE_PREFIX=$CONFORMANCE_PREFIX" \
         "$CI_IMAGE" \
         uv run --no-cache ci/ephemeral-provider/main.py \
-            --teardown $with_resync_flag --id "$BUILD_ID" --repo "$repo" --branch "$branch" \
+            --teardown $with_resync_flag --id "$ENV_ID" --repo "$repo" --branch "$branch" \
             $eph_branch_flag \
+            ${PROVIDER_MODE_ARGS[@]+"${PROVIDER_MODE_ARGS[@]}"} \
     || rc=$?
 
     # Update state
+    if [[ $rc -eq 0 && "$hc_conformance" == "true" ]]; then
+        # run_hc_conformance re-resolves credentials (the pipeline run may outlast them).
+        local post_rc=0
+        run_hc_conformance ./scripts/hypershift-conformance/teardown.sh post || post_rc=$?
+        $pre_ok || echo "HostedCluster cleanup before the destroy did not complete (see its output above)." >&2
+        if [[ $post_rc -ne 0 ]] || ! $pre_ok; then
+            echo "Infrastructure is destroyed (pipelines and CI branch removed), so re-running" >&2
+            echo "make ephemeral-teardown will not finish this cleanup. The weekly aws-nuke janitor" >&2
+            echo "in each account removes the leftovers; see the list above and" >&2
+            echo ".hypershift-conformance/.work/${ENV_ID}/cleanup-incomplete." >&2
+            rc=1
+        fi
+    fi
     if [[ $rc -eq 0 ]]; then
-        update_state "$BUILD_ID" "deprovisioned"
-        echo "Environment $BUILD_ID deprovisioned."
+        update_state "$ENV_ID" "deprovisioned"
+        echo "Environment $ENV_ID deprovisioned."
     else
-        update_state "$BUILD_ID" "deprovisioning-failed"
+        update_state "$ENV_ID" "deprovisioning-failed"
         echo "Teardown failed. State updated to deprovisioning-failed."
         exit $rc
     fi
@@ -743,6 +921,7 @@ cmd_resync() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_mode
     fetch_github_token
     write_eph_container_config
 
@@ -752,12 +931,12 @@ cmd_resync() {
 
     # Set up artifacts directory for CodeBuild logs
     local artifacts_dir
-    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${BUILD_ID}}}"
+    artifacts_dir="${ARTIFACTS_DIR:-${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${ENV_ID}}}"
     mkdir -p "$artifacts_dir"
 
     # Print summary
     echo "Resyncing ephemeral environment..."
-    echo "  ID:                $BUILD_ID"
+    echo "  ID:                $ENV_ID"
     echo "  REPO:              $repo"
     echo "  BRANCH:            $branch"
     echo "  ENV CONFIG:        $OVERRIDE_INFO"
@@ -776,10 +955,13 @@ cmd_resync() {
         -w /workspace \
         -e WORKSPACE_DIR=/workspace \
         -e ARTIFACT_DIR=/artifacts \
+        -e "EPH_POOL=$EPH_POOL" \
+        -e "HCP_CONFORMANCE_PREFIX=$CONFORMANCE_PREFIX" \
         "$CI_IMAGE" \
         uv run --no-cache ci/ephemeral-provider/main.py \
-            --resync --id "$BUILD_ID" --repo "$repo" --branch "$branch" \
-            $eph_branch_flag
+            --resync --id "$ENV_ID" --repo "$repo" --branch "$branch" \
+            $eph_branch_flag \
+            ${PROVIDER_MODE_ARGS[@]+"${PROVIDER_MODE_ARGS[@]}"}
 }
 
 cmd_swap_branch() {
@@ -797,7 +979,7 @@ cmd_swap_branch() {
     eph_branch=$(get_field "$ENV_LINE" EPH_BRANCH)
 
     # Compute EPH_BRANCH for pre-existing envs that don't have it yet
-    [[ -n "$eph_branch" ]] || eph_branch=$(derive_eph_branch "$BUILD_ID" "$branch")
+    [[ -n "$eph_branch" ]] || eph_branch=$(derive_eph_branch "$ENV_ID" "$branch")
 
     # Interactive branch picker if NEW_BRANCH not set
     if [[ -z "$new_branch" ]] && command -v fzf >/dev/null 2>&1; then
@@ -822,15 +1004,97 @@ cmd_swap_branch() {
 
     echo ""
     echo "Swapping ephemeral environment branch..."
-    echo "  ID:      $BUILD_ID"
+    echo "  ID:      $ENV_ID"
     echo "  FROM:    $repo @ $branch"
     echo "  TO:      $new_repo @ $new_branch"
 
     # Update .ephemeral-envs with new branch/repo and persist EPH_BRANCH (single write)
-    update_fields "$BUILD_ID" "REPO=$new_repo" "BRANCH=$new_branch" "EPH_BRANCH=$eph_branch"
+    update_fields "$ENV_ID" "REPO=$new_repo" "BRANCH=$new_branch" "EPH_BRANCH=$eph_branch"
 
     # Resync to the new branch
-    ID="$BUILD_ID" cmd_resync
+    ID="$ENV_ID" cmd_resync
+}
+
+# Run a scripts/hypershift-conformance command for the selected conformance env in
+# the CI image, with the pool's credentials as the rrp-* profiles the scripts use.
+# Requires: ENV_ID/ENV_LINE (select_env), setup_aws_config. See
+# ci/hypershift-conformance/README.md.
+# Map a host path inside the checkout to its /workspace path in the container; the
+# container only mounts the checkout, so other paths are rejected.
+container_repo_path() {
+    local name="$1" abs
+    abs="$(realpath -m "$2")"
+    [[ "$abs" == "$REPO_ROOT" || "$abs" == "$REPO_ROOT"/* ]] \
+        || die "${name}=$2 is outside the repository; the CI container only mounts ${REPO_ROOT}"
+    echo "/workspace${abs#"$REPO_ROOT"}"
+}
+
+run_hc_conformance() {
+    local region
+    region=$(get_field "$ENV_LINE" REGION)
+    # Fresh credentials per run; drop the previous temp config (the EXIT trap only
+    # removes the latest one).
+    rm -f "${_CONTAINER_CONFIG:-}"
+    write_eph_container_config
+
+    # Mapped separately: a failure inside "$(...)" in an array assignment would be ignored.
+    local shared work=""
+    shared="$(container_repo_path SHARED_DIR "${SHARED_DIR:-${REPO_ROOT}/.hypershift-conformance/${ENV_ID}}")" || exit 1
+    if [[ -n "${HCP_CONFORMANCE_WORK_DIR:-}" ]]; then
+        work="$(container_repo_path HCP_CONFORMANCE_WORK_DIR "$HCP_CONFORMANCE_WORK_DIR")" || exit 1
+    fi
+    local env_flags=(-e "ID=${ENV_ID}" -e "EPH_PREFIX=$(eph_prefix_for "$ENV_ID")" -e "REGION=${region:-us-east-1}"
+        -e "SHARED_DIR=${shared}")
+    local v
+    [[ -z "$work" ]] || env_flags+=(-e "HCP_CONFORMANCE_WORK_DIR=${work}")
+    for v in RELEASE_IMAGE CPO_IMAGE HC_NAME HC_NAMESPACE TEST_SUITE TEST_ARGS; do
+        [[ -z "${!v:-}" ]] || env_flags+=(-e "${v}=${!v}")
+    done
+    # TEST_SKIPS='' (set but empty) disables conformance.sh's default skips.
+    [[ ! -v TEST_SKIPS ]] || env_flags+=(-e "TEST_SKIPS=${TEST_SKIPS}")
+    while IFS='=' read -r v _; do
+        env_flags+=(-e "$v")
+    done < <(env | grep -E '^HCP_CONFORMANCE_' | grep -vE '^HCP_CONFORMANCE_(PULL_SECRET|PREFIX|PREFIX_DEFAULT|WORK_DIR)=' || true)
+    local mount_flags=()
+    # ARTIFACT_DIR may be anywhere (e.g. shared with other tools): mount it as is.
+    if [[ -n "${ARTIFACT_DIR:-}" ]]; then
+        mkdir -p "$ARTIFACT_DIR"
+        mount_flags+=(-v "$(realpath -m "$ARTIFACT_DIR"):/hc-artifacts:z")
+        env_flags+=(-e "ARTIFACT_DIR=/hc-artifacts")
+    fi
+    if [[ -n "${HCP_CONFORMANCE_PULL_SECRET:-}" ]]; then
+        [[ -r "$HCP_CONFORMANCE_PULL_SECRET" ]] || die "HCP_CONFORMANCE_PULL_SECRET is not readable: ${HCP_CONFORMANCE_PULL_SECRET}"
+        mount_flags+=(-v "$(realpath "$HCP_CONFORMANCE_PULL_SECRET"):/tmp/pull-secret.json:ro,z")
+        env_flags+=(-e "HCP_CONFORMANCE_PULL_SECRET=/tmp/pull-secret.json")
+    fi
+    local tty_flags=()
+    [[ -t 0 && -t 1 ]] && tty_flags=(-t)
+
+    # --init forwards signals (Ctrl-C) to the script.
+    # shellcheck disable=SC2086  # _CONTAINER_AWS_FLAGS is a flag string
+    $CONTAINER_ENGINE run --rm --init "${tty_flags[@]}" \
+        -v "${REPO_ROOT}:/workspace:z" -w /workspace \
+        ${mount_flags[@]+"${mount_flags[@]}"} \
+        $_CONTAINER_AWS_FLAGS \
+        "${env_flags[@]}" \
+        "$CI_IMAGE" "$@"
+}
+
+cmd_hc_eks() {
+    local action="${1:-}" script
+    case "$action" in
+        create)      script=(./scripts/hypershift-conformance/hc.sh create) ;;
+        delete)      script=(./scripts/hypershift-conformance/hc.sh delete) ;;
+        conformance) script=(./scripts/hypershift-conformance/conformance.sh) ;;
+        gather)      script=(./scripts/hypershift-conformance/gather.sh) ;;
+        kubeconfig)  script=(./scripts/hypershift-conformance/kubeconfig.sh) ;;
+        *) die "Usage: $0 hc-eks create|delete|conformance|gather|kubeconfig" ;;
+    esac
+    select_env "STATE=ready" "Select HyperShift conformance environment:" "No ready environments found." true
+    [[ "$(get_field "$ENV_LINE" HCP_CONFORMANCE)" == "true" ]] \
+        || die "ID ${ENV_ID} is not a HyperShift conformance environment (provision with HYPERSHIFT_CONFORMANCE=true)"
+    setup_aws_config
+    run_hc_conformance "${script[@]}"
 }
 
 cmd_list() {
@@ -841,22 +1105,25 @@ cmd_list() {
 
     echo "Ephemeral environments:"
     echo ""
-    printf "%-12s %-45s %-25s %-12s %-22s %-20s %-60s %s\n" \
-        "ID" "REPO" "BRANCH" "REGION" "STATE" "CREATED" "API_URL" "RHOBS_API_URL"
-    echo "------------ --------------------------------------------- ------------------------- ------------ ---------------------- -------------------- ------------------------------------------------------------ ------------------------------------------------------------"
+    printf "%-12s %-45s %-25s %-12s %-8s %-22s %-22s %-20s %-60s %s\n" \
+        "ID" "REPO" "BRANCH" "REGION" "POOL" "MODE" "STATE" "CREATED" "API_URL" "RHOBS_API_URL"
+    echo "------------ --------------------------------------------- ------------------------- ------------ -------- ---------------------- ---------------------- -------------------- ------------------------------------------------------------ ------------------------------------------------------------"
 
     while IFS= read -r line; do
-        local build_id repo branch region state created api_url rhobs_api_url
+        local build_id repo branch region pool mode state created api_url rhobs_api_url
         build_id=$(echo "$line" | awk '{print $1}')
         repo=$(get_field "$line" REPO)
         branch=$(get_field "$line" BRANCH)
         region=$(get_field "$line" REGION)
+        pool=$(get_field "$line" POOL)
+        mode=standard
+        [[ "$(get_field "$line" HCP_CONFORMANCE)" != "true" ]] || mode=hypershift-conformance
         state=$(get_field "$line" STATE)
         created=$(get_field "$line" CREATED)
         api_url=$(get_field "$line" API_URL)
         rhobs_api_url=$(get_field "$line" RHOBS_API_URL)
-        printf "%-12s %-45s %-25s %-12s %-22s %-20s %-60s %s\n" \
-            "$build_id" "$repo" "$branch" "$region" "$state" "$created" "$api_url" "$rhobs_api_url"
+        printf "%-12s %-45s %-25s %-12s %-8s %-22s %-22s %-20s %-60s %s\n" \
+            "$build_id" "$repo" "$branch" "$region" "${pool:-eph-dev}" "$mode" "$state" "$created" "$api_url" "$rhobs_api_url"
     done < "$ENVS_FILE"
 
     echo ""
@@ -909,7 +1176,7 @@ cmd_seed_authz() {
     region=$(get_field "$ENV_LINE" REGION)
     deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
     [[ -n "$deployment_name" ]] \
-        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_DEPLOYMENT_NAME found for ID $ENV_ID. Was it captured during provision?"
 
     setup_aws_config
     write_eph_container_config
@@ -1287,11 +1554,11 @@ cmd_e2e() {
     zoa_mc_api_url=$(get_field "$ENV_LINE" ZOA_MC_API_URL)
     zoa_deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
     [[ -n "$api_url" ]] \
-        || die "No API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$zoa_rc_api_url" ]] \
-        || die "No ZOA_RC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_RC_API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$zoa_mc_api_url" ]] \
-        || die "No ZOA_MC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_MC_API_URL found for ID $ENV_ID. Was it captured during provision?"
 
     # Fetch credentials and write container config
     setup_aws_config
@@ -1300,13 +1567,13 @@ cmd_e2e() {
     local rhobs_api_url
     rhobs_api_url=$(get_field "$ENV_LINE" RHOBS_API_URL)
     [[ -n "$rhobs_api_url" ]] \
-        || die "No RHOBS_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No RHOBS_API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$zoa_deployment_name" ]] \
-        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_DEPLOYMENT_NAME found for ID $ENV_ID. Was it captured during provision?"
 
     # Run tests
     echo "Running e2e tests..."
-    echo "  ID:             $BUILD_ID"
+    echo "  ID:             $ENV_ID"
     echo "  API_URL:        $api_url"
     echo "  RHOBS_API_URL:  $rhobs_api_url"
     echo "  ZOA_RC_API_URL: $zoa_rc_api_url"
@@ -1320,8 +1587,8 @@ cmd_e2e() {
         $_CONTAINER_AWS_FLAGS \
         -v "${REPO_ROOT}:/workspace:ro,z" \
         -w /workspace \
-        -e "CLUSTER_PREFIX=eph-${BUILD_ID}-" \
-        -e "BUILD_ID=$BUILD_ID" \
+        -e "CLUSTER_PREFIX=$(eph_prefix_for "$ENV_ID")-" \
+        -e "BUILD_ID=$ENV_ID" \
         -e "BASE_URL=$api_url" \
         -e "RHOBS_API_URL=$rhobs_api_url" \
         -e "ZOA_RC_API_URL=$zoa_rc_api_url" \
@@ -1367,19 +1634,19 @@ cmd_zoa_e2e() {
     rhobs_api_url=$(get_field "$ENV_LINE" RHOBS_API_URL)
     zoa_deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
     [[ -n "$zoa_rc_api_url" ]] \
-        || die "No ZOA_RC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_RC_API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$zoa_mc_api_url" ]] \
-        || die "No ZOA_MC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_MC_API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$rhobs_api_url" ]] \
-        || die "No RHOBS_API_URL found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No RHOBS_API_URL found for ID $ENV_ID. Was it captured during provision?"
     [[ -n "$zoa_deployment_name" ]] \
-        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
+        || die "No ZOA_DEPLOYMENT_NAME found for ID $ENV_ID. Was it captured during provision?"
 
     setup_aws_config
     write_eph_container_config
 
     echo "Running zoa e2e suite..."
-    echo "  ID:             $BUILD_ID"
+    echo "  ID:             $ENV_ID"
     echo "  ZOA_RC_API_URL: $zoa_rc_api_url"
     echo "  ZOA_MC_API_URL: $zoa_mc_api_url"
     echo "  RHOBS_API_URL:  $rhobs_api_url"
@@ -1422,7 +1689,7 @@ cmd_dump_env() {
     region=$(get_field "$ENV_LINE" REGION)
 
     local eph_prefix
-    eph_prefix="eph-${BUILD_ID}-"
+    eph_prefix="$(eph_prefix_for "$ENV_ID")-"
 
     # dump-env.sh runs on the host (not in a container) but needs
     # the standardized profile names (rrp-rc, rrp-mc). Point it at the resolved
@@ -1558,6 +1825,7 @@ case "${1:-help}" in
     e2e)            cmd_e2e ;;
     zoa-e2e)        cmd_zoa_e2e ;;
     dump-env)       shift; cmd_dump_env "$@" ;;
+    hc-eks)         shift; cmd_hc_eks "$@" ;;
     help|*)
         usage
         ;;

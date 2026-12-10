@@ -24,7 +24,7 @@ variable "authz_dynamodb_deletion_protection" {
 
 # Like seaplane_db and ZOA tables: protected in production, disposable elsewhere.
 module "authz_tables" {
-  count            = var.authz_tables == null ? 0 : 1
+  count            = local.create_cluster && var.authz_tables != null ? 1 : 0
   source           = "../../modules/authz-tables"
   table_names      = var.authz_tables
   enable_retention = var.authz_dynamodb_deletion_protection
@@ -40,7 +40,7 @@ locals {
 }
 
 resource "aws_iam_role" "platform_api_authz" {
-  count = var.authz_tables == null ? 0 : 1
+  count = local.create_cluster && var.authz_tables != null ? 1 : 0
   name  = "${var.regional_id}-platform-api-authz"
   tags = {
     function = "authorization"
@@ -57,7 +57,7 @@ resource "aws_iam_role" "platform_api_authz" {
 }
 
 resource "aws_iam_role_policy" "platform_api_authz" {
-  count = var.authz_tables == null ? 0 : 1
+  count = local.create_cluster && var.authz_tables != null ? 1 : 0
   name  = "authz-tables"
   role  = aws_iam_role.platform_api_authz[0].id
   policy = jsonencode({
@@ -75,8 +75,8 @@ resource "aws_iam_role_policy" "platform_api_authz" {
 }
 
 resource "aws_eks_pod_identity_association" "platform_api_authz" {
-  count           = var.authz_tables == null ? 0 : 1
-  cluster_name    = module.regional_cluster.cluster_name
+  count           = local.create_cluster && var.authz_tables != null ? 1 : 0
+  cluster_name    = module.regional_cluster[0].cluster_name
   namespace       = "platform-api"
   service_account = "platform-api-sa"
   role_arn        = aws_iam_role.platform_api_authz[0].arn

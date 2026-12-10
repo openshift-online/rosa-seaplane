@@ -26,6 +26,13 @@
 {%- if eph_prefix | default('', true) %},
   "eph_prefix": {{ eph_prefix | tojson }}
 {%- endif %}
+{%- if hypershift_conformance %},
+  "hypershift_conformance": true,
+  "endpoint_public_access": true
+{%- endif %}
+{%- if management_cluster_defaults.hypershift_operator_image %},
+  "hypershift_operator_image": {{ management_cluster_defaults.hypershift_operator_image | tojson }}
+{%- endif %}
 {%- if mc.enable_bastion is defined %},
   "enable_bastion": {{ mc.enable_bastion | tojson }}{% elif management_cluster_defaults.enable_bastion %},
   "enable_bastion": {{ management_cluster_defaults.enable_bastion | tojson }}{% endif %}{%- if management_cluster_defaults.enable_ecr_creds_sync %},

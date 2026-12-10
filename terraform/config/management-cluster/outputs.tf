@@ -147,7 +147,7 @@ output "rhobs_api_url" {
 
 output "prometheus_role_arn" {
   description = "IAM role ARN for Prometheus sigv4-proxy"
-  value       = module.prometheus_remote_write.prometheus_role_arn
+  value       = one(module.prometheus_remote_write[*].prometheus_role_arn)
 }
 
 # =============================================================================
@@ -156,7 +156,7 @@ output "prometheus_role_arn" {
 
 output "cloudwatch_exporter_role_arn" {
   description = "IAM role ARN for CloudWatch Exporter (Pod Identity)"
-  value       = module.cloudwatch_exporter.role_arn
+  value       = one(module.cloudwatch_exporter[*].role_arn)
 }
 # =============================================================================
 # kube-applier Outputs
@@ -164,7 +164,7 @@ output "cloudwatch_exporter_role_arn" {
 
 output "kube_applier_role_arn" {
   description = "IAM role ARN for the kube-applier-aws controller"
-  value       = module.kube_applier.kube_applier_role_arn
+  value       = one(module.kube_applier[*].kube_applier_role_arn)
 }
 
 # =============================================================================
@@ -173,20 +173,20 @@ output "kube_applier_role_arn" {
 
 output "zoa_api_function_url" {
   description = "ZOA API Lambda Function URL (per-VPC endpoint for this MC)"
-  value       = module.zoa_lambda.api_function_url
+  value       = one(module.zoa_lambda[*].api_function_url)
 }
 
 output "zoa_boundary_ecs_cluster_arn" {
   description = "ECS cluster ARN for ZOA boundary tasks (MC target registration)"
-  value       = module.zoa_lambda.boundary_ecs_cluster_arn
+  value       = one(module.zoa_lambda[*].boundary_ecs_cluster_arn)
 }
 
 output "zoa_boundary_task_definition_arn" {
   description = "Boundary task definition ARN (MC target registration)"
-  value       = module.zoa_lambda.boundary_task_definition_arn
+  value       = one(module.zoa_lambda[*].boundary_task_definition_arn)
 }
 
 output "zoa_boundary_security_group_id" {
   description = "Boundary ECS security group (MC target registration)"
-  value       = module.zoa_lambda.boundary_security_group_id
+  value       = one(module.zoa_lambda[*].boundary_security_group_id)
 }

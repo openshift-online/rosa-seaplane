@@ -66,7 +66,9 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     zoa_boundary_session_max_duration_hours zoa_lambda_api_concurrency \
     zoa_lambda_worker_concurrency zoa_lambda_access_concurrency \
     zoa_access_trusted_assumer_role_names zoa_access_trusted_assumer_role_name_suffixes \
-    worker_node_ami_id worker_node_root_volume_size authz_tables authz_dynamodb_deletion_protection
+    worker_node_ami_id worker_node_root_volume_size authz_tables authz_dynamodb_deletion_protection \
+    hypershift_conformance
+_HYPERSHIFT_CONFORMANCE=$(parseBool '.hypershift_conformance' false "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_image_tag=$(jq -r '.zoa_boundary_image_tag // ""' "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_source_image=$(jq -r '.zoa_boundary_source_image // ""' "$DEPLOY_CONFIG_FILE")
 export TF_VAR_zoa_boundary_image="${_zoa_boundary_source_image}:${_zoa_boundary_image_tag}"
@@ -214,7 +216,13 @@ tf_init_backend \
 # Apply or destroy
 tf_apply terraform/config/regional-cluster "${TERRAFORM_ACTION}"
 
-if [[ "${TERRAFORM_ACTION}" == "apply" ]]; then
+if [[ "${TERRAFORM_ACTION}" == "apply" && "${_HYPERSHIFT_CONFORMANCE}" == "true" ]]; then
+    # Conformance mode: only the DNS + OIDC hand-off the MC consumes.
+    tf_validate_outputs terraform/config/regional-cluster "RC" \
+        "regional_hosted_zone_id" \
+        "dns_zone_operator_role_arn|^arn:" \
+        "oidc_cloudfront_domain" "oidc_bucket_name" "oidc_bucket_arn|^arn:" "oidc_bucket_region" || exit 1
+elif [[ "${TERRAFORM_ACTION}" == "apply" ]]; then
     _RC_REQUIRED_OUTPUTS=(
         "cluster_name"
         "cluster_endpoint|^https://"

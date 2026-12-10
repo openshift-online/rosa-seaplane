@@ -103,6 +103,19 @@ ensure_image() {
     fi
 }
 
+# Ephemeral account pool for local runs: an explicit EPH_POOL (eph-dev or eph-ci),
+# otherwise eph-dev. (In Prow, main.py and render.py also map BUILD_ID without
+# EPH_POOL to eph-ci.) See "Account pool (EPH_POOL)" in
+# ci/hypershift-conformance/README.md.
+resolve_eph_pool() {
+    EPH_POOL="${EPH_POOL:-eph-dev}"
+    case "$EPH_POOL" in
+        eph-dev|eph-ci) ;;
+        *) die "EPH_POOL must be eph-dev or eph-ci (got: ${EPH_POOL})" ;;
+    esac
+    export EPH_POOL
+}
+
 # Create temporary AWS config directory and set up EXIT trap.
 # Sets: AWS_CONFIG_FILE, AWS_SHARED_CREDENTIALS_FILE, _aws_config_dir
 # Caller should write profile heredoc to $AWS_CONFIG_FILE after calling this.

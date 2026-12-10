@@ -43,7 +43,9 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     zoa_lambda_image_tag zoa_runner_image_tag zoa_runner_source_image \
     zoa_boundary_session_idle_timeout_seconds zoa_boundary_session_stale_creating_seconds \
     zoa_lambda_api_concurrency zoa_lambda_worker_concurrency zoa_deployment_name \
-    worker_node_ami_id worker_node_root_volume_size hcp_slot_count
+    worker_node_ami_id worker_node_root_volume_size hcp_slot_count \
+    hypershift_conformance endpoint_public_access hypershift_operator_image
+_HYPERSHIFT_CONFORMANCE=$(parseBool '.hypershift_conformance' false "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_image_tag=$(jq -r '.zoa_boundary_image_tag // ""' "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_source_image=$(jq -r '.zoa_boundary_source_image // ""' "$DEPLOY_CONFIG_FILE")
 export TF_VAR_zoa_boundary_image="${_zoa_boundary_source_image}:${_zoa_boundary_image_tag}"
@@ -117,6 +119,10 @@ else
         oidc_bucket_name
         oidc_bucket_arn
         oidc_bucket_region
+        dns_zone_operator_role_arn
+    )
+    # Conformance mode: the RC has only DNS + OIDC, so skip the ZOA outputs.
+    [[ "${_HYPERSHIFT_CONFORMANCE}" == "true" ]] || _RC_REQUIRED_OUTPUTS+=(
         zoa_bucket_arn
         zoa_kms_key_arn
         zoa_table_name
@@ -127,7 +133,6 @@ else
         zoa_data_access_role_arn
         zoa_access_lambda_role_arn
         zoa_lambda_ecr_url
-        dns_zone_operator_role_arn
     )
 
     # Wait up to 45 minutes (90 attempts * 30s) for all required RC outputs.
@@ -141,6 +146,26 @@ else
     }
     # TF_VAR_* variables auto-exported by tf_wait_for_outputs
 
+    # DNS zone-operator role ARN - read from RC output (the RC creates the role).
+    DNS_ZONE_OPERATOR_ROLE_ARN=$(tf_read_output "$_RC_TF_DIR" dns_zone_operator_role_arn '^arn:')
+    export DNS_ZONE_OPERATOR_ROLE_ARN
+
+    require_nonempty_vars "MC RC dependency" \
+        TF_VAR_oidc_cloudfront_domain TF_VAR_oidc_bucket_name \
+        TF_VAR_oidc_bucket_arn TF_VAR_oidc_bucket_region \
+        DNS_ZONE_OPERATOR_ROLE_ARN OIDC_WRITER_ROLE_ARN OIDC_KEY_READER_ROLE_ARN
+    # DNS_ZONE_OPERATOR_ROLE_ARN comes straight from the RC output (tf_read_output
+    # already enforced ^arn:), so no account reconstruction check is needed.
+    validate_arn_account "OIDC_WRITER_ROLE_ARN" \
+        "${OIDC_WRITER_ROLE_ARN}" "${RESOLVED_REGIONAL_ACCOUNT_ID}"
+    validate_arn_account "OIDC_KEY_READER_ROLE_ARN" \
+        "${OIDC_KEY_READER_ROLE_ARN}" "${RESOLVED_REGIONAL_ACCOUNT_ID}"
+fi
+
+if [ "${DELETE_FLAG}" != "true" ] && [ "${_HYPERSHIFT_CONFORMANCE}" == "true" ]; then
+    # No RC ZOA in conformance mode (zoa_lambda is gated off in Terraform).
+    export TF_VAR_zoa_lambda_ecr_url=""
+elif [ "${DELETE_FLAG}" != "true" ]; then
     # Read ZOA outputs with validation after the wait above. These values
     # are required by the MC Lambda module and must not be silently empty.
     TF_VAR_zoa_outputs_bucket_arn=$(tf_read_output "$_RC_TF_DIR" zoa_bucket_arn '^arn:')
@@ -175,20 +200,6 @@ else
     TF_VAR_zoa_lambda_ecr_url=$(tf_read_output "$_RC_TF_DIR" zoa_lambda_ecr_url)
     export TF_VAR_zoa_lambda_ecr_url
 
-    # DNS zone-operator role ARN - read from RC output (the RC creates the role).
-    DNS_ZONE_OPERATOR_ROLE_ARN=$(tf_read_output "$_RC_TF_DIR" dns_zone_operator_role_arn '^arn:')
-    export DNS_ZONE_OPERATOR_ROLE_ARN
-
-    require_nonempty_vars "MC RC dependency" \
-        TF_VAR_oidc_cloudfront_domain TF_VAR_oidc_bucket_name \
-        TF_VAR_oidc_bucket_arn TF_VAR_oidc_bucket_region \
-        DNS_ZONE_OPERATOR_ROLE_ARN OIDC_WRITER_ROLE_ARN OIDC_KEY_READER_ROLE_ARN
-    # DNS_ZONE_OPERATOR_ROLE_ARN comes straight from the RC output (tf_read_output
-    # already enforced ^arn:), so no account reconstruction check is needed.
-    validate_arn_account "OIDC_WRITER_ROLE_ARN" \
-        "${OIDC_WRITER_ROLE_ARN}" "${RESOLVED_REGIONAL_ACCOUNT_ID}"
-    validate_arn_account "OIDC_KEY_READER_ROLE_ARN" \
-        "${OIDC_KEY_READER_ROLE_ARN}" "${RESOLVED_REGIONAL_ACCOUNT_ID}"
     require_nonempty_vars "MC ZOA RC dependency" \
         TF_VAR_zoa_outputs_bucket_arn TF_VAR_zoa_kms_key_arn \
         TF_VAR_zoa_table_name TF_VAR_zoa_audit_table_name TF_VAR_zoa_sessions_table_name TF_VAR_zoa_breakglass_table_name \
@@ -278,7 +289,7 @@ if [[ "${TERRAFORM_ACTION}" == "apply" ]]; then
         "vpc_id|^vpc-"
         "oidc_bucket_name"
         "oidc_cloudfront_domain"
-        "zoa_api_function_url|^https://"
     )
+    [[ "${_HYPERSHIFT_CONFORMANCE}" == "true" ]] || _MC_REQUIRED_OUTPUTS+=("zoa_api_function_url|^https://")
     tf_validate_outputs terraform/config/management-cluster "MC" "${_MC_REQUIRED_OUTPUTS[@]}" || exit 1
 fi

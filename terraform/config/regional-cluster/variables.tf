@@ -116,6 +116,17 @@ variable "enable_bastion" {
   default     = false
 }
 
+variable "hypershift_conformance" {
+  description = "HyperShift conformance mode (ephemeral only, set by the ephemeral provider for HYPERSHIFT_CONFORMANCE=true): create only DNS (regional zone, delegation, zone shards, dns-zone-operator) and OIDC (regional_oidc) for the MC; no EKS cluster, Platform API, database or observability. See ci/hypershift-conformance/README.md."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.hypershift_conformance || var.environment == "ephemeral"
+    error_message = "hypershift_conformance is only supported for ephemeral environments."
+  }
+}
+
 variable "enable_cloudtrail" {
   description = "Enable CloudTrail audit logging (FedRAMP AU-12). Disable for ephemeral/CI to avoid per-account trail limits."
   type        = bool

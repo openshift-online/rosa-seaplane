@@ -15,7 +15,7 @@ from pathlib import Path
 import boto3
 import yaml
 
-from __init__ import TARGET_ENVIRONMENT
+from __init__ import TARGET_ENVIRONMENT, conformance_prefix
 from aws import AWSCredentials
 from codebuild import BuildMonitor, BuildResult
 from codebuild_logs import download_codebuild_logs
@@ -27,6 +27,20 @@ PROVISION_TIMEOUT = 3600  # seconds (1 hour); total time for provisioning
 TEARDOWN_TIMEOUT = 3600  # seconds (1 hour); total time for teardown
 PURGE_TIMEOUT = 600  # seconds (10 min); budget for cluster/bundle purge before infra teardown
 RC_DUMP_TIMEOUT = 900  # seconds (15 min); budget for the on-failure RC must-gather dump
+
+# HyperShift conformance mode (--hypershift-conformance): ArgoCD apps the MC does
+# not need without a regional cluster. See ci/hypershift-conformance/README.md.
+HYPERSHIFT_CONFORMANCE_EXCLUDE_APPS = {
+    "management-cluster": ["kube-applier", "cloudwatch-exporter", "ecr-creds-sync"],
+    "shared": ["vector"],
+}
+# RC outputs required in conformance mode: the RC creates only DNS and OIDC.
+HYPERSHIFT_CONFORMANCE_RC_OUTPUTS = [
+    "regional_hosted_zone_id",
+    "dns_zone_operator_role_arn",
+    "oidc_bucket_name",
+    "oidc_cloudfront_domain",
+]
 
 log = logging.getLogger(__name__)
 
@@ -70,7 +84,9 @@ class EphemeralEnvOrchestrator:
     def __init__(self, repo: str, branch: str, creds_dir: str, region: str, eph_prefix: str,
                  override_dir: str | None = None,
                  provision_overrides: list[tuple[str, str]] | None = None,
-                 eph_branch_name: str | None = None):
+                 eph_branch_name: str | None = None,
+                 hypershift_conformance: bool = False,
+                 hypershift_operator_image: str = ""):
         self.repo = repo
         self.branch = branch
         self.creds_dir = creds_dir
@@ -79,6 +95,8 @@ class EphemeralEnvOrchestrator:
         self.override_dir = Path(override_dir) if override_dir else None
         self.provision_overrides = provision_overrides or []
         self.eph_branch_name = eph_branch_name
+        self.hypershift_conformance = hypershift_conformance
+        self.hypershift_operator_image = hypershift_operator_image
         self.aws: AWSCredentials | None = None
         self.target_monitor: PipelineMonitor | None = None
         self.git: GitManager | None = None
@@ -625,6 +643,18 @@ class EphemeralEnvOrchestrator:
         region_config["aws"]["account_id"] = regional_account_id
         region_config["aws"]["management_cluster_account_id"] = management_account_id
 
+        # Mode flags are re-injected on every render (provision, resume, resync,
+        # teardown) because the CI branch config is rebuilt from the source branch.
+        if self.hypershift_conformance:
+            log.info("Injecting HyperShift conformance mode (RC: DNS + OIDC only; MC: public, HyperShift only)")
+            region_config["hypershift_conformance"] = True
+            region_config.setdefault("argocd", {})["exclude_apps"] = HYPERSHIFT_CONFORMANCE_EXCLUDE_APPS
+        if self.hypershift_operator_image:
+            log.info("Injecting HyperShift operator image: %s", self.hypershift_operator_image)
+            region_config.setdefault("management_cluster_defaults", {})[
+                "hypershift_operator_image"
+            ] = self.hypershift_operator_image
+
         with open(region_file, "w") as f:
             yaml.dump(region_config, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
 
@@ -972,7 +1002,8 @@ class EphemeralEnvOrchestrator:
 
     def _provision_resume_command(self) -> str:
         """Return the local command that retries this environment's provisioning."""
-        env_id = self.eph_prefix.removeprefix("eph-")
+        base = f"eph-{conformance_prefix()}-" if self.hypershift_conformance else "eph-"
+        env_id = self.eph_prefix.removeprefix(base)
         return f"make ephemeral-provision-resume ID={env_id}"
 
     @staticmethod
@@ -1275,7 +1306,10 @@ class EphemeralEnvOrchestrator:
             "cluster_endpoint",
             "vpc_id",
         ]
-        if cluster_type == "RC":
+        if cluster_type == "RC" and self.hypershift_conformance:
+            # No RC EKS cluster or Platform API in conformance mode.
+            required = list(HYPERSHIFT_CONFORMANCE_RC_OUTPUTS)
+        elif cluster_type == "RC":
             required.extend(["api_gateway_invoke_url", "rhobs_api_url"])
         else:
             required.extend(["oidc_bucket_name", "oidc_cloudfront_domain"])
