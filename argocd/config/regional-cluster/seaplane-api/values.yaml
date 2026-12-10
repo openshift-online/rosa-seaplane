@@ -53,6 +53,11 @@ seaplane-api:
     secretName: seaplane-db-dsn
     secretKey: dsn
 
+  # Storage schema sync Job (runs storage-schema-ctl sync in ArgoCD wave -1,
+  # after seaplane-db-dsn ExternalSecret and platform-api-sa in wave -2)
+  storageSchemaSync:
+    enabled: true
+
   # Deployment configuration
   deployment:
     replicas: 2
