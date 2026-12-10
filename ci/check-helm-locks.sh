@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Fail if a wrapper chart's Chart.lock is missing/stale vs Chart.yaml
-# (name, version, and repository), a vendored archive is missing, or there
-# are extra archives/unpacked subcharts. Git-sourced archives are checked
-# against Chart.sources.yaml and Chart.sources.sha256. Offline / hermetic.
+# (name, version, and repository), a vendored archive/license sidecar is
+# missing or stale, or there are extra archives/unpacked subcharts. Git-sourced
+# archives are checked against Chart.sources.yaml and Chart.sources.sha256.
+# License sidecar validation is offline / hermetic.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -53,8 +54,8 @@ report_chart() {
 	fi
 }
 
-# charts/ may only contain locked <name>-<version>.tgz. Helm also loads
-# unpacked directories, so leftover dirs are undeclared subcharts.
+# charts/ may contain locked archives and matching LICENSE/NOTICE sidecars.
+# Helm also loads unpacked directories, so leftover dirs are undeclared subcharts.
 reject_unexpected() {
 	local dir="$1"
 	local expected="$2"
@@ -70,8 +71,32 @@ reject_unexpected() {
 				echo "unexpected archive $path (not in Chart.lock)"
 				mark_failure
 			fi
+		elif [[ "$base" == *.LICENSE ]]; then
+			local sidecar_stem="${base%.LICENSE}"
+			local archive_stem="${sidecar_stem%%--*}"
+			local archive_name="${archive_stem}.tgz"
+			if [[ ! -f "$dir/.helmignore" ]] || ! grep -Fxq 'charts/*.LICENSE' "$dir/.helmignore"; then
+				echo "LICENSE sidecar $path must be excluded from Helm loading in $dir/.helmignore"
+				mark_failure
+			fi
+			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
+				echo "unexpected LICENSE sidecar $path (no matching archive in Chart.lock)"
+				mark_failure
+			fi
+		elif [[ "$base" == *.NOTICE ]]; then
+			local sidecar_stem="${base%.NOTICE}"
+			local archive_stem="${sidecar_stem%%--*}"
+			local archive_name="${archive_stem}.tgz"
+			if [[ ! -f "$dir/.helmignore" ]] || ! grep -Fxq 'charts/*.NOTICE' "$dir/.helmignore"; then
+				echo "NOTICE sidecar $path must be excluded from Helm loading in $dir/.helmignore"
+				mark_failure
+			fi
+			if ! grep -Fxq -- "$archive_name" <<<"$expected"; then
+				echo "unexpected NOTICE sidecar $path (no matching archive in Chart.lock)"
+				mark_failure
+			fi
 		else
-			echo "unexpected file $path (charts/ may only contain locked tgz)"
+			echo "unexpected file $path (charts/ may only contain locked tgz and LICENSE/NOTICE sidecars)"
 			mark_failure
 		fi
 	done
@@ -222,6 +247,10 @@ while IFS= read -r chart; do
 		if [[ ! -f "$archive" ]]; then
 			echo "missing $archive"
 			mark_failure
+		else
+			if ! python3 "$root/ci/helm_chart_licenses.py" --check "$archive"; then
+				mark_failure
+			fi
 		fi
 	done <<<"$lock_deps"
 
@@ -231,7 +260,7 @@ while IFS= read -r chart; do
 done <<<"$chart_files"
 
 if ((fail)); then
-	echo "Helm deps must be vendored (matching Chart.lock + charts/<name>-<version>.tgz). Run: make helm-deps"
+	echo "Helm deps must be vendored with matching Chart.lock, charts/*.tgz, and LICENSE/NOTICE sidecars. Run: make helm-deps"
 	exit 1
 fi
 echo "All Helm Chart.lock checks passed."
