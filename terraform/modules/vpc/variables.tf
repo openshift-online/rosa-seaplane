@@ -88,10 +88,36 @@ variable "eks_control_plane_subnet_cidrs" {
   }
 }
 
+variable "endpoint_cidr" {
+  description = "Secondary VPC CIDR holding the AWS interface endpoint subnets, one /26 per AZ. Sits outside vpc_cidr, which hosted control planes block on egress, so the AWS APIs stay reachable. Must not overlap vpc_cidr or hcp_slot_cidrs."
+  type        = string
+  default     = "10.255.0.0/24"
+
+  # cidrnetmask errors on IPv6, so it rejects what cidrhost would accept.
+  validation {
+    condition     = can(cidrnetmask(var.endpoint_cidr))
+    error_message = "endpoint_cidr must be a valid IPv4 CIDR block."
+  }
+
+  # Laid out like a slot: an aligned /24 of three /26s, one per AZ, fourth
+  # spare. An endpoint takes one address per subnet, so 59 usable per AZ
+  # leaves room for several times the services we run today.
+  validation {
+    condition     = tonumber(split("/", var.endpoint_cidr)[1]) >= 16 && tonumber(split("/", var.endpoint_cidr)[1]) <= 24
+    error_message = "endpoint_cidr must be between /16 and /24 so it holds one /26 subnet per availability zone."
+  }
+}
+
 # Ensure private and public subnet counts match
 locals {
   # tflint-ignore: terraform_unused_declarations
   subnet_count_validation = length(var.private_subnet_cidrs) == length(var.public_subnet_cidrs) ? true : tobool("Private and public subnet counts must match")
+
+  # One /26 per private subnet, so the CIDR has to hold that many. The default
+  # /24 covers the usual three AZs; five need a /23 or wider. AWS rejects an
+  # endpoint_cidr that overlaps the primary or a slot CIDR on its own.
+  # tflint-ignore: terraform_unused_declarations
+  endpoint_capacity_validation = pow(2, 26 - tonumber(split("/", var.endpoint_cidr)[1])) >= length(var.private_subnet_cidrs) ? true : tobool("endpoint_cidr is too small to hold one /26 per private subnet — widen it")
 }
 
 # =============================================================================

@@ -82,6 +82,7 @@ spec:
             --external-dns-secret external-dns \
             --external-dns-image {{ .Values.hypershift.externalDns.image }} \
             --external-dns-txt-owner-id {{ .Values.global.cluster_name }} \
+            --hcp-egress-block-cidrs {{ .Values.hypershift.hcpEgressBlockCidr }} \
 
           # TODO(hypershift): Upstream --aws-assume-role + Pod Identity support
           # to hypershift install CLI, then replace this post-install patch
