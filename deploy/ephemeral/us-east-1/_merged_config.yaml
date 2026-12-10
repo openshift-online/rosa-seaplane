@@ -373,6 +373,11 @@ applications:
           # @doc applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
           # @used-by applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration _context
           defaultClusterExpiration: "{{ cluster_lifecycle.default_expiration }}"
+        ecrMirror:
+          # @doc applications.regional-cluster.seaplane-api.app.ecrMirror Platform API ECR mirror configuration. When enabled, platform-api reads ECR_MIRROR_* env vars to reserve the platform-owned image content sources, which the zero-egress create gate requires to be non-empty. All values except the enable flag are sourced from SSM parameters (/infra/image-registry/*) provisioned by rosa-seaplane-internal and threaded in as ArgoCD cluster secret annotations at bootstrap time — the same annotations used by the seaplane-operator ecrMirror opt-in. Must be set explicitly per environment.
+          # @used-by applications.regional-cluster.seaplane-api.app.ecrMirror _context
+          # SSM parameters are provisioned in rosa-seaplane-internal for eph and int environments; enable per environment (e.g. config/ephemeral/defaults.yaml) and re-bootstrap to activate.
+          enabled: true
       limits:
         # @doc applications.regional-cluster.seaplane-api.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
         # @used-by applications.regional-cluster.seaplane-api.limits _context
