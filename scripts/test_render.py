@@ -3348,6 +3348,26 @@ class TestSeaplaneOperatorChart:
         assert compactor_image == operator_image
 
 
+class TestThanosChart:
+    @pytest.mark.parametrize("override, expected", [(None, 1), (2, 1), (3, 3), (5, 5)])
+    def test_receive_replication_factor(self, override, expected):
+        helm = shutil.which("helm")
+        assert helm, "Helm is required for chart rendering checks. Use the CI-pinned CLI."
+        chart = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "thanos"
+        values = PROJECT_ROOT / "deploy" / "integration" / "us-east-1" / "argocd-values-regional-cluster.yaml"
+        command = [
+            helm, "template", "thanos", str(chart), "--namespace", "thanos", "-f", str(values),
+            "--set", "global.aws_region=us-east-1", "--show-only", "templates/receiver.yaml",
+        ]
+        if override is not None:
+            # Inline values from an in-flight operation take precedence over the values file.
+            command.extend(["--set", f"receive.replicationFactor={override}"])
+        rendered = subprocess.run(command, check=True, capture_output=True, text=True).stdout
+        receive = yaml.safe_load(rendered)
+        assert receive["spec"]["routerSpec"]["replicationFactor"] == expected
+        assert receive["spec"]["ingesterSpec"]["hashrings"][0]["replicas"] == 3
+
+
 class TestTargetImageRegistrySSMResolution:
     synthetic_registry_account_id = "123456789012"
     parameter_reference = "ssm:///infra/image-registry/account_id"

@@ -1,4 +1,10 @@
 {{- if .Values.receive.enabled }}
+{{- $replicationFactor := .Values.receive.replicationFactor }}
+{{- /* An in-progress Argo CD retry can carry the old inline value of 2 even
+       after refreshing its Git revision. Use the corrected value for that retry. */ -}}
+{{- if eq (toString $replicationFactor) "2" }}
+{{- $replicationFactor = 1 }}
+{{- end }}
 apiVersion: monitoring.thanos.io/v1alpha1
 kind: ThanosReceive
 metadata:
@@ -46,7 +52,7 @@ spec:
     imagePullSecrets:
 {{ toYaml .Values.imagePullSecrets | indent 6 }}
     replicas: {{ .Values.receive.router.replicas | default 1 }}
-    replicationFactor: {{ .Values.receive.replicationFactor }}
+    replicationFactor: {{ $replicationFactor }}
     resourceRequirements:
       requests:
         cpu: {{ .Values.receive.router.resources.requests.cpu }}
