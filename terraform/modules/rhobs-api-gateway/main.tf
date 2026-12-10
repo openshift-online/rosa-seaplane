@@ -281,6 +281,7 @@ resource "aws_api_gateway_stage" "rhobs" {
       errorMessage       = "$context.error.message"
       errorType          = "$context.error.responseType"
       integrationLatency = "$context.integrationLatency"
+      integrationStatus  = "$context.integration.status"
       responseLatency    = "$context.responseLatency"
     })
   }
