@@ -46,6 +46,7 @@ class NetworkPathProbeTest(unittest.TestCase):
                          denied["spec"]["targets"]["staticConfig"]["static"])
         denied_labels = denied["spec"]["targets"]["staticConfig"]["labels"]
         self.assertEqual(denied_labels["control_path"], "frontend-to-audit-canary")
+        self.assertEqual(denied_labels["destination"], allowed["spec"]["targets"]["staticConfig"]["labels"]["destination"])
         self.assertEqual(denied_labels["source_namespace"], denied["metadata"]["namespace"])
         self.assertIn(".example-isolated.svc.cluster.local:9116", denied["spec"]["prober"]["url"])
         self.assertEqual(denied["metadata"]["labels"]["seaplane.openshift.io/network-path-probe"], "true")

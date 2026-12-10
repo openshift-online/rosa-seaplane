@@ -44,6 +44,7 @@ spec:
         - {{ include "network-path-probes.target" $path | quote }}
       labels:
         path: {{ $path.id | quote }}
+        destination: {{ include "network-path-probes.target" $path | quote }}
         expected: {{ $path.expected | quote }}
         source_namespace: {{ $path.sourceNamespace | quote }}
         {{- with $path.control }}

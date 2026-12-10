@@ -17,6 +17,6 @@ The blackbox exporter binds to loopback. HAProxy permits only the known service 
 
 ## Metrics
 
-Each `Probe` scrapes once a minute with a ten-second timeout. The `probe_success` sample carries `path`, `expected` (`allow` or `deny`) and `source_namespace`, and the denied path includes `control_path`. Prometheus supplies the existing `cluster` label. A denied probe needs a successful allowed control for the same destination in the same interval. A missing probe or failed scrape is missing evidence.
+Each `Probe` scrapes once a minute with a ten-second timeout. The `probe_success` sample carries `path`, `destination` (the exact service and port), `expected` (`allow` or `deny`) and `source_namespace`, and the denied path includes `control_path`. Prometheus supplies the existing `cluster` label. A denied probe needs a successful allowed control for the same destination in the same interval. A missing probe or failed scrape is missing evidence.
 
 A successful TCP probe confirms a connection to the Service from the dedicated probe pod. Platform application identities and hosted control plane slot boundaries require separate evidence.
