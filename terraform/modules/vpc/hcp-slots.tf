@@ -46,11 +46,13 @@ locals {
   ]...)
 
   # Slot NACL, the same for ingress and egress (see aws_network_acl below).
-  # Rule numbers leave room per group.
+  # Rule numbers leave room per group. 16 rules per direction at three AZs,
+  # against a default quota of 20.
   slot_nacl_allow_cidrs = concat(
-    [for i, cidr in var.private_subnet_cidrs : { rule = 110 + i, cidr = cidr }],           # EKS API, CoreDNS, monitoring, internal NLBs, endpoints
+    [for i, cidr in var.private_subnet_cidrs : { rule = 110 + i, cidr = cidr }],           # CoreDNS, monitoring, internal NLBs
     [for i, cidr in var.public_subnet_cidrs : { rule = 120 + i, cidr = cidr }],            # NAT, internet-facing NLBs and their health checks
     [for i, cidr in var.eks_control_plane_subnet_cidrs : { rule = 130 + i, cidr = cidr }], # EKS API server network interfaces
+    [for i, cidr in local.endpoint_subnet_cidrs : { rule = 140 + i, cidr = cidr }],        # AWS interface endpoints
   )
   slot_nacl_deny_cidrs = concat(
     [{ rule = 200, cidr = var.vpc_cidr }],                                 # the rest of the primary CIDR
@@ -73,9 +75,10 @@ resource "aws_vpc_ipv4_cidr_block_association" "hcp_slots" {
   cidr_block = each.value
 
   # AWS default quota is 200 subnets per VPC. Slot subnets (one per routed AZ per
-  # slot) plus the primary subnets (private + public + control-plane) must stay
-  # below it. Fail at plan time rather than part-way through apply; raise the
-  # "Subnets per VPC" quota before increasing hcp_slot_count past the limit.
+  # slot) plus the fixed subnets (private + public + control-plane + endpoint)
+  # must stay below it. Fail at plan time rather than part-way through apply;
+  # raise the "Subnets per VPC" quota before increasing hcp_slot_count past the
+  # limit.
   lifecycle {
     precondition {
       condition = (
@@ -83,8 +86,9 @@ resource "aws_vpc_ipv4_cidr_block_association" "hcp_slots" {
         + length(var.private_subnet_cidrs)
         + length(var.public_subnet_cidrs)
         + length(var.eks_control_plane_subnet_cidrs)
-      ) <= 190
-      error_message = "Total subnet count (slot subnets + primary subnets) exceeds 190 — raise the AWS 'Subnets per VPC' quota before increasing hcp_slot_count."
+        + length(local.endpoint_subnet_cidrs)
+      ) <= 195
+      error_message = "Total subnet count (slot subnets + fixed subnets) exceeds 195 — raise the AWS 'Subnets per VPC' quota before increasing hcp_slot_count."
     }
   }
 }

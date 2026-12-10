@@ -16,3 +16,9 @@ hypershift:
   # Hypershift configuration
   hypershift:
     image: quay.io/acm-d/rhtap-hypershift-operator@sha256:253aec94d67f93a5a9fe93382d6b187611306e4beaab56199111df81119e53b7
+
+  # Blocked in the egress NetworkPolicies HyperShift writes into each hosted
+  # control plane namespace. The AWS interface endpoints sit outside it
+  # (terraform/modules/vpc endpoint_cidr) and stay reachable.
+  # Must match vpc_cidr in terraform/modules/vpc.
+  hcpEgressBlockCidr: 10.0.0.0/16

@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    # Selected by HyperShift's monitoring NetworkPolicy, which allows scraping
+    # of hosted control plane pods.
+    network.openshift.io/policy-group: monitoring

@@ -5,6 +5,10 @@
 # - Multi-AZ private/public subnets for high availability
 # - Per-AZ NAT Gateways for fault-tolerant egress
 # - VPC endpoints for AWS service access without internet routing
+#
+# Three CIDRs, split by what a hosted control plane may reach: vpc_cidr holds
+# the platform and is blocked to HCPs, hcp_slot_cidrs holds the slots, and
+# endpoint_cidr holds the AWS interface endpoints.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -65,6 +69,29 @@ resource "aws_subnet" "eks_control_plane" {
   tags = merge(local.common_tags, {
     Name = "${var.resource_name_base}-eks-cp-${local.azs[count.index]}"
   })
+}
+
+# Counts against the "IPv4 CIDR blocks per VPC" quota, 5 by default, alongside
+# the primary CIDR and each hcp_slot_cidrs entry.
+resource "aws_vpc_ipv4_cidr_block_association" "endpoints" {
+  vpc_id     = aws_vpc.main.id
+  cidr_block = var.endpoint_cidr
+}
+
+# AWS interface endpoints sit in a secondary CIDR, outside the primary one that
+# HCPs block on egress, so they keep their AWS API access. No
+# kubernetes.io/cluster or ELB role tags: only endpoint interfaces live here.
+resource "aws_subnet" "endpoint" {
+  count             = length(local.endpoint_subnet_cidrs)
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = local.endpoint_subnet_cidrs[count.index]
+  availability_zone = local.azs[count.index]
+
+  tags = merge(local.common_tags, {
+    Name = "${var.resource_name_base}-endpoint-${local.azs[count.index]}"
+  })
+
+  depends_on = [aws_vpc_ipv4_cidr_block_association.endpoints]
 }
 
 # -----------------------------------------------------------------------------
@@ -129,7 +156,7 @@ resource "aws_vpc_endpoint" "interfaces" {
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${data.aws_region.current.region}.${each.value}"
   vpc_endpoint_type   = "Interface"
-  subnet_ids          = aws_subnet.private[*].id
+  subnet_ids          = aws_subnet.endpoint[*].id
   security_group_ids  = [aws_security_group.vpc_endpoints.id]
   private_dns_enabled = true
   tags                = merge(local.common_tags, { Name = "${var.resource_name_base}-${each.value}-endpoint" })
@@ -177,5 +204,11 @@ resource "aws_route_table_association" "eks_control_plane" {
 resource "aws_route_table_association" "private" {
   count          = length(var.private_subnet_cidrs)
   subnet_id      = aws_subnet.private[count.index].id
+  route_table_id = aws_route_table.private[count.index].id
+}
+
+resource "aws_route_table_association" "endpoint" {
+  count          = length(local.endpoint_subnet_cidrs)
+  subnet_id      = aws_subnet.endpoint[count.index].id
   route_table_id = aws_route_table.private[count.index].id
 }
