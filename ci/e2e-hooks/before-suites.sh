@@ -89,6 +89,7 @@ if [[ -n "${E2E_ACCOUNT_ID:-}" && -n "${BASE_URL:-}" ]]; then
     -d "{\"accountId\":\"${E2E_ACCOUNT_ID}\",\"privileged\":true}" \
     "${BASE_URL}/api/v0/accounts"
   "${REPO_ROOT}/scripts/dev/seed-authz-grants.sh" "${E2E_ACCOUNT_ID}" "${_authz_table_prefix}" "${RC_AWS_PROFILE}"
+  "${REPO_ROOT}/scripts/dev/seed-platform-feature-gate-grant.sh" "${E2E_ACCOUNT_ID}" "${_authz_table_prefix}" "${RC_AWS_PROFILE}"
 fi
 
 # Customer credentials are optional: suites that need them (rosa-cli, sdk)

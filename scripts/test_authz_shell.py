@@ -44,9 +44,10 @@ export -f aws awscurl
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn('{"accountId":"111111111111"}', calls[0])
                 self.assertIn('{"accountId":"222222222222"}', calls[1])
-                self.assertEqual(calls[10], "suite")
-                for index, account in enumerate(("111111111111", "222222222222")):
-                    self.assert_seed(self.seed_transactions(calls[2 + 4 * index:6 + 4 * index]), account, prefix)
+                self.assert_seed(self.seed_transactions(calls[2:6]), "111111111111", prefix)
+                self.assert_seed(self.seed_transactions(calls[6:10]), "222222222222", prefix)
+                self.assert_platform_feature_gate_seed(calls[10:12], "111111111111", prefix)
+                self.assertEqual(calls[12], "suite")
 
     def test_ci_skips_missing_customer_profile(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -54,7 +55,8 @@ export -f aws awscurl
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('{"accountId":"111111111111"}', calls[0])
             self.assert_seed(self.seed_transactions(calls[1:5]), "111111111111", "us-east-1")
-            self.assertEqual(calls[5:], ["suite"])
+            self.assert_platform_feature_gate_seed(calls[5:7], "111111111111", "us-east-1")
+            self.assertEqual(calls[7:], ["suite"])
 
     def seed_transactions(self, calls):
         """Return one account's seed rows, checking each record is its own rrp-rc transaction."""
@@ -66,6 +68,31 @@ export -f aws awscurl
         # A policy, then its attachment's management and lookup rows, per grant.
         self.assertEqual([len(items) for items in transactions], [1, 2, 1, 2])
         return [item for items in transactions for item in items]
+
+    def assert_platform_feature_gate_seed(self, calls, account, prefix):
+        self.assertEqual(len(calls), 2)
+        policy_rows = json.loads(calls[0].split(" ", 2)[2])["TransactItems"]
+        attachment_rows = json.loads(calls[1].split(" ", 2)[2])["TransactItems"]
+        self.assertEqual(len(policy_rows), 1)
+        self.assertEqual(len(attachment_rows), 2)
+
+        policy_put = policy_rows[0]["Put"]
+        policy = policy_put["Item"]
+        self.assertEqual((policy_put["TableName"], policy["pk"]["S"], policy["sk"]["S"]),
+                         (f"{prefix}-authz-policies", f"ACCOUNT#{account}",
+                          "POLICY#platform-account-feature-gate-admin"))
+        policy_record = json.loads(policy["record"]["S"])
+        self.assertEqual(policy_record["Content"],
+                         'permit(principal, action == Seaplane::Action::"ManageAccountFeatureGate", resource);')
+
+        for row in attachment_rows:
+            put = row["Put"]
+            item = put["Item"]
+            self.assertEqual(put["TableName"], f"{prefix}-authz-global")
+            self.assertEqual(item["sk"]["S"], "ATTACHMENT#platform-account-feature-gate-admin")
+            record = json.loads(item["record"]["S"])
+            self.assertEqual(record["Policy"], {"ID": "platform-account-feature-gate-admin", "Kind": "custom"})
+            self.assertEqual(record["PrincipalARN"], f"arn:aws:iam::{account}:role/rosa-seaplane-account-admin")
 
     def assert_seed(self, items, account, prefix):
         """Rows must match the API storage contract exactly (see the API raw-seed contract test)."""
@@ -121,9 +148,9 @@ export -f aws awscurl
         with tempfile.TemporaryDirectory() as directory:
             result, calls = self.run_ci(directory, transact=transact)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(sum(call.startswith("seed ") for call in calls), 8)
+            self.assertEqual(sum(call.startswith("seed ") for call in calls), 10)
             self.assertEqual(result.stdout.count("POLICY#e2e-policy-admin for"), 2)
-            self.assertEqual(result.stdout.count("Seeded authz record"), 6)
+            self.assertEqual(result.stdout.count("Seeded authz record"), 8)
             self.assertEqual(calls[-1], "suite")
 
     def test_seed_script_rejects_bad_arguments(self):
