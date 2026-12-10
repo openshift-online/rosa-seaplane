@@ -41,7 +41,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else }}{{ .path.basename }}{{ end }}'
+        namespace: '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else if eq .path.basename "ecr-creds-sync" }}hypershift{{ else }}{{ .path.basename }}{{ end }}'
         server: '{{ .server }}'
       syncPolicy:
         automated:
@@ -104,12 +104,12 @@ spec:
                 sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
                 baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
 
-            # ecr-creds-sync helm values forwarded to the wrapper chart.
+            # Values for the vendored ecr-creds-sync chart.
             # enabled is set explicitly per environment — requires human opt-in.
             # ecrRepository, awsRegion, and sourceSecrets come from SSM-sourced
             # annotations so that sensitive ECR config stays out of git.
-            ecrCredsSync:
-              helmValues:
+            ecr-creds-sync:
+              ecrCredsSync:
                 enabled: False
                 ecrRepository: '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}'
                 awsRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'

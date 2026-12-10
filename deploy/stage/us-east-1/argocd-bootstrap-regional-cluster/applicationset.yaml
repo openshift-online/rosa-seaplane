@@ -41,7 +41,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else }}{{ .path.basename }}{{ end }}'
+        namespace: '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else if eq .path.basename "ecr-creds-sync" }}hypershift{{ else }}{{ .path.basename }}{{ end }}'
         server: '{{ .server }}'
       syncPolicy:
         automated:
@@ -116,9 +116,6 @@ spec:
               sre:
                 targetGroup:
                   arn: '{{ .metadata.annotations.sre_thanos_target_group_arn }}'
-            receive:
-              replicas: 3
-              replicationFactor: 1
             # Loki platform values (keys must match chart's values.yaml structure)
             platform:
               kmsKeyArn: '{{ .metadata.annotations.loki_kms_key_arn }}'

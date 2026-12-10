@@ -1,4 +1,4 @@
-{{- if .Values.receive.enabled }}
+{{- if .Values.thanos.receive.enabled }}
 apiVersion: monitoring.thanos.io/v1alpha1
 kind: ThanosReceive
 metadata:
@@ -11,11 +11,11 @@ metadata:
 spec:
   ingesterSpec:
     defaultObjectStorageConfig:
-      name: {{ .Values.objectStore.secretName }}
+      name: {{ .Values.thanos.objectStore.secretName }}
       key: objstore.yml
-    {{- if .Values.receive.additionalArgs }}
+    {{- if .Values.thanos.receive.additionalArgs }}
     additionalArgs:
-      {{- range .Values.receive.additionalArgs }}
+      {{- range .Values.thanos.receive.additionalArgs }}
       - {{ . | quote }}
       {{- end }}
     {{- end }}
@@ -23,39 +23,39 @@ spec:
       - name: default
         {{- include "thanos.operandImage" . | nindent 8 }}
         imagePullSecrets:
-{{ toYaml .Values.imagePullSecrets | indent 10 }}
-        replicas: {{ .Values.receive.replicas }}
+{{ toYaml .Values.thanos.imagePullSecrets | indent 10 }}
+        replicas: {{ .Values.thanos.receive.replicas }}
         tsdbConfig:
-          retention: {{ .Values.receive.retention }}
-        {{- if .Values.receive.tooFarInFutureTimeWindow }}
-        tooFarInFutureTimeWindow: {{ .Values.receive.tooFarInFutureTimeWindow }}
+          retention: {{ .Values.thanos.receive.retention }}
+        {{- if .Values.thanos.receive.tooFarInFutureTimeWindow }}
+        tooFarInFutureTimeWindow: {{ .Values.thanos.receive.tooFarInFutureTimeWindow }}
         {{- end }}
         resourceRequirements:
           requests:
-            cpu: {{ .Values.receive.resources.requests.cpu }}
-            memory: {{ .Values.receive.resources.requests.memory }}
+            cpu: {{ .Values.thanos.receive.resources.requests.cpu }}
+            memory: {{ .Values.thanos.receive.resources.requests.memory }}
           limits:
-            memory: {{ .Values.receive.resources.limits.memory }}
+            memory: {{ .Values.thanos.receive.resources.limits.memory }}
         storage:
-          size: {{ .Values.receive.storage.size }}
-          {{- if .Values.receive.storage.storageClass }}
-          storageClass: {{ .Values.receive.storage.storageClass }}
+          size: {{ .Values.thanos.receive.storage.size }}
+          {{- if .Values.thanos.receive.storage.storageClass }}
+          storageClass: {{ .Values.thanos.receive.storage.storageClass }}
           {{- end }}
   routerSpec:
     {{- include "thanos.operandImage" . | nindent 4 }}
     imagePullSecrets:
-{{ toYaml .Values.imagePullSecrets | indent 6 }}
-    replicas: {{ .Values.receive.router.replicas | default 1 }}
-    replicationFactor: {{ .Values.receive.replicationFactor }}
+{{ toYaml .Values.thanos.imagePullSecrets | indent 6 }}
+    replicas: {{ .Values.thanos.receive.router.replicas | default 1 }}
+    replicationFactor: {{ .Values.thanos.receive.replicationFactor }}
     resourceRequirements:
       requests:
-        cpu: {{ .Values.receive.router.resources.requests.cpu }}
-        memory: {{ .Values.receive.router.resources.requests.memory }}
+        cpu: {{ .Values.thanos.receive.router.resources.requests.cpu }}
+        memory: {{ .Values.thanos.receive.router.resources.requests.memory }}
       limits:
-        memory: {{ .Values.receive.router.resources.limits.memory }}
-    {{- if .Values.receive.router.additionalArgs }}
+        memory: {{ .Values.thanos.receive.router.resources.limits.memory }}
+    {{- if .Values.thanos.receive.router.additionalArgs }}
     additionalArgs:
-      {{- range .Values.receive.router.additionalArgs }}
+      {{- range .Values.thanos.receive.router.additionalArgs }}
       - {{ . | quote }}
       {{- end }}
     {{- end }}

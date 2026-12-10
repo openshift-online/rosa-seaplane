@@ -36,9 +36,10 @@ regional_cluster:
 
 applications:
   regional-cluster:
-    receive:
-      replicas: 3
-      replicationFactor: 1
+    thanos:
+      receive:
+        replicas: 3
+        replicationFactor: 1
 
 cluster_lifecycle:
   default_expiration: "24h"

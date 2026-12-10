@@ -2,17 +2,17 @@
 Expand the name of the chart.
 */}}
 {{- define "seaplane-thanos.name" -}}
-{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
+{{- default .Chart.Name .Values.thanos.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{/*
 Create a default fully qualified app name.
 */}}
 {{- define "seaplane-thanos.fullname" -}}
-{{- if .Values.fullnameOverride }}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" }}
+{{- if .Values.thanos.fullnameOverride }}
+{{- .Values.thanos.fullnameOverride | trunc 63 | trimSuffix "-" }}
 {{- else }}
-{{- $name := default .Chart.Name .Values.nameOverride }}
+{{- $name := default .Chart.Name .Values.thanos.nameOverride }}
 {{- if contains $name .Release.Name }}
 {{- .Release.Name | trunc 63 | trimSuffix "-" }}
 {{- else }}
@@ -38,7 +38,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 Namespace
 */}}
 {{- define "seaplane-thanos.namespace" -}}
-{{- default "thanos" .Values.namespace }}
+{{- default "thanos" .Values.thanos.namespace }}
 {{- end }}
 
 {{/*
@@ -62,9 +62,9 @@ so kubelet fails CreateContainerConfigError until a numeric UID is set.
 65534 matches CMO's Thanos pod securityContext (nobody on RHEL).
 */}}
 {{- define "thanos.operandImage" -}}
-baseImage: {{ .Values.image.repository | quote }}
-version: {{ .Values.image.tag | quote }}
-{{- with .Values.securityContext }}
+baseImage: {{ .Values.thanos.image.repository | quote }}
+version: {{ .Values.thanos.image.tag | quote }}
+{{- with .Values.thanos.securityContext }}
 securityContext:
   {{- toYaml . | nindent 2 }}
 {{- end }}
