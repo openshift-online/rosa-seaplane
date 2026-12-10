@@ -117,6 +117,24 @@ resource "aws_ecs_task_definition" "bootstrap" {
           # Configure kubectl for EKS
           aws eks update-kubeconfig --name $CLUSTER_NAME
 
+          # registry.redhat.io pull-secret is an ExternalSecret. ESO cannot
+          # reconcile those until its own pods are running, so seed the Secret
+          # in every namespace that pulls RH images. creationPolicy: Orphan
+          # lets ESO refresh them later. Without this, monitoring/YACE and
+          # HyperShift wait on ESO and lose the e2e metrics / HCP windows.
+          echo "Seeding registry.redhat.io pull-secrets..."
+          aws ssm get-parameter --name /infra/pull-secret --with-decryption \
+            --query Parameter.Value --output text > /tmp/bootstrap-dockerconfigjson
+          for ns in external-secrets monitoring cert-manager hypershift vector thanos grafana loki; do
+            kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create secret generic pull-secret \
+              --namespace "$ns" \
+              --type=kubernetes.io/dockerconfigjson \
+              --from-file=.dockerconfigjson=/tmp/bootstrap-dockerconfigjson \
+              --dry-run=client -o yaml | kubectl apply -f -
+          done
+          rm -f /tmp/bootstrap-dockerconfigjson
+
           # Wait for essential addons on the bootstrap node group before
           # installing ArgoCD. Pod Identity agent must be active so that
           # workloads deployed by ArgoCD (LBC, EBS CSI) can authenticate.

@@ -2292,6 +2292,9 @@ class TestMainIntegration:
             in bootstrap
         )
         assert "--set pullSecret.externalSecret.enabled=false" in bootstrap
+        assert "for ns in external-secrets monitoring cert-manager hypershift vector thanos grafana loki" in bootstrap
+        assert "kubectl create namespace \"$ns\"" in bootstrap
+        assert "--namespace \"$ns\"" in bootstrap
         assert (
             "if ! kubectl get deployment argocd-server -n argocd 2>/dev/null; then"
             in bootstrap
