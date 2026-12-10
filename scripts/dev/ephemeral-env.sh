@@ -45,6 +45,7 @@ usage() {
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
     echo "  seed-authz      Seed an enrolled account's first authz grants"
+    echo "  seed-platform-feature-gate  Grant platform account feature-gate management"
     echo "  bastion         Connect to RC/MC bastion in an ephemeral env"
     echo "  port-forward    Forward ports through RC/MC bastion in an ephemeral env"
     echo "  sre-ui          Tunnel SRE UI tools through the internal ALB via bastion"
@@ -926,6 +927,37 @@ cmd_seed_authz() {
     echo "==> seeded authz grants for $ACCOUNT_ID: done"
 }
 
+# Seeds the platform account's dedicated AccountFeatureGate management grant
+# (see scripts/dev/seed-platform-feature-gate-grant.sh).
+cmd_seed_platform_feature_gate() {
+    [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
+
+    select_env "STATE=ready" \
+        "Select environment:" \
+        "No ready environments found." \
+        true
+
+    local region deployment_name
+    region=$(get_field "$ENV_LINE" REGION)
+    deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
+    [[ -n "$deployment_name" ]] \
+        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
+
+    setup_aws_config
+    write_eph_container_config
+
+    # shellcheck disable=SC2086
+    $CONTAINER_ENGINE run --rm \
+        $_CONTAINER_AWS_FLAGS \
+        -v "${REPO_ROOT}:/workspace:ro,z" \
+        -w /workspace \
+        -e "AWS_DEFAULT_REGION=$region" \
+        -e "AWS_REGION=$region" \
+        "$CI_IMAGE" \
+        scripts/dev/seed-platform-feature-gate-grant.sh "$ACCOUNT_ID" "$deployment_name"
+    echo "==> seeded platform feature-gate grant for $ACCOUNT_ID: done"
+}
+
 cmd_shell() {
     # Select environment (ready only)
     select_env "STATE=ready" \
@@ -1552,6 +1584,7 @@ case "${1:-help}" in
     post-account)   cmd_account_allowlist POST ;;
     delete-account) cmd_account_allowlist DELETE ;;
     seed-authz)     cmd_seed_authz ;;
+    seed-platform-feature-gate) cmd_seed_platform_feature_gate ;;
     bastion)        shift; cmd_bastion_interactive "$@" ;;
     port-forward)   shift; cmd_bastion_port_forward "$@" ;;
     sre-ui)         cmd_sre_tunnel ;;

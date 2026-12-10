@@ -239,6 +239,7 @@ done
 for _account in "${_accounts[@]}"; do
   "${REPO_ROOT}/scripts/dev/seed-authz-grants.sh" "${_account}" "${_authz_prefix}"
 done
+"${REPO_ROOT}/scripts/dev/seed-platform-feature-gate-grant.sh" "${_rc_account}" "${_authz_prefix}"
 
 platform_rc=0
 hcp_rc=0
