@@ -1,0 +1,72 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: hcp-slots
+  namespace: thanos
+  annotations:
+    # Prometheus Operator CRD (installed by the monitoring Application) may not exist yet when ArgoCD dry-runs this resource
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app.kubernetes.io/name: alerting-rules
+    app.kubernetes.io/managed-by: Helm
+    operator.thanos.io/prometheus-rule: "true"
+spec:
+  groups:
+    # Every operator replica exports identical series, so dedupe with max by.
+    # sum would multiply every capacity number by the replica count.
+    - name: hcp-slots-recording
+      rules:
+        - record: hcpslot:slots_total
+          expr: |
+            max by (management_cluster) (seaplane_hcp_slots_total)
+
+        - record: hcpslot:slots_claimed
+          expr: |
+            max by (management_cluster) (seaplane_hcp_slots_claimed)
+
+        - record: hcpslot:slots_free
+          expr: |
+            hcpslot:slots_total - hcpslot:slots_claimed
+
+    # Regional, not per-MC: the operator fills management clusters in order, so
+    # individual MCs sitting at zero free is normal steady state.
+    #
+    # Headroom clamps each MC at zero before summing. Lowering the slot count
+    # below an MC's live claims leaves it negative, and a raw sum would let
+    # that deficit cancel slots that are genuinely placeable elsewhere. The
+    # recording rule stays signed so the dashboard can still show the deficit.
+    - name: hcp-slots-alerts
+      rules:
+        - alert: HCPSlotsNearlyFull
+          expr: |
+            (sum(clamp_min(hcpslot:slots_free, 0)) / sum(hcpslot:slots_total)) < {{ .Values.hcpSlots.nearlyFullRatio }}
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: HCP slot capacity in this region is nearly exhausted
+            description: >-
+              Only {{ "{{" }} $value | humanizePercentage {{ "}}" }} of HCP slots
+              are free across the region. New hosted control planes will stop
+              being placeable once this reaches zero.
+            runbook: >-
+              1. Open the HCP Slots dashboard, Slot Capacity row, for free slots and the burn-down trend.
+              2. Provision an additional management cluster to add capacity.
+              3. Alert auto-recovers when free headroom rises back above the threshold.
+
+        - alert: HCPSlotsFull
+          expr: |
+            sum(clamp_min(hcpslot:slots_free, 0)) <= 0
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: No free HCP slots remain in this region
+            description: >-
+              Every HCP slot on every management cluster in this region is
+              claimed. Placement of new hosted control planes is failing.
+            runbook: >-
+              1. Open the HCP Slots dashboard, Slot Capacity row, and confirm free slots reads zero rather than no data.
+              2. Check the seaplane-operator logs for "No management cluster has a free HCP slot", which confirms placement is being refused.
+              3. Provision an additional management cluster.
+              4. Alert auto-recovers once a slot is freed or a new management cluster is available.

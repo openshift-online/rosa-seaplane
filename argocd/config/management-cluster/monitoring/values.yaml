@@ -83,6 +83,10 @@ kube-prometheus-stack:
         - apiGroups: ["hypershift.openshift.io"]
           resources: ["hostedclusters"]
           verbs: ["list", "watch"]
+    # Puts slot, HCP and instance type on kube_node_labels so node capacity can
+    # be attributed per HCP. Adds no series, only labels.
+    extraArgs:
+      - --metric-labels-allowlist=nodes=[seaplane.io/hcp-slot,hypershift.openshift.io/cluster,node.kubernetes.io/instance-type]
     customResourceState:
       enabled: true
       config:
