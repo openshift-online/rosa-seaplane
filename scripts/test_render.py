@@ -92,9 +92,9 @@ def _create_config_structure(
         "regional_cluster": {
             "enable_bastion": False,
             "node_instance_families": ["m8i", "m7i"],
-            "zoa_lambda_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
-            "zoa_runner_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
-            "zoa_boundary_image_tag": "1740bc6e5e853c98cc5bb0df75dbb836b115a261",
+            "zoa_lambda_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
+            "zoa_runner_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
+            "zoa_boundary_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
             "zoa_lambda_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-lambda",
             "zoa_runner_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-runner",
             "zoa_boundary_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-boundary",

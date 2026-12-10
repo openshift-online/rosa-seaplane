@@ -181,11 +181,11 @@ regional_cluster:
   # @doc regional_cluster.zoa_lambda_image_tag Immutable tag for the ZOA Lambda image. Defaults to a known-good Konflux on-push build. Override via --provision-override-file for ephemeral e2e with a CI-built tag (e.g. ci-<PR>-<BUILD_ID>).
   # @used-by regional_cluster.zoa_lambda_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_lambda_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_lambda_image_tag: "fd42e604c3b520fb75bbab7ca321902068f7b68a"
+  zoa_lambda_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
   # @doc regional_cluster.zoa_runner_image_tag Immutable tag for the ZOA Runner image (Konflux on-push full git SHA). Override via --provision-override-file for ephemeral e2e with a CI-built tag.
   # @used-by regional_cluster.zoa_runner_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_runner_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_runner_image_tag: "fd42e604c3b520fb75bbab7ca321902068f7b68a"
+  zoa_runner_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
   # @doc regional_cluster.zoa_lambda_source_image Source registry for ZOA Lambda (mirrored to ECR via skopeo). Konflux release path; ephemeral zoa PR e2e overrides to quay.io/rrp-dev-ci via openshift/release.
   # @used-by regional_cluster.zoa_lambda_source_image pipeline-regional-cluster-inputs/terraform.json.j2
   zoa_lambda_source_image: "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-lambda"
@@ -196,7 +196,7 @@ regional_cluster:
   # @doc regional_cluster.zoa_boundary_image_tag Immutable tag for the ZOA Boundary ECS image (Konflux on-push full git SHA). Bump with runner when moving Konflux pins.
   # @used-by regional_cluster.zoa_boundary_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_boundary_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_boundary_image_tag: "fd42e604c3b520fb75bbab7ca321902068f7b68a"
+  zoa_boundary_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
   # @doc regional_cluster.zoa_boundary_source_image Source registry image for ZOA Boundary (pulled directly by ECS). Konflux release path; ephemeral zoa PR e2e overrides to quay.io/rrp-dev-ci via openshift/release.
   # @used-by regional_cluster.zoa_boundary_source_image pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_boundary_source_image pipeline-regional-cluster-inputs/terraform.json.j2
