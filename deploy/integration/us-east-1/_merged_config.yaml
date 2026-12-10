@@ -325,6 +325,10 @@ applications:
         # @doc applications.management-cluster.hypershift.externalDns.domain External DNS domain filter for HyperShift. Should match the regional zone so external-dns discovers zone shards.
         # @used-by applications.management-cluster.hypershift.externalDns.domain _context
         domain: "{% if dns.domain %}{{ deployment_name }}.{{ dns.domain }}{% endif %}"
+    ecr-creds-sync:
+      # @doc applications.management-cluster.ecr-creds-sync.enabled Enable the ECR credentials sync controller, derived from management_cluster_defaults.enable_ecr_creds_sync.
+      # @used-by applications.management-cluster.ecr-creds-sync.enabled _context
+      enabled: "{{ management_cluster_defaults.enable_ecr_creds_sync }}"
   regional-cluster:
     eksNodePool:
       # @doc applications.regional-cluster.eksNodePool.instanceFamilies Instance families for the regional Karpenter NodePool.

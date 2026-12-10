@@ -91,14 +91,10 @@ spec:
             seaplane-operator:
 
               awsRegion: '{{ .metadata.labels.aws_region }}'
-              baseDomain: 'us-east-1.stg0.rosa.devshift.org'
 
               ecrMirror:
-                # enabled is set explicitly per environment in config — requires human opt-in.
-                # All other fields come from SSM via cluster secret annotations so that
-                # sensitive ECR config is not stored in git and cannot change via ArgoCD
-                # auto-sync alone.
-                enabled: False
+                # Mirror identity comes from SSM via cluster secret annotations so
+                # sensitive values stay out of git and cannot change via ArgoCD alone.
                 registryAccount: '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}'
                 registryRegion: '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}'
                 repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
