@@ -5,6 +5,13 @@
 # Identity headers are passed to the backend for authorization decisions.
 # =============================================================================
 
+locals {
+  gateway_audit_request_parameters = {
+    "integration.request.header.X-Seaplane-Gateway-Request-Id"          = "context.requestId"
+    "integration.request.header.X-Seaplane-Gateway-Extended-Request-Id" = "context.extendedRequestId"
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Proxy Integration: {proxy+}
 #
@@ -24,7 +31,7 @@ resource "aws_api_gateway_integration" "proxy" {
   uri                     = "http://${aws_lb.platform.dns_name}/{proxy}"
 
   # Pass the path parameter through
-  request_parameters = {
+  request_parameters = merge({
     "integration.request.path.proxy" = "method.request.path.proxy"
 
     # Forward AWS IAM identity information to the backend.
@@ -38,7 +45,7 @@ resource "aws_api_gateway_integration" "proxy" {
     "integration.request.header.X-Amz-User-Id"          = "context.identity.user"
     "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
     "integration.request.header.X-Amz-Principal-Org-Id" = "context.identity.principalOrgId"
-  }
+  }, local.gateway_audit_request_parameters)
 }
 
 # -----------------------------------------------------------------------------
@@ -59,11 +66,11 @@ resource "aws_api_gateway_integration" "root" {
   uri                     = "http://${aws_lb.platform.dns_name}/"
 
   # Forward AWS IAM identity information to the backend
-  request_parameters = {
+  request_parameters = merge({
     "integration.request.header.X-Amz-Caller-Arn"       = "context.identity.userArn"
     "integration.request.header.X-Amz-Account-Id"       = "context.identity.accountId"
     "integration.request.header.X-Amz-User-Id"          = "context.identity.user"
     "integration.request.header.X-Amz-Source-Ip"        = "context.identity.sourceIp"
     "integration.request.header.X-Amz-Principal-Org-Id" = "context.identity.principalOrgId"
-  }
+  }, local.gateway_audit_request_parameters)
 }
