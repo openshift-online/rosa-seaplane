@@ -1,0 +1,23 @@
+global:
+  aws_region: us-west-2
+
+network-path-probes:
+  enabled: true
+  networkPolicyEnforced: true
+  exporterDigest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  paths:
+    - id: frontend-to-audit-canary
+      sourceNamespace: example-frontend
+      expected: allow
+      destination: &destination
+        service: example-audit
+        namespace: example-storage
+        port: 443
+        targetPort: 8443
+        podLabels:
+          app: example-audit
+    - id: isolated-to-audit-canary
+      sourceNamespace: example-isolated
+      expected: deny
+      control: frontend-to-audit-canary
+      destination: *destination

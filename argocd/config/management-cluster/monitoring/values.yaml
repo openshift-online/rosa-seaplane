@@ -159,6 +159,10 @@ kube-prometheus-stack:
       serviceMonitorNamespaceSelector: {}
       serviceMonitorSelector: {}
 
+      probeSelector:
+        matchLabels:
+          seaplane.openshift.io/network-path-probe: "true"
+
       # -------------------------------------------------------------------
       # Remote Write via sigv4-proxy service
       #

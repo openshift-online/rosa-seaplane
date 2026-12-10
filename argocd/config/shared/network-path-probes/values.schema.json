@@ -1,0 +1,60 @@
+{
+  "type": "object",
+  "properties": {
+    "network-path-probes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "networkPolicyEnforced", "exporterRepository", "exporterDigest", "paths"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "networkPolicyEnforced": {"type": "boolean"},
+        "exporterRepository": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$"},
+        "exporterDigest": {"type": "string"},
+        "paths": {"type": "array", "items": {"$ref": "#/definitions/path"}}
+      },
+      "if": {"properties": {"enabled": {"const": true}}},
+      "then": {
+        "properties": {
+          "networkPolicyEnforced": {"const": true},
+          "exporterDigest": {"pattern": "^sha256:[a-f0-9]{64}$"},
+          "paths": {"minItems": 1}
+        }
+      }
+    }
+  },
+  "definitions": {
+    "name": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63},
+    "pathId": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 50},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "path": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sourceNamespace", "expected", "destination"],
+      "properties": {
+        "id": {"$ref": "#/definitions/pathId"},
+        "sourceNamespace": {"$ref": "#/definitions/name"},
+        "expected": {"enum": ["allow", "deny"]},
+        "control": {"$ref": "#/definitions/pathId"},
+        "destination": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["service", "namespace", "port", "targetPort", "podLabels"],
+          "properties": {
+            "service": {"$ref": "#/definitions/name"},
+            "namespace": {"$ref": "#/definitions/name"},
+            "port": {"$ref": "#/definitions/port"},
+            "targetPort": {"$ref": "#/definitions/port"},
+            "podLabels": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      },
+      "if": {"properties": {"expected": {"const": "deny"}}},
+      "then": {"required": ["control"]},
+      "else": {"not": {"required": ["control"]}}
+    }
+  }
+}

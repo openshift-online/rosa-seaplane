@@ -1,0 +1,207 @@
+{{- $config := index .Values "network-path-probes" }}
+{{- if $config.enabled }}
+{{- $region := .Values.global.aws_region }}
+{{- $registryAccount := .Values.global.image_registry_account_id }}
+{{- if not (and (regexMatch "^[a-z]{2}(-[a-z0-9]+)+-[0-9]+$" $region) (regexMatch "^[0-9]{12}$" $registryAccount)) }}
+{{- fail "network-path-probes requires AWS region and shared image registry account values" }}
+{{- end }}
+{{- $exporterImage := printf "%s.dkr.ecr.%s.amazonaws.com/%s@%s" $registryAccount $region $config.exporterRepository $config.exporterDigest }}
+{{- $pathsById := dict }}
+{{- $pathsBySource := dict }}
+{{- range $path := $config.paths }}
+{{- if hasKey $pathsById $path.id }}
+{{- fail (printf "duplicate network path %s" $path.id) }}
+{{- end }}
+{{- $_ := set $pathsById $path.id $path }}
+{{- $sourcePaths := get $pathsBySource $path.sourceNamespace | default (list) }}
+{{- $_ := set $pathsBySource $path.sourceNamespace (append $sourcePaths $path) }}
+{{- end }}
+{{- range $path := $config.paths }}
+{{- if eq $path.expected "deny" }}
+{{- $control := get $pathsById $path.control }}
+{{- if not (and $control (eq $control.expected "allow") (ne $path.sourceNamespace $control.sourceNamespace) (deepEqual $path.destination $control.destination)) }}
+{{- fail (printf "denied network path %s requires an allowed control from another namespace to the same destination" $path.id) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: network-path-{{ $path.id }}
+  namespace: {{ $path.sourceNamespace }}
+  labels:
+    seaplane.openshift.io/network-path-probe: "true"
+spec:
+  interval: 1m
+  scrapeTimeout: 10s
+  module: tcp_connect
+  prober:
+    url: network-path-prober.{{ $path.sourceNamespace }}.svc.cluster.local:9116
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - {{ include "network-path-probes.target" $path | quote }}
+      labels:
+        path: {{ $path.id | quote }}
+        expected: {{ $path.expected | quote }}
+        source_namespace: {{ $path.sourceNamespace | quote }}
+        {{- with $path.control }}
+        control_path: {{ . | quote }}
+        {{- end }}
+{{- end }}
+{{- range $namespace, $paths := $pathsBySource }}
+{{- $targets := list }}
+{{- range $path := $paths }}
+{{- $targets = append $targets (include "network-path-probes.target" $path) }}
+{{- end }}
+{{- $exporterConfig := include "network-path-probes.exporter-config" . }}
+{{- $proxyConfig := include "network-path-probes.proxy-config" $targets }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: network-path-prober
+  namespace: {{ $namespace }}
+data:
+  blackbox.yaml: |
+    {{- $exporterConfig | nindent 4 }}
+  haproxy.cfg: |
+    {{- $proxyConfig | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: network-path-prober
+  namespace: {{ $namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: network-path-prober
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: network-path-prober
+      annotations:
+        seaplane.openshift.io/network-path-probe-config: {{ list $exporterConfig $proxyConfig | toJson | sha256sum | quote }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: exporter
+          image: {{ $exporterImage | quote }}
+          args:
+            - --config.file=/etc/prober/blackbox.yaml
+            - --web.listen-address=127.0.0.1:9115
+          securityContext:
+            runAsUser: 65534
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prober
+              readOnly: true
+        - name: target-filter
+          image: registry.access.redhat.com/hi/haproxy@sha256:ba3e628d830c9b34d85f1a701b737a1aa9027dbb1c9dd57f121313005d3d734a
+          command: ["haproxy"]
+          args: ["-db", "-f", "/etc/prober/haproxy.cfg"]
+          ports:
+            - name: prometheus
+              containerPort: 9116
+          readinessProbe:
+            tcpSocket:
+              port: prometheus
+          securityContext:
+            runAsUser: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prober
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: network-path-prober
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: network-path-prober
+  namespace: {{ $namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: network-path-prober
+  ports:
+    - name: prometheus
+      port: 9116
+      targetPort: prometheus
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: network-path-prober
+  namespace: {{ $namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: network-path-prober
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 9116
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- range $path := $paths }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $path.destination.namespace }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $path.destination.podLabels | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $path.destination.targetPort }}
+    {{- end }}
+{{- end }}
+{{- end }}

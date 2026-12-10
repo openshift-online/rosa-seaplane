@@ -1,0 +1,10 @@
+global:
+  aws_region: ""
+  image_registry_account_id: ""
+
+network-path-probes:
+  enabled: false
+  networkPolicyEnforced: false
+  exporterRepository: rosa-seaplane-blackbox-exporter
+  exporterDigest: ""
+  paths: []

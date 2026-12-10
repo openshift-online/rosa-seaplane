@@ -185,6 +185,10 @@ kube-prometheus-stack:
       serviceMonitorNamespaceSelector: {}
       serviceMonitorSelector: {}
 
+      probeSelector:
+        matchLabels:
+          seaplane.openshift.io/network-path-probe: "true"
+
       podMonitorSelectorNilUsesHelmValues: false
       podMonitorNamespaceSelector: {}
       podMonitorSelector: {}
