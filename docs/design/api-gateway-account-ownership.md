@@ -14,7 +14,7 @@ When each regional-cluster state managed the setting, applies could overwrite on
 
 ## Decision
 
-An account-level provisioning step owns the logging role and account setting. It must establish this prerequisite before regional clusters are deployed. The regional-cluster API Gateway module only reads the role by the configured name for an advisory diagnostic; it has no account-level resource or role resource to manage.
+An account-level provisioning step owns the logging role and account setting. It must establish this prerequisite before regional clusters are deployed. The regional-cluster API Gateway module has no account-level resource, role lookup, or role resource to manage.
 
 Each regional cluster continues to create and destroy its own API Gateway, stage, CloudWatch log group, and KMS key. The platform API and RHOBS gateway retain their per-cluster log destinations.
 
@@ -31,11 +31,9 @@ graph TD
     end
 ```
 
-## Diagnostic scope
+## Prerequisite
 
-The module's `check "api_gateway_account_logging_role"` is advisory. It looks up the role by name and checks whether the trust-policy text mentions `apigateway.amazonaws.com`. It does not read the account's `cloudwatchRoleArn`, evaluate the trust policy's effective permissions, confirm the managed policy attachment, or verify log delivery.
-
-A clean plan means that a role with the configured name was found and its trust-policy text mentions API Gateway. It does not prove that the account setting is configured or that logs are reaching their destinations.
+The account-level provisioning step must configure the logging role and `cloudwatchRoleArn` before a regional cluster enables execution logging. This module does not inspect that account-level configuration during planning; a missing prerequisite can cause API Gateway to reject stage logging configuration.
 
 ## Security
 
@@ -54,7 +52,7 @@ Per-cluster log groups and KMS keys remain separate. This change does not assess
 ### Trade-offs
 
 - Account setup must provision the logging role and setting before a regional cluster enables execution logging.
-- A missing or misconfigured prerequisite can prevent API Gateway execution logging from working; the module's check is advisory and does not verify live log delivery.
+- A missing or misconfigured prerequisite can prevent API Gateway execution logging from working; the module does not inspect the account-level configuration.
 - The account-level logging role outlives any one regional cluster and must be protected by the account-level lifecycle controls.
 
 ## Related

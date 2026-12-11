@@ -19,6 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 RC_CONFIG = REPO_ROOT / "terraform" / "config" / "regional-cluster"
 API_GATEWAY_MODULE = REPO_ROOT / "terraform" / "modules" / "api-gateway"
 RHOBS_MODULE = REPO_ROOT / "terraform" / "modules" / "rhobs-api-gateway"
+ACCOUNT_LOGGING_ROLE_NAME = "rosa-seaplane-api-gateway-cloudwatch"
 
 
 def _module_text(module):
@@ -57,36 +58,18 @@ def test_regional_modules_do_not_own_account_level_resources(api_gateway_module)
         )
 
 
-def test_consumption_is_read_only_and_diagnostic_is_advisory(api_gateway_module):
-    check = re.search(
-        r'check\s+"api_gateway_account_logging_role"\s*\{.*?\n\}',
-        api_gateway_module,
-        re.DOTALL,
+def test_module_scoped_role_check_does_not_reintroduce_dependency_cycle(api_gateway_module):
+    assert not re.search(r'check\s+"api_gateway_account_logging_role"', api_gateway_module)
+    assert not re.search(
+        r'data\s+"aws_iam_role"\s+"api_gateway_cloudwatch"', api_gateway_module
     )
-    assert check, "the account-level prerequisite should be identified in plans"
-    assert 'data "aws_iam_role"' in check.group(0)
-    assert "var.cloudwatch_role_name" in check.group(0)
 
 
-def _role_name_variable_block():
-    variables = (API_GATEWAY_MODULE / "variables.tf").read_text()
-    after = variables.split('variable "cloudwatch_role_name"', 1)[1]
-    return after.split('\nvariable "', 1)[0]
-
-
-def _expected_role_name():
-    return re.search(
-        r'^\s*default\s*=\s*"([^"]+)"', _role_name_variable_block(), re.MULTILINE
-    ).group(1)
-
-
-def test_role_name_is_account_level_not_cluster_scoped():
-    assert "var.regional_id" not in _role_name_variable_block()
+def test_rhobs_waits_for_api_gateway_module():
     main = (RC_CONFIG / "main.tf").read_text()
-    instantiation = re.search(
-        r'module\s+"api_gateway"\s*\{.*?\n\}', main, re.DOTALL
-    ).group(0)
-    assert "cloudwatch_role_name" not in instantiation
+    rhobs = re.search(r'module\s+"rhobs_api_gateway"\s*\{.*?\n\}', main, re.DOTALL)
+    assert rhobs
+    assert "depends_on = [module.api_gateway]" in rhobs.group(0)
 
 
 def test_per_cluster_log_destinations_are_preserved(api_gateway_module):
@@ -138,7 +121,7 @@ def test_account_logging_role_survives_the_nightly_janitor(config):
             for entry in parsed["presets"][name].get("filters", {}).get(resource_type, [])
         ]
 
-    role_name = _expected_role_name()
+    role_name = ACCOUNT_LOGGING_ROLE_NAME
     assert any(matches(entry, role_name) for entry in filters("IAMRole")), config.name
     assert any(
         matches(entry, role_name) for entry in filters("IAMRolePolicyAttachment")
