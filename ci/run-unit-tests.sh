@@ -17,3 +17,11 @@ echo "=== Running promtool rule tests ==="
 echo ""
 echo "=== Running Helm lock / vendored tgz check ==="
 ./ci/check-helm-locks.sh
+
+echo ""
+echo "=== Running GitOps image-compliance unit tests ==="
+uv run scripts/test_check_image_compliance.py
+
+echo ""
+echo "=== Running GitOps image-compliance check ==="
+./ci/check-image-compliance.sh

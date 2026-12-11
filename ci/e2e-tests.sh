@@ -160,6 +160,23 @@ print_suite_result() {
         printf '  %-20s FAIL (exit %s)\n' "$label" "$rc"
     fi
 }
+# GitOps image compliance: helm-template wrapper charts and fail if anything
+# rendered is non-compliant and not on ci/image-exceptions.yaml. Runs before
+# cluster suites so a new docker.io / ghcr.io pin fails this job without
+# waiting on API/HCP specs. Helm test hooks are skipped.
+echo ""
+echo "=== Image compliance ==="
+image_compliance_rc=0
+make -C "${REPO_ROOT}" check-image-compliance || image_compliance_rc=$?
+if [[ "${image_compliance_rc}" -ne 0 ]]; then
+  echo ""
+  echo "=== E2E Test Summary ==="
+  print_suite_result "Image compliance" "$image_compliance_rc" ""
+  echo ""
+  echo "Result: FAILED"
+  exit "${image_compliance_rc}"
+fi
+
 # ---------------------------------------------------------------------------
 # When triggered by a rosa-seaplane-zoa PR, only run ZOA's full e2e suite —
 # API, HCP, and monitoring tests are irrelevant for ZOA code changes.
@@ -182,6 +199,7 @@ if [[ "${REPO_NAME:-}" == "rosa-seaplane-zoa" ]]; then
   fi
   echo ""
   echo "=== E2E Test Summary ==="
+  print_suite_result "Image compliance" "$image_compliance_rc" ""
   print_suite_result "ZOA" "$zoa_exit" ""
   echo ""
   if [[ $zoa_exit -ne 0 ]]; then
@@ -415,6 +433,7 @@ fi
 
 echo ""
 echo "=== E2E Test Summary ==="
+print_suite_result "Image compliance"   "$image_compliance_rc" ""
 print_suite_result "Platform API"       "$platform_rc"  "$([[ "${E2E_SKIP_PLATFORM_API}" == "true" ]] && echo true)"
 print_suite_result "HCP Creation"       "$hcp_rc"       "$([[ "${E2E_SKIP_HCP}" == "true" ]] && echo true)"
 print_suite_result "ROSA CLI"           "$rosa_cli_rc"  "$([[ "${E2E_SKIP_ROSA_CLI}" != "false" ]] && echo true)"

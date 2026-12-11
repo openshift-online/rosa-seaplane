@@ -39,3 +39,9 @@ they are not pulled. OpenShift operators are not installed to supply sidecars.
 
 Do not re-enable the certgen patch Jobs, the CRD upgrade Job, or
 startupapicheck to “use” a trusted build.
+
+`make check-image-compliance` (unit-tests and e2e) helm-templates the GitOps
+wrapper charts with `--skip-tests` and fails if a rendered image is not a
+Red Hat / first-party registry and is not listed in
+[`ci/image-exceptions.yaml`](../ci/image-exceptions.yaml). Re-enabling an
+unused helper, or adding any other non-compliant image, fails that check.

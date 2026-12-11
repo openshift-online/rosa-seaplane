@@ -1,0 +1,162 @@
+#!/usr/bin/env -S uv run
+# /// script
+# requires-python = ">=3.13"
+# dependencies = [
+#     "PyYAML>=6.0",
+#     "pytest>=8.0",
+#     ]
+# ///
+"""Unit tests for GitOps image-compliance classification and extraction."""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+import check_image_compliance as cic
+
+POLICY = cic.Policy(
+    compliant_registries=[
+        "registry.redhat.io/",
+        "registry.access.redhat.com/",
+        "quay.io/redhat-services-prod/",
+        "quay.io/acm-d/",
+        "quay.io/rrp/",
+    ],
+    exceptions=[
+        cic.AllowPrefix(prefix="public.ecr.aws/eks/aws-load-balancer-controller"),
+        cic.AllowPrefix(prefix="public.ecr.aws/karpenter/controller"),
+        cic.AllowPrefix(prefix="public.ecr.aws/aws-observability/aws-sigv4-proxy"),
+    ],
+    pending_pins=[
+        cic.AllowPrefix(prefix="ghcr.io/external-secrets/external-secrets"),
+    ],
+)
+
+
+def test_redhat_catalog_image_is_compliant():
+    result = cic.classify_image(
+        "registry.redhat.io/rhel10/grafana:10.3@sha256:abc", POLICY
+    )
+    assert result.kind == cic.KIND_COMPLIANT
+    assert result.matched == "registry.redhat.io/"
+
+
+def test_first_party_ecr_is_allowed():
+    result = cic.classify_image(
+        "123456789012.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        POLICY,
+    )
+    assert result.kind == cic.KIND_FIRST_PARTY
+    assert result.matched == "account-ecr"
+
+
+def test_aws_exception_prefix_is_allowed():
+    result = cic.classify_image(
+        "public.ecr.aws/aws-observability/aws-sigv4-proxy:1.13", POLICY
+    )
+    assert result.kind == cic.KIND_EXCEPTION
+    assert result.matched == "public.ecr.aws/aws-observability/aws-sigv4-proxy"
+
+
+def test_pending_eso_pin_is_allowed_until_catalog_lands():
+    result = cic.classify_image(
+        "ghcr.io/external-secrets/external-secrets:v2.14.0", POLICY
+    )
+    assert result.kind == cic.KIND_PENDING
+
+
+def test_other_public_ecr_image_is_noncompliant():
+    result = cic.classify_image("public.ecr.aws/aws-cli:latest", POLICY)
+    assert result.kind == cic.KIND_NONCOMPLIANT
+
+
+def test_docker_hub_and_unqualified_helpers_are_noncompliant():
+    assert cic.classify_image("docker.io/busybox:latest", POLICY).kind == cic.KIND_NONCOMPLIANT
+    assert cic.classify_image("busybox", POLICY).kind == cic.KIND_NONCOMPLIANT
+    assert cic.classify_image("quay.io/kiwigrid/k8s-sidecar:1.28.0", POLICY).kind == (
+        cic.KIND_NONCOMPLIANT
+    )
+
+
+def test_extract_images_from_pod_spec_and_install_flags():
+    manifest = """
+        spec:
+          containers:
+            - name: app
+              image: registry.redhat.io/rhel10/grafana:10.3
+          initContainers:
+            - name: init
+              image: "registry.redhat.io/rhel9/valkey-8:9.9"
+          args:
+            - --external-dns-image registry.redhat.io/edo/external-dns-rhel9:abc
+            - --hypershift-image=quay.io/acm-d/rhtap-hypershift-operator@sha256:ff
+    """
+    images = cic.extract_images(manifest)
+    assert "registry.redhat.io/rhel10/grafana:10.3" in images
+    assert "registry.redhat.io/rhel9/valkey-8:9.9" in images
+    assert "registry.redhat.io/edo/external-dns-rhel9:abc" in images
+    assert "quay.io/acm-d/rhtap-hypershift-operator@sha256:ff" in images
+
+
+def test_check_hits_fails_only_outside_the_exception_list():
+    hits = [
+        cic.ImageHit("registry.redhat.io/rhel10/grafana:10.3", "grafana"),
+        cic.ImageHit("public.ecr.aws/karpenter/controller:1.15.1", "karpenter"),
+        cic.ImageHit("ghcr.io/external-secrets/external-secrets:v2.14.0", "eso"),
+        cic.ImageHit("docker.io/library/nginx:1.27", "new-chart"),
+    ]
+    violations = cic.check_hits(hits, POLICY)
+    assert [hit.image for hit, _ in violations] == ["docker.io/library/nginx:1.27"]
+
+
+def test_repo_policy_yaml_loads_and_lists_the_aws_exceptions():
+    policy = cic.load_policy(cic.DEFAULT_POLICY)
+    prefixes = {item.prefix for item in policy.exceptions}
+    assert "public.ecr.aws/eks/aws-load-balancer-controller" in prefixes
+    assert "public.ecr.aws/karpenter/controller" in prefixes
+    assert "public.ecr.aws/aws-observability/aws-sigv4-proxy" in prefixes
+    assert not any(p.startswith("public.ecr.aws/aws-cli") for p in prefixes)
+
+
+def test_shared_vector_uses_cluster_type_overlay():
+    vector = cic.CONFIG_ROOT / "shared" / "vector"
+    regional = cic.values_files_for(vector, "regional-cluster")
+    management = cic.values_files_for(vector, "management-cluster")
+    assert [path.name for path in regional] == [
+        "values.yaml",
+        "values-regional-cluster.yaml",
+    ]
+    assert [path.name for path in management] == [
+        "values.yaml",
+        "values-management-cluster.yaml",
+    ]
+
+
+def test_wrapper_discovery_skips_nested_operand_charts():
+    wrappers = {path.name for path in cic.wrapper_charts()}
+    assert "vector" in wrappers
+    assert "loki" in wrappers
+    assert "cert-manager" in wrappers
+    assert "loki-chart" not in wrappers
+    assert "jetstack-chart" not in wrappers
+
+
+def test_kustomize_helm_charts_include_cert_manager_and_loki_operands():
+    extras = cic.kustomize_helm_charts()
+    names = {chart.name for chart, _values in extras}
+    assert "jetstack-chart" in names
+    assert "loki-chart" in names
+
+
+def test_committed_policy_is_valid_yaml_with_required_keys():
+    data = yaml.safe_load(Path(cic.DEFAULT_POLICY).read_text())
+    assert data["compliant_registries"]
+    assert data["exceptions"]
+    for item in data["exceptions"]:
+        assert item["prefix"]
+        assert item["jira"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
