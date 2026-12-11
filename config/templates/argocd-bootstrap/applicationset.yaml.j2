@@ -42,7 +42,7 @@ spec:
     spec:
       project: default
       destination:
-        namespace: '{{ '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else }}{{ .path.basename }}{{ end }}' }}'
+        namespace: '{{ '{{ if eq .path.basename "seaplane-operator" }}seaplane{{ else if eq .path.basename "seaplane-api" }}platform-api{{ else if eq .path.basename "ecr-creds-sync" }}hypershift{{ else }}{{ .path.basename }}{{ end }}' }}'
         server: '{{ '{{ .server }}' }}'
       syncPolicy:
         automated:
@@ -94,30 +94,21 @@ spec:
             seaplane-operator:
 {% if cluster_type == 'regional-cluster' %}
               awsRegion: '{{ '{{ .metadata.labels.aws_region }}' }}'
-              baseDomain: '{{ application_values.get("seaplane-operator", {}).get("baseDomain", "") }}'
 {% endif %}
               ecrMirror:
-                # enabled is set explicitly per environment in config — requires human opt-in.
-                # All other fields come from SSM via cluster secret annotations so that
-                # sensitive ECR config is not stored in git and cannot change via ArgoCD
-                # auto-sync alone.
-                enabled: {{ application_values.get("seaplane-operator", {}).get("ecrMirror", {}).get("enabled", false) }}
+                # Mirror identity comes from SSM via cluster secret annotations so
+                # sensitive values stay out of git and cannot change via ArgoCD alone.
                 registryAccount: '{{ '{{ index .metadata.annotations "ecr_mirror_registry_account" | default "" }}' }}'
                 registryRegion: '{{ '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}' }}'
                 repository: '{{ '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}' }}'
                 sources: '{{ '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}' }}'
                 baseSecretName: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
 {% if cluster_type == 'management-cluster' %}
-            # ecr-creds-sync helm values forwarded to the wrapper chart.
-            # enabled is set explicitly per environment — requires human opt-in.
-            # ecrRepository, awsRegion, and sourceSecrets come from SSM-sourced
-            # annotations so that sensitive ECR config stays out of git.
-            ecrCredsSync:
-              helmValues:
-                enabled: {{ management_cluster_defaults.get("enable_ecr_creds_sync", false) }}
-                ecrRepository: '{{ '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}' }}'
-                awsRegion: '{{ '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}' }}'
-                sourceSecrets: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
+            # ECR repository details come from SSM-sourced cluster annotations.
+            ecr-creds-sync:
+              ecrRepository: '{{ '{{ index .metadata.annotations "ecr_mirror_ecr_repository" | default "" }}' }}'
+              awsRegion: '{{ '{{ index .metadata.annotations "ecr_mirror_region" | default "" }}' }}'
+              sourceSecrets: '{{ '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}' }}'
 {% endif %}
             # Thanos Operator values (keys must match chart's values.yaml structure)
             thanos:
@@ -130,11 +121,6 @@ spec:
               sre:
                 targetGroup:
                   arn: '{{ '{{ .metadata.annotations.sre_thanos_target_group_arn }}' }}'
-{%- if application_values.get("receive") %}
-            receive:
-              replicas: {{ application_values.get("receive", {}).get("replicas", 1) }}
-              replicationFactor: {{ application_values.get("receive", {}).get("replicationFactor", 1) }}
-{%- endif %}
             # Loki platform values (keys must match chart's values.yaml structure)
             platform:
               kmsKeyArn: '{{ '{{ .metadata.annotations.loki_kms_key_arn }}' }}'

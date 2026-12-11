@@ -59,9 +59,9 @@ HyperShift reads `pull-secret` for ignition config — it always gets both the
 SSM credentials and a fresh ECR token, with no overwrite conflict between ESO
 and ecr-creds-sync.
 
-Configure this via `ecrCredsSync.sourceSecrets` in the ecr-creds-sync chart
-(set to the same name as `ECR_MIRROR_BASE_SECRET_NAME`) and ensure the
-seaplane-operator has `ECR_MIRROR_BASE_SECRET_NAME` set to match.
+The ApplicationSet passes this as `ecr-creds-sync.sourceSecrets` from the
+cluster secret annotation. Ensure the seaplane-operator has
+`ECR_MIRROR_BASE_SECRET_NAME` set to the same name.
 
 ## Configuration
 
@@ -143,15 +143,10 @@ operator configuration reference.
 ```yaml
 management_cluster_defaults:
   enable_ecr_creds_sync: true
-
-applications:
-  management-cluster:
-    ecrCredsSync:
-      ecrRepository: "<account>.dkr.ecr.<region>.amazonaws.com/<repository>"
-      awsRegion: "<region>"
-      # Must match ecr_mirror_base_secret_name from Step 1 (SSM-sourced).
-      sourceSecrets: "base-pull-secret"
 ```
+
+The ecr-creds-sync chart values are injected from SSM-backed cluster-secret
+annotations by the ApplicationSet; do not store them in config.
 
 **What this enables:**
 
@@ -161,7 +156,8 @@ applications:
 - The ArgoCD application deploys the `ecr-creds-sync` Helm chart into the
   `hypershift` namespace on the MC.
 
-**IAM permissions required on the ecr-creds-sync Pod Identity role (Terraform-managed):**
+**IAM permissions required on the ecr-creds-sync Pod Identity role
+(Terraform-managed):**
 
 ```json
 {
@@ -258,10 +254,6 @@ management_cluster_defaults:
 
 applications:
   management-cluster:
-    ecrCredsSync:
-      ecrRepository: "<ecr-account>.dkr.ecr.<ecr-region>.amazonaws.com/<repository>"
-      awsRegion: "<ecr-region>"
-      sourceSecrets: "base-pull-secret"
     eksNodePool:
       ecrMirror:
         mirrors:

@@ -33,3 +33,5 @@ hypershift:
     region: us-east-1
   externalDns:
     domain: us-east-1.eph-dev0.rosa.devshift.org
+ecr-creds-sync:
+  enabled: true

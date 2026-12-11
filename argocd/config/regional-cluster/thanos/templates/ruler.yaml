@@ -1,4 +1,4 @@
-{{- if .Values.ruler.enabled }}
+{{- if .Values.thanos.ruler.enabled }}
 apiVersion: monitoring.thanos.io/v1alpha1
 kind: ThanosRuler
 metadata:
@@ -11,37 +11,37 @@ metadata:
 spec:
   {{- include "thanos.operandImage" . | nindent 2 }}
   imagePullSecrets:
-{{ toYaml .Values.imagePullSecrets | indent 4 }}
-  replicas: {{ .Values.ruler.replicas | default 2 }}
+{{ toYaml .Values.thanos.imagePullSecrets | indent 4 }}
+  replicas: {{ .Values.thanos.ruler.replicas | default 2 }}
   queryLabelSelector:
     matchLabels:
       app.kubernetes.io/name: thanos-query
   ruleConfigSelector:
     matchLabels:
       app.kubernetes.io/name: alerting-rules
-  alertmanagerURL: {{ .Values.ruler.alertmanagerURL | quote }}
+  alertmanagerURL: {{ .Values.thanos.ruler.alertmanagerURL | quote }}
   alertLabelDrop:
     - rule_replica
   rulerMode:
     type: Stateful
     stateful:
       objectStorageConfig:
-        name: {{ .Values.objectStore.secretName }}
+        name: {{ .Values.thanos.objectStore.secretName }}
         key: objstore.yml
-      retention: {{ .Values.ruler.retention | default "48h" }}
+      retention: {{ .Values.thanos.ruler.retention | default "48h" }}
       externalLabels:
         rule_replica: "$(NAME)"
         region: {{ .Values.global.aws_region | quote }}
-  evaluationInterval: {{ .Values.ruler.evaluationInterval | default "1m" }}
+  evaluationInterval: {{ .Values.thanos.ruler.evaluationInterval | default "1m" }}
   resourceRequirements:
     requests:
-      cpu: {{ .Values.ruler.resources.requests.cpu }}
-      memory: {{ .Values.ruler.resources.requests.memory }}
+      cpu: {{ .Values.thanos.ruler.resources.requests.cpu }}
+      memory: {{ .Values.thanos.ruler.resources.requests.memory }}
     limits:
-      memory: {{ .Values.ruler.resources.limits.memory }}
+      memory: {{ .Values.thanos.ruler.resources.limits.memory }}
   storage:
-    size: {{ .Values.ruler.storage.size }}
-    {{- if .Values.ruler.storage.storageClass }}
-    storageClass: {{ .Values.ruler.storage.storageClass }}
+    size: {{ .Values.thanos.ruler.storage.size }}
+    {{- if .Values.thanos.ruler.storage.storageClass }}
+    storageClass: {{ .Values.thanos.ruler.storage.storageClass }}
     {{- end }}
 {{- end }}

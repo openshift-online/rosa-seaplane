@@ -1849,6 +1849,7 @@ class TestMainIntegration:
         assert (
             'namespace: \'{{ if eq .path.basename "seaplane-operator" }}seaplane'
             '{{ else if eq .path.basename "seaplane-api" }}platform-api'
+            '{{ else if eq .path.basename "ecr-creds-sync" }}hypershift'
             '{{ else }}{{ .path.basename }}{{ end }}\''
         ) in content
         assert "releaseName: '{{ .path.basename }}'" in content
@@ -1889,6 +1890,12 @@ class TestMainIntegration:
             / "argocd-bootstrap-regional-cluster"
             / "applicationset.yaml"
         ).read_text()
+        regional_values = load_yaml(
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-values-regional-cluster.yaml"
+        )
         management_appset = (
             deploy_dir
             / "staging"
@@ -1898,7 +1905,11 @@ class TestMainIntegration:
         ).read_text()
 
         assert "awsRegion: '{{ .metadata.labels.aws_region }}'" in regional_appset
-        assert "baseDomain: 'us-east-1.staging.example.com'" in regional_appset
+        assert (
+            regional_values["seaplane-operator"]["baseDomain"]
+            == "us-east-1.staging.example.com"
+        )
+        assert "baseDomain:" not in regional_appset
         assert "baseDomain:" not in management_appset
 
     def test_ecr_mirror_appset_uses_annotations_not_config_values(self, tmp_path):
@@ -1911,13 +1922,20 @@ class TestMainIntegration:
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
                 },
+                "applications": {
+                    "regional-cluster": {
+                        "seaplane-operator": {
+                            "ecrMirror": {"enabled": False},
+                        },
+                    },
+                },
             },
             environments={
                 "staging": {
                     "defaults": {
                         "applications": {
                             "regional-cluster": {
-                                "seaplane": {
+                                "seaplane-operator": {
                                     "ecrMirror": {"enabled": True},
                                 },
                             },
@@ -1957,6 +1975,13 @@ class TestMainIntegration:
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
                 },
+                "applications": {
+                    "regional-cluster": {
+                        "seaplane-operator": {
+                            "ecrMirror": {"enabled": False},
+                        },
+                    },
+                },
             },
             environments={
                 "staging": {
@@ -1966,26 +1991,44 @@ class TestMainIntegration:
             },
         )
 
-        content = (
+        values = load_yaml(
             deploy_dir
             / "staging"
             / "us-east-1"
-            / "argocd-bootstrap-regional-cluster"
-            / "applicationset.yaml"
-        ).read_text()
+            / "argocd-values-regional-cluster.yaml"
+        )
+        appset = yaml.safe_load(
+            (
+                deploy_dir
+                / "staging"
+                / "us-east-1"
+                / "argocd-bootstrap-regional-cluster"
+                / "applicationset.yaml"
+            ).read_text()
+        )
 
-        # Default is disabled; the flag must appear as a literal value from config.
-        assert "enabled: False" in content or "enabled: false" in content
+        # Default is disabled; the generated values file owns the opt-in.
+        assert values["seaplane-operator"]["ecrMirror"]["enabled"] is False
+        values_object = appset["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"]
+        ecr_mirror = values_object["seaplane-operator"]["ecrMirror"]
+        assert "enabled" not in ecr_mirror
 
-    def test_ecr_creds_sync_uses_helmvalues_nesting(self, tmp_path):
-        """Management-cluster appset must nest ecrCredsSync fields under helmValues
-        so that the wrapper chart serialises them into the child Application."""
+    def test_ecr_creds_sync_config_and_runtime_values_are_separated(self, tmp_path):
+        """The value file owns enablement; the ApplicationSet supplies annotations."""
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={
                 "aws": {
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
+                },
+                "management_cluster_defaults": {"enable_ecr_creds_sync": False},
+                "applications": {
+                    "management-cluster": {
+                        "ecr-creds-sync": {
+                            "enabled": "{{ management_cluster_defaults.enable_ecr_creds_sync }}",
+                        },
+                    },
                 },
             },
             environments={
@@ -2004,17 +2047,22 @@ class TestMainIntegration:
             / "applicationset.yaml"
         ).read_text()
 
-        # ecrCredsSync values must be nested under helmValues for the wrapper chart.
-        assert "ecrCredsSync:" in content
+        values = load_yaml(
+            deploy_dir
+            / "staging"
+            / "us-east-1"
+            / "argocd-values-management-cluster.yaml"
+        )
+        appset = yaml.safe_load(content)
+        values_object = appset["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"]
+        ecr_values = values_object["ecr-creds-sync"]
+
+        # The config-derived enable flag belongs in the generated values file.
+        assert values["ecr-creds-sync"]["enabled"] is False
+        assert "enabled" not in ecr_values
         assert 'index .metadata.annotations "ecr_mirror_ecr_repository"' in content
         assert 'index .metadata.annotations "ecr_mirror_region"' in content
         assert 'index .metadata.annotations "ecr_mirror_base_secret_name"' in content
-
-        # helmValues nesting must appear between ecrCredsSync and ecrRepository.
-        ecr_creds_pos = content.index("ecrCredsSync:")
-        helm_values_pos = content.index("helmValues:", ecr_creds_pos)
-        ecr_repo_pos = content.index("ecr_mirror_ecr_repository", helm_values_pos)
-        assert ecr_creds_pos < helm_values_pos < ecr_repo_pos
 
     def test_bootstrap_crd_apps_use_sync_templatepatch(self, tmp_path):
         """The sync option patch is limited to cert-manager and monitoring."""
@@ -2050,15 +2098,20 @@ class TestMainIntegration:
         assert "{{ else }}" in patch
 
     def test_ecr_creds_sync_enabled_from_management_cluster_defaults(self, tmp_path):
-        """ecrCredsSync.helmValues.enabled must be sourced from
-        management_cluster_defaults.enable_ecr_creds_sync, not from
-        applications.management-cluster.ecrCredsSync."""
+        """The generated values file derives enablement from management config."""
         deploy_dir = self._run_main(
             tmp_path,
             global_defaults={
                 "aws": {
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
+                },
+                "applications": {
+                    "management-cluster": {
+                        "ecr-creds-sync": {
+                            "enabled": "{{ management_cluster_defaults.enable_ecr_creds_sync }}",
+                        },
+                    },
                 },
             },
             environments={
@@ -2073,16 +2126,15 @@ class TestMainIntegration:
             },
         )
 
-        content = (
+        values = load_yaml(
             deploy_dir
             / "staging"
             / "us-east-1"
-            / "argocd-bootstrap-management-cluster"
-            / "applicationset.yaml"
-        ).read_text()
+            / "argocd-values-management-cluster.yaml"
+        )
 
         # enabled must reflect the management_cluster_defaults flag.
-        assert "enabled: True" in content or "enabled: true" in content
+        assert values["ecr-creds-sync"]["enabled"] is True
 
     @pytest.mark.parametrize("revision", ["main", "a" * 40])
     def test_regional_bootstrap_does_not_gate_cross_app_dependencies(self, tmp_path, revision):

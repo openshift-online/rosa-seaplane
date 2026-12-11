@@ -1,4 +1,4 @@
-{{- if .Values.storeGateway.enabled }}
+{{- if .Values.thanos.storeGateway.enabled }}
 apiVersion: monitoring.thanos.io/v1alpha1
 kind: ThanosStore
 metadata:
@@ -11,22 +11,22 @@ metadata:
 spec:
   {{- include "thanos.operandImage" . | nindent 2 }}
   imagePullSecrets:
-{{ toYaml .Values.imagePullSecrets | indent 4 }}
-  replicas: {{ .Values.storeGateway.replicas }}
+{{ toYaml .Values.thanos.imagePullSecrets | indent 4 }}
+  replicas: {{ .Values.thanos.storeGateway.replicas }}
   resourceRequirements:
     requests:
-      cpu: {{ .Values.storeGateway.resources.requests.cpu }}
-      memory: {{ .Values.storeGateway.resources.requests.memory }}
+      cpu: {{ .Values.thanos.storeGateway.resources.requests.cpu }}
+      memory: {{ .Values.thanos.storeGateway.resources.requests.memory }}
     limits:
-      memory: {{ .Values.storeGateway.resources.limits.memory }}
+      memory: {{ .Values.thanos.storeGateway.resources.limits.memory }}
   objectStorageConfig:
-    name: {{ .Values.objectStore.secretName }}
+    name: {{ .Values.thanos.objectStore.secretName }}
     key: objstore.yml
   shardingStrategy:
     type: block
   storage:
-    size: {{ .Values.storeGateway.storage.size }}
-    {{- if .Values.storeGateway.storage.storageClass }}
-    storageClass: {{ .Values.storeGateway.storage.storageClass }}
+    size: {{ .Values.thanos.storeGateway.storage.size }}
+    {{- if .Values.thanos.storeGateway.storage.storageClass }}
+    storageClass: {{ .Values.thanos.storeGateway.storage.storageClass }}
     {{- end }}
 {{- end }}
