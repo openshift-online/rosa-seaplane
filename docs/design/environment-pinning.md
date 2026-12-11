@@ -12,6 +12,36 @@ and (in the future) production simultaneously, so stage could not soak a
 known-good revision before production advanced, and any main regression hit
 all environments at once.
 
+## Alternatives Considered
+
+1. **SSM Parameter as the source of truth**: a per-environment AWS SSM
+   parameter holding the pinned revision, written by the promotion job and
+   read by the buildspecs and pipelines at run time; CloudTrail and
+   parameter version history provide the audit trail.
+2. **Branch tracking**: each pinned environment follows a dedicated
+   long-lived branch; promotion moves that branch's ref to the promoted
+   commit, and the existing CodeStar push triggers pick the move up.
+3. **Configuration on `main` (chosen)**: `git.revision` in the rendered
+   config, promoted via PR; the pin, its rendered output, and its history
+   travel through the repository like any other change.
+
+## Design Rationale
+
+- **Justification**: with the pin in `config/`, a single git view answers
+  "which revision is stage running and why" — the pin, the rendered `deploy/`
+  output, and the promotion PRs' history are all reviewable in the
+  repository, and the existing push-trigger file filters drive promotion
+  with no new trigger machinery.
+- **Comparison**: the **SSM Parameter** alternative was discarded because it
+  introduces a source of truth independent of the git repository — checking
+  which revision is pinned requires AWS account access instead of a git log,
+  and the parameter value can desynchronize from the revision history
+  tracked in git, leaving two records to reconcile. **Branch tracking** was
+  discarded because it cannot pin per region without creating one branch per
+  region — a grid that multiplies into too many branches to manage
+  reasonably, whereas the same capability is a one-line override in the
+  config hierarchy (`config/<env>/<region>.yaml`).
+
 ## Design
 
 The source of truth is `git.revision` in `config/<env>/defaults.yaml` on
