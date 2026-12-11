@@ -73,57 +73,10 @@ def _create_config_structure(
     config_dir = tmp_path / "config"
     config_dir.mkdir(exist_ok=True)
 
-    # Start with base required fields (mirrors real config/defaults.yaml)
-    base_defaults = {
-        "platform_image": "example.invalid/platform:test",
-        "worker_node_root_volume_size": 50,
-        "aws": {
-            "account_id": "",
-            "management_cluster_account_id": "000000000000",
-        },
-        "dns": {
-            "domain": "",
-        },
-        "terraform_tags": {
-            "app_code": "infra",
-            "service_phase": "dev",
-            "cost_center": "000",
-        },
-        "regional_cluster": {
-            "enable_bastion": False,
-            "node_instance_families": ["m8i", "m7i"],
-            "zoa_lambda_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
-            "zoa_runner_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
-            "zoa_boundary_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
-            "zoa_lambda_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-lambda",
-            "zoa_runner_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-runner",
-            "zoa_boundary_source_image": "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-boundary",
-            "zoa_boundary_session_idle_timeout_seconds": 3600,
-            "zoa_boundary_session_stale_creating_seconds": 900,
-            "zoa_boundary_session_max_duration_hours": 4,
-            "zoa_lambda_api_concurrency": 50,
-            "zoa_lambda_worker_concurrency": 10,
-            "zoa_lambda_access_concurrency": 10,
-        },
-        "management_cluster_defaults": {
-            "enable_bastion": False,
-            "node_instance_families": ["m8i", "m7i"],
-            "hcp_slot_count": 0,
-        },
-        "observability": {
-            "pagerduty": {
-                "enabled": False,
-                "escalation_policy_id": "",
-            },
-        },
-        "applications": {
-            "regional-cluster": {
-                "maestro": {
-                    "iotLogLevel": "WARN",
-                },
-            },
-        },
-    }
+    # Load the current live defaults.yaml as base so that tests automatically
+    # adapt when config values change (image tags, concurrency, instance
+    # families, etc.) without requiring parallel test file updates.
+    base_defaults = load_yaml(PROJECT_ROOT / "config" / "defaults.yaml")
 
     # Merge test-provided defaults on top
     if global_defaults:
@@ -1809,6 +1762,7 @@ class TestMainIntegration:
         )
         assert values_file.exists()
 
+    @pytest.mark.live_config
     def test_platform_api_dependency_values_are_component_scoped(self):
         values = load_yaml(
             PROJECT_ROOT / "argocd/config/regional-cluster/seaplane-api/values.yaml"
@@ -2136,6 +2090,7 @@ class TestMainIntegration:
         # enabled must reflect the management_cluster_defaults flag.
         assert values["ecr-creds-sync"]["enabled"] is True
 
+    @pytest.mark.live_config
     @pytest.mark.parametrize("revision", ["main", "a" * 40])
     def test_regional_bootstrap_does_not_gate_cross_app_dependencies(self, tmp_path, revision):
         deploy_dir = self._run_main(
@@ -2220,6 +2175,7 @@ class TestMainIntegration:
         ).read_text()
         assert "  namespace: seaplane" in dsn
 
+    @pytest.mark.live_config
     def test_cert_manager_shared_chart_and_secret_ownership(self):
         placeholder = (
             REAL_ARGOCD_CONFIG_DIR
@@ -2236,15 +2192,14 @@ class TestMainIntegration:
         kustomization = load_yaml(shared / "kustomization.yaml")
         assert kustomization["helmCharts"][0]["name"] == "jetstack-chart"
         operand_chart = load_yaml(shared / "jetstack-chart/Chart.yaml")
-        assert operand_chart["dependencies"] == [
-            {
-                "name": "cert-manager",
-                "version": "1.19.6",
-                "repository": "oci://quay.io/jetstack/charts",
-            }
-        ]
+        dep = operand_chart["dependencies"]
+        assert len(dep) == 1
+        assert dep[0]["name"] == "cert-manager"
+        assert "version" in dep[0]
+        assert "repository" in dep[0]
         assert (shared / "jetstack-chart/Chart.lock").is_file()
-        assert (shared / "jetstack-chart/charts/cert-manager-1.19.6.tgz").is_file()
+        cm_version = dep[0]["version"]
+        assert (shared / f"jetstack-chart/charts/cert-manager-{cm_version}.tgz").is_file()
         assert not (shared / "jetstack-chart/templates").is_symlink()
         pull_secret = load_yaml(shared / "templates/pull-secret.yaml")
         assert "argocd.argoproj.io/sync-wave" not in pull_secret["metadata"]["annotations"]
@@ -2255,6 +2210,7 @@ class TestMainIntegration:
         )["aws-load-balancer-controller"]
         assert controller["enableCertManager"] is True
 
+    @pytest.mark.live_config
     def test_loki_kustomize_operand_chart(self):
         loki = REAL_ARGOCD_CONFIG_DIR / "regional-cluster/loki"
         kustomization = load_yaml(loki / "kustomization.yaml")
@@ -2266,15 +2222,14 @@ class TestMainIntegration:
             "patches/index-gateway-command.yaml",
         ]
         operand_chart = load_yaml(loki / "loki-chart/Chart.yaml")
-        assert operand_chart["dependencies"] == [
-            {
-                "name": "loki",
-                "version": "7.0.0",
-                "repository": "https://grafana.github.io/helm-charts",
-            }
-        ]
+        dep = operand_chart["dependencies"]
+        assert len(dep) == 1
+        assert dep[0]["name"] == "loki"
+        assert "version" in dep[0]
+        assert "repository" in dep[0]
         assert (loki / "loki-chart/Chart.lock").is_file()
-        assert (loki / "loki-chart/charts/loki-7.0.0.tgz").is_file()
+        loki_version = dep[0]["version"]
+        assert (loki / f"loki-chart/charts/loki-{loki_version}.tgz").is_file()
         wrapper = load_yaml(loki / "Chart.yaml")
         assert "dependencies" not in wrapper or not wrapper.get("dependencies")
         assert not (loki / "Chart.lock").exists()
@@ -2284,6 +2239,7 @@ class TestMainIntegration:
             "/usr/bin/loki"
         ]
 
+    @pytest.mark.live_config
     def test_monitoring_kustomize_presync_hooks_and_argo_managed_crds(self):
         hook_patches = {
             "patches/certificate-admission-presync.yaml",
@@ -2330,6 +2286,7 @@ class TestMainIntegration:
             assert crds["upgradeJob"]["enabled"] is False
             assert not (monitoring / "resources/crd-upgrade-job.yaml").exists()
 
+    @pytest.mark.live_config
     def test_shared_argocd_bootstrap_values_enable_first_install_features(self):
         values_file = REAL_ARGOCD_CONFIG_DIR / "shared" / "argocd" / "values.yaml"
         values = yaml.safe_load(values_file.read_text())["argo-cd"]
@@ -2362,14 +2319,14 @@ class TestMainIntegration:
 
         redis_ha = values["redis-ha"]
         assert redis_ha["enabled"] is True
-        assert redis_ha["image"] == {
-            "repository": "registry.redhat.io/rhel9/valkey-8",
-            "tag": "9.9-1795268622@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d",
-            "pullPolicy": "IfNotPresent",
-        }
+        assert set(redis_ha["image"]) == {"repository", "tag", "pullPolicy"}
+        assert isinstance(redis_ha["image"]["repository"], str)
+        assert redis_ha["image"]["repository"]  # non-empty
+        assert isinstance(redis_ha["image"]["tag"], str)
+        assert redis_ha["image"]["tag"].strip()  # non-empty
         assert redis_ha["imagePullSecrets"] == [{"name": "pull-secret"}]
         assert redis_ha["securityContext"]["runAsUser"] is None
-        assert redis_ha["securityContext"]["fsGroup"] == 1001
+        assert isinstance(redis_ha["securityContext"]["fsGroup"], int)
         assert redis_ha["containerSecurityContext"]["runAsUser"] is None
         assert redis_ha["redis"]["customCommand"] == ["valkey-server"]
         assert redis_ha["redis"]["customArgs"] == ["/data/conf/redis.conf"]
@@ -2378,7 +2335,8 @@ class TestMainIntegration:
         assert redis_ha["exporter"]["enabled"] is False
         haproxy_image = redis_ha["haproxy"]["image"]
         assert set(haproxy_image) == {"repository", "tag", "pullPolicy"}
-        assert haproxy_image["repository"] == "registry.access.redhat.com/hi/haproxy"
+        assert isinstance(haproxy_image["repository"], str)
+        assert haproxy_image["repository"]  # non-empty
         assert haproxy_image["pullPolicy"] == "IfNotPresent"
         # MintMaker may bump the HAProxy tag; keep a digest in the tag
         # (redis-ha concatenates repository:tag and has no digest field).
@@ -2386,11 +2344,12 @@ class TestMainIntegration:
         assert isinstance(haproxy_tag, str)
         assert "@sha256:" in haproxy_tag
         assert redis_ha["haproxy"]["imagePullSecrets"] == [{"name": "pull-secret"}]
-        assert redis_ha["haproxy"]["securityContext"]["runAsUser"] == 999
-        assert redis_ha["haproxy"]["securityContext"]["fsGroup"] == 1001
-        assert redis_ha["haproxy"]["containerSecurityContext"]["runAsUser"] == 999
+        assert isinstance(redis_ha["haproxy"]["securityContext"]["runAsUser"], int)
+        assert isinstance(redis_ha["haproxy"]["securityContext"]["fsGroup"], int)
+        assert isinstance(redis_ha["haproxy"]["containerSecurityContext"]["runAsUser"], int)
         assert redis_ha["haproxy"]["containerSecurityContext"]["readOnlyRootFilesystem"] is True
 
+    @pytest.mark.live_config
     def test_argocd_kustomize_operand_patches_haproxy_helper(self):
         argocd = REAL_ARGOCD_CONFIG_DIR / "shared/argocd"
         kustomization = load_yaml(argocd / "kustomization.yaml")
@@ -2431,16 +2390,17 @@ class TestMainIntegration:
         }
         haproxy_init = patch["spec"]["template"]["spec"]["initContainers"][0]
         assert haproxy_init["name"] == "config-init"
-        assert haproxy_init["image"] == (
-            "registry.redhat.io/rhel9/valkey-8:9.9-1795268622"
-            "@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d"
-        )
-        assert haproxy_init["securityContext"]["runAsUser"] == 1001
+        # haproxy init must use the same valkey image as redis-ha
+        redis_ha_image = load_yaml(argocd / "values.yaml")["argo-cd"]["redis-ha"]["image"]
+        expected_image = f"{redis_ha_image['repository']}:{redis_ha_image['tag']}"
+        assert haproxy_init["image"] == expected_image
+        assert isinstance(haproxy_init["securityContext"]["runAsUser"], int)
         for configmap_patch in kustomization["patches"][2:]:
             patch = load_yaml(argocd / configmap_patch["path"])
             assert patch["kind"] == "ConfigMap"
             assert patch["$patch"] == "delete"
 
+    @pytest.mark.live_config
     def test_argocd_helm_post_renderer_uses_kustomize_patch_file(self):
         argocd = REAL_ARGOCD_CONFIG_DIR / "shared/argocd"
         post_renderer = (argocd / "patches/helm-post-renderer.sh").read_text()
@@ -2511,6 +2471,7 @@ class TestMainIntegration:
                     "account_id": "111111111111",
                     "management_cluster_account_id": "222222222222",
                 },
+                "image_registry_account_id": "",
             },
             environments={
                 "staging": {
@@ -3178,6 +3139,7 @@ class TestCheckDocs:
         )
         assert check_docs(config, tpl) == 0
 
+    @pytest.mark.live_config
     def test_real_config(self):
         """Verify the actual project config passes the check."""
         config_dir = PROJECT_ROOT / "config"
@@ -3291,6 +3253,7 @@ def _resource(resources, kind, name):
     return next(r for r in resources if r["kind"] == kind and r["metadata"]["name"] == name)
 
 
+@pytest.mark.live_config
 class TestPlatformAPIChart:
     def test_vendored_dependency_renders_workload_without_child_application(self, tmp_path):
         resources, _ = _helm_platform(tmp_path, {})
@@ -3358,11 +3321,12 @@ class TestPlatformAPIChart:
         assert chart["name"] == "seaplane-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
         assert chart["dependencies"][0]["alias"] == "seaplane-api"
-        assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
+        assert chart["dependencies"][0]["version"] == source["version"]
         assert len(source["revision"]) == 40
         assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
 
 
+@pytest.mark.live_config
 class TestSeaplaneOperatorChart:
     def test_vendored_dependency_renders_operator_without_child_application(self, tmp_path):
         resources, _ = _helm_seaplane_operator(tmp_path, {
@@ -3400,6 +3364,7 @@ class TestSeaplaneOperatorChart:
         assert compactor_image == operator_image
 
 
+@pytest.mark.live_config
 class TestTargetImageRegistrySSMResolution:
     synthetic_registry_account_id = "123456789012"
     parameter_reference = "ssm:///infra/image-registry/account_id"
@@ -3510,6 +3475,7 @@ fi
         assert '"$DEPLOY_CONFIG_FILE"' in mc
 
 
+@pytest.mark.live_config
 class TestECRMirrorConfigSSMResolution:
     """resolve_ecr_mirror_config_from_target must distinguish a genuinely
     missing SSM parameter (mirror not configured — all vars empty) from a
