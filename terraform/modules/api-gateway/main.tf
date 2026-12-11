@@ -120,37 +120,29 @@ resource "aws_api_gateway_deployment" "main" {
 # API Gateway Account — CloudWatch logging role (account-level, one per region)
 #
 # API Gateway requires an account-level IAM role before any stage can write
-# access logs to CloudWatch. Without aws_api_gateway_account, access_log_settings
-# on the stage is silently ignored.
+# access logs to CloudWatch. Without it, access_log_settings on the stage is
+# silently ignored.
+#
+# That setting is an AWS singleton: exactly one cloudwatchRoleArn per AWS
+# account and region, shared by every REST API in the account — including the
+# RHOBS gateway, which has no account resource of its own. This module used to
+# declare it, which made every regional cluster state a competing owner of one
+# shared value: the newest apply won, and a teardown cleared the setting for
+# every surviving cluster in the account, because the provider's delete
+# unconditionally resets /cloudwatchRoleArn without checking whether the stored
+# ARN is still the live one.
+#
+# The role and the account settings are therefore an account-level prerequisite
+# provisioned once per AWS account and region, outside this repository, with a
+# lifetime longer than any cluster — and provisioned before the first cluster
+# is deployed into the account. This module consumes them and manages neither.
+# See docs/design/api-gateway-account-ownership.md.
 # -----------------------------------------------------------------------------
 
-resource "aws_iam_role" "api_gateway_cloudwatch" {
-  name = "${var.regional_id}-api-gateway-cloudwatch"
-
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "apigateway.amazonaws.com" }
-      Action    = "sts:AssumeRole"
-    }]
-  })
-
-  tags = merge(local.common_tags, {
-    Name = "${var.regional_id}-api-gateway-cloudwatch"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "api_gateway_cloudwatch" {
-  role       = aws_iam_role.api_gateway_cloudwatch.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
-}
-
-resource "aws_api_gateway_account" "main" {
-  cloudwatch_role_arn = aws_iam_role.api_gateway_cloudwatch.arn
-
-  depends_on = [aws_iam_role_policy_attachment.api_gateway_cloudwatch]
-}
+# The account-level logging role must be provisioned before this module enables
+# execution logging. This module deliberately does not look up that role: the
+# regional root orders RHOBS after this module, and a module-level check/data
+# lookup would introduce a dependency cycle through that ordering.
 
 # =============================================================================
 # FedRAMP AU-09: KMS Key for API Gateway Access Log Encryption
@@ -260,10 +252,9 @@ resource "aws_api_gateway_stage" "main" {
     Name = "${var.regional_id}-api-${var.stage_name}"
   })
 
-  depends_on = [
-    aws_cloudwatch_log_group.api_gateway_access,
-    aws_api_gateway_account.main,
-  ]
+  # The account-level logging role is a prerequisite of the account, not of
+  # this stage, so there is nothing in this configuration to order against.
+  depends_on = [aws_cloudwatch_log_group.api_gateway_access]
 }
 
 # -----------------------------------------------------------------------------
