@@ -1,0 +1,41 @@
+# GitOps image-compliance allowlist (ROSAENG-67996).
+#
+# `scripts/check_image_compliance.py` helm-templates every wrapper chart under
+# argocd/config and fails if a rendered container image is not:
+#   - a compliant registry prefix, or
+#   - first-party account ECR / rosa-seaplane-*, or
+#   - an exceptions[] prefix (written AWS exceptions), or
+#   - a pending_pins[] prefix (still on main, awaiting a catalog pin).
+#
+# Grow exceptions[] only with a ROSAENG written exception. Shrink
+# pending_pins[] when the catalog pin lands; do not add to it without one.
+#
+# Unused chart defaults (busybox, kube-webhook-certgen, k8s-sidecar,
+# startupapicheck) must not render. Helm test hooks are skipped.
+
+compliant_registries:
+  - registry.redhat.io/
+  - registry.access.redhat.com/
+  - quay.io/redhat-services-prod/
+  - quay.io/acm-d/
+  - quay.io/rrp/
+  - quay.io/rrp-dev-ci/
+
+exceptions:
+  - prefix: public.ecr.aws/eks/aws-load-balancer-controller
+    jira: ROSAENG-67996
+    reason: AWS-built ALB controller; no RH catalog image. Chart held at 1.17.1 (ROSAENG-75299).
+    review_by: "2027-03-03"
+  - prefix: public.ecr.aws/karpenter/controller
+    jira: ROSAENG-67996
+    reason: AWS-built Karpenter; no RH catalog image.
+    review_by: "2027-03-03"
+  - prefix: public.ecr.aws/aws-observability/aws-sigv4-proxy
+    jira: ROSAENG-67996
+    reason: AWS-built sigv4 proxy (MC metrics + Vector logs); no RH catalog image.
+    review_by: "2027-03-03"
+
+pending_pins:
+  - prefix: ghcr.io/external-secrets/external-secrets
+    jira: ROSAENG-68001
+    reason: External Secrets Operator still on the chart default until the catalog pin is on main.
