@@ -11,7 +11,7 @@ Chart **10.11.6** is Argo CD **v3.5.6**. That is not a tag swap onto GitOps 1.22
 | Argo CD | `registry.redhat.io/openshift-gitops-1/argocd-rhel9` | `v1.22.3@sha256:a4492e603ffa70327ac27094723819e55f2b2b038338eea8eac2e7c2f425a420`        |
 | Dex     | `registry.redhat.io/openshift-gitops-1/dex-rhel9`    | `v1.22.3@sha256:a6d9927bb83c40da1e1ddec30ac41e15c9c4ea98228d05e57468a4d5bd590d1b`        |
 | Valkey  | `registry.redhat.io/rhel9/valkey-8`                  | `9.9-1795268622@sha256:2a68e216f6d9afd5e0fdefda48129dc779e0caadddef9c443e8fa51edfde747d` |
-| HAProxy | `registry.access.redhat.com/hi/haproxy`              | `3.0.32@sha256:c250f0dd8ba33cd290c4369ea0bd8e6383195653ed8720ab7d7b7c897aaab975`         |
+| HAProxy | `registry.access.redhat.com/hi/haproxy`              | `3.0.32@sha256:ba3e628d830c9b34d85f1a701b737a1aa9027dbb1c9dd57f121313005d3d734a`         |
 
 The Argo CD wrapper bundles `redis-ha` **4.38.0**. Its Valkey and HAProxy image
 overrides are in `argocd/config/shared/argocd/values.yaml`. The Redis and
