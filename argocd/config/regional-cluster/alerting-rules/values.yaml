@@ -5,6 +5,10 @@ global:
   cluster_type: ""
   management_clusters: ""
 
+hcpSlots:
+  # Warn once regional free slot headroom drops below this fraction.
+  nearlyFullRatio: 0.20
+
 sla:
   hcpAvailability:
     # 99.95% availability target — 0.05% error budget over 30 days
