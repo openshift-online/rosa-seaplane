@@ -8,8 +8,6 @@
 # ///
 """Unit tests for GitOps image-compliance classification and extraction."""
 
-from pathlib import Path
-
 import pytest
 import yaml
 
@@ -66,6 +64,49 @@ def test_pending_eso_pin_is_allowed_until_catalog_lands():
     assert result.kind == cic.KIND_PENDING
 
 
+def test_exception_does_not_match_a_different_repository():
+    assert cic.classify_image(
+        "public.ecr.aws/aws-observability/aws-sigv4-proxy-debug:1.13", POLICY
+    ).kind == cic.KIND_NONCOMPLIANT
+    assert cic.classify_image(
+        "ghcr.io/external-secrets/external-secrets-debug:v2.14.0", POLICY
+    ).kind == cic.KIND_NONCOMPLIANT
+
+
+def test_foreign_ecr_account_is_not_first_party():
+    result = cic.classify_image(
+        "999999999999.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        POLICY,
+    )
+    assert result.kind == cic.KIND_NONCOMPLIANT
+
+
+def test_empty_allowlist_prefix_is_rejected(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries: [registry.redhat.io/]\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/eks/aws-load-balancer-controller\n"
+        "pending_pins:\n"
+        "  - prefix: \"\"\n"
+    )
+    with pytest.raises(ValueError, match="nonempty string"):
+        cic.load_policy(policy)
+
+
+def test_duplicate_policy_keys_are_rejected(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries: [registry.redhat.io/]\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/karpenter/controller\n"
+        "    prefix: public.ecr.aws/aws-cli\n"
+        "pending_pins: []\n"
+    )
+    with pytest.raises(yaml.constructor.ConstructorError, match="duplicate key"):
+        cic.load_policy(policy)
+
+
 def test_other_public_ecr_image_is_noncompliant():
     result = cic.classify_image("public.ecr.aws/aws-cli:latest", POLICY)
     assert result.kind == cic.KIND_NONCOMPLIANT
@@ -97,6 +138,25 @@ def test_extract_images_from_pod_spec_and_install_flags():
     assert "registry.redhat.io/rhel9/valkey-8:9.9" in images
     assert "registry.redhat.io/edo/external-dns-rhel9:abc" in images
     assert "quay.io/acm-d/rhtap-hypershift-operator@sha256:ff" in images
+
+
+def test_extract_images_from_list_style_and_thanos_operand():
+    manifest = """
+apiVersion: v1
+kind: Pod
+spec:
+  containers:
+    - image: docker.io/library/nginx:1.27
+---
+apiVersion: monitoring.thanos.io/v1alpha1
+kind: ThanosCompact
+spec:
+  baseImage: quay.io/thanos/thanos
+  version: v0.38.0
+"""
+    images = cic.extract_images(manifest)
+    assert "docker.io/library/nginx:1.27" in images
+    assert "quay.io/thanos/thanos:v0.38.0" in images
 
 
 def test_check_hits_fails_only_outside_the_exception_list():
@@ -150,12 +210,21 @@ def test_kustomize_helm_charts_include_cert_manager_and_loki_operands():
 
 
 def test_committed_policy_is_valid_yaml_with_required_keys():
-    data = yaml.safe_load(Path(cic.DEFAULT_POLICY).read_text())
-    assert data["compliant_registries"]
-    assert data["exceptions"]
-    for item in data["exceptions"]:
-        assert item["prefix"]
-        assert item["jira"]
+    policy = cic.load_policy(cic.DEFAULT_POLICY)
+    assert policy.compliant_registries
+    assert policy.exceptions
+    for item in policy.exceptions:
+        assert item.prefix
+        assert item.jira
+    assert policy.pending_pins
+    for item in policy.pending_pins:
+        assert item.prefix
+
+
+def test_kustomize_patches_are_scanned_for_images():
+    patch = cic.CONFIG_ROOT / "shared" / "argocd" / "patches" / "haproxy-init-image.yaml"
+    images = cic.extract_images(patch.read_text())
+    assert any(image.startswith("registry.redhat.io/rhel9/valkey-8") for image in images)
 
 
 if __name__ == "__main__":
