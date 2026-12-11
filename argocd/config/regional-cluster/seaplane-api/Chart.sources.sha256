@@ -1,2 +1,2 @@
 # SHA-256 of the normalized uncompressed tar payload (gzip output can vary by toolchain).
-0d077478a07d953f80a8a27e0519b364be41e5a47d4090c325eaa8969af9fc81  charts/platform-api-0.2.0.tgz
+f6dfebdff9fcbfa930e97b2d4bc9320635d11d52adea2f5fa4a98288664e10d9  charts/platform-api-0.2.0.tgz
