@@ -60,7 +60,7 @@ sequenceDiagram
 
 ### ApplicationSet Matrix Generator Pattern
 
-Each cluster uses a **rendered ApplicationSet** that's customized per environment through the render script. The render script creates environment-specific ApplicationSets with hash overrides for production deployments.
+Each cluster uses a **rendered ApplicationSet** that's customized per environment through the render script. The render script creates environment-specific ApplicationSets with hash overrides for pinned deployments (stage and future production).
 
 **Integration Environment (Live Config)**:
 
@@ -84,7 +84,9 @@ spec:
                 - path: argocd/config/{{ .metadata.labels.cluster_type }}/*
                 - path: argocd/config/shared/*
               repoURL: "{{ .metadata.annotations.git_repo }}"
-              # Integration: Uses git_revision from cluster secret (main branch)
+              # Unpinned environments: annotation carries the tracked branch
+              # (main for int, the eph branch for ephemeral); pinned
+              # environments carry the pinned SHA
               revision: "{{ .metadata.annotations.git_revision }}"
   template:
     spec:
@@ -148,11 +150,11 @@ spec:
 
 **Key Implementation Details**:
 
-1. **Rendered ApplicationSets**: The [ApplicationSet template](../../config/templates/argocd-bootstrap/applicationset.yaml.j2) uses `git.revision` to pin chart discovery and chart sources when a pin is configured.
+1. **Rendered ApplicationSets**: The [ApplicationSet template](../../config/templates/argocd-bootstrap/applicationset.yaml.j2) uses `git.revision` to pin chart discovery and chart sources when a pin is configured. Caveat: at the pinned tree the baked chart revisions trail the pin — see the known limitation in the [environment pinning design](environment-pinning.md).
 
 2. **Hash Override Mechanism**:
-   - **Integration and stage** both inherit `git.revision: main` from the [base configuration](../../config/defaults.yaml) and use the cluster secret's `git_revision` annotation. See the [rendered stage ApplicationSet](../../deploy/stage/us-east-1/argocd-bootstrap-management-cluster/applicationset.yaml).
-   - **Pinned deployments** set `git.revision` to a commit SHA in the environment or region configuration.
+   - **Integration and ephemeral** inherit `git.revision: main` from the [base configuration](../../config/defaults.yaml) and use the cluster secret's `git_revision` annotation.
+   - **Stage** (and future production) is pinned: `git.revision` is set to a commit SHA in the environment (or region) configuration, and promotions change it deliberately — see the [environment pinning design](environment-pinning.md) and the [promotion SOP](../sop/environment-promotion.md). See the [rendered stage ApplicationSet](../../deploy/stage/us-east-1/argocd-bootstrap-management-cluster/applicationset.yaml).
 
 3. **Dual Source Strategy**:
    - **Charts**: Use the configured pin when present and the cluster secret revision by default.

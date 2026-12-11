@@ -107,7 +107,14 @@ retry if the pipeline is idle. Resyncs adopt push-triggered pipelines matched
 by changed paths. An unmatched pipeline reuses its previous successful
 execution, or is explicitly started if it has no successful execution yet. The
 CodeBuild action uses the existing buildspec, service role, and Terraform
-state. Ephemeral teardown pins its requested commit and passes `IS_DESTROY=true`
+state. The main-sourced buildspec resolves the environment pin
+(`pinned_revision`) and checks it out before sourcing any script — see the
+[environment pinning design](environment-pinning.md). The pin checkout
+requires git metadata, so pipeline source actions must set
+`OutputArtifactFormat: CODEBUILD_CLONE_REF` (full clone), the buildspecs
+enable `git-credential-helper`, and the RC/MC CodeBuild roles hold
+`UseConnection` on the shared connection. Ephemeral teardown pins its
+requested commit and passes `IS_DESTROY=true`
 as a pipeline variable. The provider starts the RC and all MC destroy executions
 before waiting, so cluster destruction runs concurrently. Full teardown waits
 for every execution to succeed before deleting cluster pipelines/projects and

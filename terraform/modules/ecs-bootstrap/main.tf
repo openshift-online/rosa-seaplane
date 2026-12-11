@@ -109,9 +109,14 @@ resource "aws_ecs_task_definition" "bootstrap" {
           # Clone the platform repo so bootstrap uses the same charts that
           # ArgoCD will manage, eliminating drift between bootstrap and
           # steady-state configuration.
+          # REPOSITORY_BRANCH may be a branch name or a pinned commit SHA
+          # (environment pinning); git clone -b rejects SHAs, so fetch by
+          # committish instead.
           REPO_DIR=/tmp/repo
           echo "Cloning $REPOSITORY_URL @ $REPOSITORY_BRANCH..."
-          git clone --depth 1 -b "$REPOSITORY_BRANCH" "$REPOSITORY_URL" "$REPO_DIR"
+          git clone "$REPOSITORY_URL" "$REPO_DIR"
+          git -C "$REPO_DIR" fetch --depth 1 origin "$REPOSITORY_BRANCH"
+          git -C "$REPO_DIR" checkout FETCH_HEAD
           echo "✓ Repository cloned"
 
           # Configure kubectl for EKS

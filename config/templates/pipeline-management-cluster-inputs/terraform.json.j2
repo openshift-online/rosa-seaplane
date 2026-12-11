@@ -4,6 +4,7 @@
   "service_phase": "{{ terraform_tags.service_phase }}",
   "cost_center": "{{ terraform_tags.cost_center }}",
   "environment": "{{ environment }}",
+  "pinned_revision": "{{ git.revision | default('main') }}",
   "account_id": "{{ mc.account_id }}",
   "region": "{{ aws_region }}",
   "alias": "{{ mc.management_id }}",

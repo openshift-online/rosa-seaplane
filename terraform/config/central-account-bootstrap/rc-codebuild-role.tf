@@ -99,6 +99,20 @@ resource "aws_iam_role_policy" "rc_codebuild_policy" {
         ]
       },
       {
+        # Full clone (OutputArtifactFormat=CODEBUILD_CLONE_REF on the pipeline
+        # source): the git-credential-helper in the buildspec authenticates to
+        # Git through the shared connection, so the CodeBuild role needs
+        # UseConnection. Both action names cover the CodeConnections and
+        # CodeStar Connections code paths.
+        Sid    = "GitCloneConnection"
+        Effect = "Allow"
+        Action = [
+          "codestar-connections:UseConnection",
+          "codeconnections:UseConnection"
+        ]
+        Resource = aws_codestarconnections_connection.github.arn
+      },
+      {
         Effect = "Allow"
         Action = [
           "ssm:GetParameter",
