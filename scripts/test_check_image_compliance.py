@@ -93,6 +93,31 @@ def test_scalar_registry_list_is_rejected(tmp_path):
         cic.load_policy(policy)
 
 
+def test_explicit_null_allowlist_is_rejected(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries: null\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/eks/aws-load-balancer-controller\n"
+        "pending_pins: []\n"
+    )
+    with pytest.raises(ValueError, match="must be a list"):
+        cic.load_policy(policy)
+
+
+def test_explicit_null_pending_pins_is_rejected(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries:\n"
+        "  - registry.redhat.io/\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/eks/aws-load-balancer-controller\n"
+        "pending_pins: null\n"
+    )
+    with pytest.raises(ValueError, match="must be a list"):
+        cic.load_policy(policy)
+
+
 def test_empty_pending_pins_list_is_allowed(tmp_path):
     policy = tmp_path / "policy.yaml"
     policy.write_text(
