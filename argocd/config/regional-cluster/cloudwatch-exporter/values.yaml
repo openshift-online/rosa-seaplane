@@ -354,6 +354,8 @@ prometheus-yet-another-cloudwatch-exporter:
         metrics:
           - name: ExecutionCount
             statistics: [Sum]
+          - name: GrantCount
+            statistics: [Sum]
           - name: ExecutionDuration
             statistics: [Average, p99]
           - name: HttpRequestCount
