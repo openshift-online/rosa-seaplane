@@ -1,0 +1,5 @@
+apiVersion: v2
+name: network-path-probes
+description: Probe explicitly declared in-cluster TCP paths from platform namespaces
+type: application
+version: 0.1.0
