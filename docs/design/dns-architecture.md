@@ -6,6 +6,8 @@
 
 ROSA Seaplane uses a hierarchical DNS architecture built on AWS Route 53, with DNSSEC throughout, that distributes records across per-region zone shards. Each zone shard lives in its own dedicated DNS account with a 1:1 shard-to-account mapping (shards are 0-based; shard 0 maps to account token `00`). Account-level sharding addresses two distinct scaling limits at once: the per-zone record count (~10k records per HostedZone) and the per-account Route 53 API request-rate quota. The `dns-zone-operator` IAM role lives in the shard account alongside the zones, because Route 53 cannot change records cross-account. Each regional deployment is uniquely identified by a `deployment_name`, which defaults to the AWS region name but can be suffixed to support multiple deployments per region within the same environment. v1 is single-shard (`zone_shard_count` defaults to 1); the account-per-shard structure keeps horizontal scale-out available when either limit is approached.
 
+> **Status (2026-12-03):** DNSSEC is not implemented in code. Neither this repository nor `rosa-seaplane-internal` configures DNSSEC signing (no key-signing keys or `aws_route53_hosted_zone_dnssec`) or VPC Resolver DNSSEC validation. See [DNSSEC Configuration](#dnssec-configuration).
+
 ## Context
 
 - **Problem Statement**: The current ROSA HCP architecture uses a single HostedZone containing records from all regions, which cannot scale beyond 10,000 records. Ingress certificates require ACME challenges through customer account HostedZones, which can fail due to misconfigurations or permission issues. Additionally, the platform needs a deployment identifier that supports multiple deployments of the same AWS region within a single environment.
@@ -190,6 +192,8 @@ openshift-console.apps.in.typeidhcp.1fb9.0.us-east-1.rosa.openshiftapps.com
 `.apps.in.{15}.{4}.{3}.{25}.rosa.openshiftapps.com`
 
 ## DNSSEC Configuration
+
+> **Status (2026-12-03):** not implemented in Terraform. The regional zone, zone shards and VPCs are created without DNSSEC signing or resolver DNSSEC validation (`terraform/config/regional-cluster/main.tf`, `terraform/modules/vpc`), and `rosa-seaplane-internal` has no DNSSEC configuration either. Any signing on the Cloudflare or Central-account zones would be manual and is not tracked in code.
 
 ### Cloudflare → Central Account
 

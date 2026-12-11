@@ -56,6 +56,8 @@ This means the operator's CRDs are not stored in etcd — PostgreSQL is the sole
 - **Fleet querying**: SQL queries over cluster state (e.g. degraded clusters, clusters by region, placement utilization) without building a separate reporting layer.
 - **Multi-AZ storage**: Aurora replicates the cluster volume across Availability Zones. The current [Seaplane DB Terraform module](../../terraform/modules/seaplane-db/main.tf) provisions a single writer instance. Automatic failover to a reader in another Availability Zone requires adding an Aurora replica there. See [Aurora high availability](https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html).
 
+> **Status (2026-12-03):** no standby instance is deployed today. The `seaplane-db` module creates an Aurora PostgreSQL cluster with a single writer instance and no reader or standby instance (`terraform/modules/seaplane-db/main.tf`).
+
 For detailed internals (schema, invariants, watch mechanism, race catalog), see [seaplane-db DESIGN.md](../../../rosa-seaplane-api/seaplane-db/docs/DESIGN.md).
 
 ## Alternatives Considered

@@ -178,6 +178,8 @@ MVP implementation uses in-cluster Alertmanager v2 HTTP.
 - Dedicated reconciler **ServiceAccount** and **NetworkPolicy** restricting Alertmanager API access to reconciler pods only
 - No customer-facing silence write path; ZOA mediates privileged operations
 
+> **Status (2026-12-03):** no NetworkPolicy around the Alertmanager API is deployed. There are no `NetworkPolicy` manifests under `argocd/config/` or in `rosa-seaplane-api`.
+
 ### Reliability
 
 - **Resiliency**: TTL-bound silences; list-and-diff reconcile each pass. PromQL no longer suppresses install/delete, so a reconciler or Alertmanager outage can page on clusters in those phases until the silence is created or renewed.

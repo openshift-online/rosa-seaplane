@@ -15,6 +15,8 @@ metrics-server. All other workloads land on Karpenter-provisioned nodes.
 [does not support FIPS variants](https://github.com/aws/karpenter-provider-aws/issues/8198).
 RHEL-based FIPS nodes are planned for a future iteration to align with the broader RHEL AMI strategy.
 
+> **Status (2026-12-03):** `config/defaults.yaml` sets `worker_node_ami` (a pinned custom RHEL-based AMI, `amiFamily: AL2023`) for every environment, with no environment override. That AMI is used both by the Karpenter `workloads` `EC2NodeClass` (`argocd/config/shared/eks-nodepool/templates/00-nodeclass.yaml`) and by the `karpenter-bootstrap` node group (`ami_type = "CUSTOM"`, `terraform/modules/eks-cluster/main.tf`). The Bottlerocket FIPS name filter and the standard AL2023 bootstrap nodes described in this document apply only when `worker_node_ami` is null.
+
 ## Context
 
 FIPS-enabled RHEL nodes support FIPS 140-2/140-3 validated cryptographic modules for node-level

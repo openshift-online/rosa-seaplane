@@ -106,6 +106,8 @@ spec:
 
 **Example with a pinned chart revision**
 
+> **Status (2026-12-03):** the pinning mechanism exists (`git.revision` in `config/`; the template pins charts when it is not `main`, `config/templates/argocd-bootstrap/applicationset.yaml.j2`), but no environment pins a hash today. Stage, integration and ephemeral all render `git.revision: main` (`config/defaults.yaml`, no environment override), so they track `main` HEAD. There is no production environment yet.
+
 ```yaml
 # Example output when git.revision is a commit SHA
 apiVersion: argoproj.io/v1alpha1

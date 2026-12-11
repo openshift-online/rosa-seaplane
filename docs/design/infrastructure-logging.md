@@ -20,16 +20,24 @@ This document covers **AWS infrastructure-level logs** — logs produced by AWS 
 
 ## Regional Cluster Account
 
-| AWS Service                      | Log Group Name                                          | Terraform Module    | Log Level                                               | Retention | KMS                            |
-| -------------------------------- | ------------------------------------------------------- | ------------------- | ------------------------------------------------------- | --------- | ------------------------------ |
-| EKS Control Plane                | `/aws/eks/${cluster_id}/cluster`                        | `eks-cluster`       | api, audit, authenticator, controllerManager, scheduler | 365 days  | `aws_kms_key.cloudwatch_logs`  |
-| ECS Bootstrap                    | `/ecs/${cluster_id}/bootstrap`                          | `ecs-bootstrap`     | Container stdout/stderr                                 | 365 days  | `aws_kms_key.bootstrap_logs`   |
-| ECS Bastion                      | `/ecs/${cluster_id}/bastion`                            | `bastion`           | Container stdout/stderr + ECS Exec                      | 365 days  | `aws_kms_key.bastion_logs`     |
-| Seaplane DB RDS (postgresql)     | `/aws/rds/instance/${regional_id}-seaplane/postgresql`  | `seaplane-db`       | postgresql                                              | 365 days  | `aws_kms_key.rds_logs`         |
-| Seaplane DB RDS (upgrade)        | `/aws/rds/instance/${regional_id}-seaplane/upgrade`     | `seaplane-db`       | upgrade                                                 | 365 days  | `aws_kms_key.rds_logs`         |
-| Platform API Gateway (access)    | `/aws/api-gateway/${regional_id}/${stage}/access`       | `api-gateway`       | Structured JSON (requestId, caller, status, latency)    | 365 days  | `aws_kms_key.api_gateway_logs` |
-| Platform API Gateway (execution) | `API-Gateway-Execution-Logs_${api_id}/${stage}`         | `api-gateway`       | ERROR                                                   | 365 days  | `aws_kms_key.api_gateway_logs` |
-| RHOBS API Gateway (access)       | `/aws/api-gateway/${regional_id}-rhobs/${stage}/access` | `rhobs-api-gateway` | Structured JSON (requestId, caller, status, latency)    | 365 days  | `aws_kms_key.api_gateway_logs` |
+| AWS Service                           | Log Group Name                                          | Terraform Module    | Log Level                                                                  | Retention | KMS                              |
+| ------------------------------------- | ------------------------------------------------------- | ------------------- | -------------------------------------------------------------------------- | --------- | -------------------------------- |
+| EKS Control Plane                     | `/aws/eks/${cluster_id}/cluster`                        | `eks-cluster`       | api, audit, authenticator, controllerManager, scheduler                    | 365 days  | `aws_kms_key.cloudwatch_logs`    |
+| ECS Bootstrap                         | `/ecs/${cluster_id}/bootstrap`                          | `ecs-bootstrap`     | Container stdout/stderr                                                    | 365 days  | `aws_kms_key.bootstrap_logs`     |
+| ECS Bastion                           | `/ecs/${cluster_id}/bastion`                            | `bastion`           | Container stdout/stderr + ECS Exec                                         | 365 days  | `aws_kms_key.bastion_logs`       |
+| Seaplane DB RDS (postgresql)          | `/aws/rds/instance/${regional_id}-seaplane/postgresql`  | `seaplane-db`       | postgresql                                                                 | 365 days  | `aws_kms_key.rds_logs`           |
+| Seaplane DB RDS (upgrade)             | `/aws/rds/instance/${regional_id}-seaplane/upgrade`     | `seaplane-db`       | upgrade                                                                    | 365 days  | `aws_kms_key.rds_logs`           |
+| Platform API Gateway (access)         | `/aws/api-gateway/${regional_id}/${stage}/access`       | `api-gateway`       | Structured JSON (requestId, caller, status, latency)                       | 365 days  | `aws_kms_key.api_gateway_logs`   |
+| Platform API Gateway (execution)      | `API-Gateway-Execution-Logs_${api_id}/${stage}`         | `api-gateway`       | ERROR                                                                      | 365 days  | `aws_kms_key.api_gateway_logs`   |
+| RHOBS API Gateway (access)            | `/aws/api-gateway/${regional_id}-rhobs/${stage}/access` | `rhobs-api-gateway` | Structured JSON (requestId, caller, status, latency)                       | 365 days  | `aws_kms_key.api_gateway_logs`   |
+| CloudTrail (when `enable_cloudtrail`) | `/aws/cloudtrail/${regional_id}`                        | `cloudtrail`        | Management events (read + write); S3 data events for the trail bucket only | 365 days  | `aws_kms_key.cloudtrail`         |
+| ZOA API Lambda                        | `/aws/lambda/${regional_id}-zoa-api`                    | `zoa-lambda`        | Lambda stdout/stderr                                                       | 365 days  | `aws_kms_key.lambda_logs`        |
+| ZOA Worker Lambda                     | `/aws/lambda/${regional_id}-zoa-worker`                 | `zoa-lambda`        | Lambda stdout/stderr                                                       | 365 days  | `aws_kms_key.lambda_logs`        |
+| ZOA Access Lambda                     | `/aws/lambda/${regional_id}-zoa-access`                 | `zoa-access`        | Lambda stdout/stderr                                                       | 365 days  | `aws_kms_key.zoa` (`zoa` module) |
+| ZOA Boundary (container)              | `/ecs/${regional_id}/zoa-boundary`                      | `zoa-lambda`        | Container stdout/stderr                                                    | 365 days  | `aws_kms_key.zoa` (`zoa` module) |
+| ZOA Boundary (ECS Exec)               | `/ecs/${regional_id}/zoa-boundary/ssm-sessions`         | `zoa-lambda`        | ECS Exec session transcripts                                               | 365 days  | `aws_kms_key.zoa` (`zoa` module) |
+
+> **Status (2026-12-03):** the two Seaplane DB rows are not implemented. The `seaplane-db` module creates an Aurora PostgreSQL cluster without CloudWatch log exports and defines no `rds_logs` key or RDS log groups (`terraform/modules/seaplane-db/main.tf`), so these log groups do not exist today and the RDS query example below returns no data.
 
 ## Management Cluster Account
 
