@@ -30,6 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = REPO_ROOT / "ci/image-exceptions.yaml"
 CONFIG_ROOT = REPO_ROOT / "argocd/config"
 SCOPES = ("shared", "regional-cluster", "management-cluster")
+# Helm --set-string injects this stub; first-party ECR must be that account.
+LINT_AWS_ACCOUNT_ID = "123456789012"
 
 # Keep in sync with Makefile HELM_LINT_SET, plus --set-string for account IDs
 # (Helm parses --set integers) and clusterName stubs the ALB/Karpenter charts
@@ -38,13 +40,13 @@ HELM_TEMPLATE_SET: list[str] = [
     "--set",
     "global.aws_region=us-east-1",
     "--set-string",
-    "global.aws_account_id=123456789012",
+    f"global.aws_account_id={LINT_AWS_ACCOUNT_ID}",
     "--set",
     "global.environment=lint",
     "--set",
     "global.cluster_name=lint",
     "--set-string",
-    "global.image_registry_account_id=123456789012",
+    f"global.image_registry_account_id={LINT_AWS_ACCOUNT_ID}",
     "--set",
     "seaplane-api.authz.tables.policies=lint-policies",
     "--set",
@@ -61,10 +63,35 @@ HELM_TEMPLATE_SET: list[str] = [
     "aws-load-balancer-controller.clusterName=lint",
 ]
 
-IMAGE_LINE_RE = re.compile(r"^\s+image:\s*[\"']?([^\"'\s]+)[\"']?\s*$")
 IMAGE_FLAG_RE = re.compile(r"--[A-Za-z0-9-]*image[= ](\S+)")
-ECR_RE = re.compile(r"^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/")
+ECR_RE = re.compile(
+    rf"^({LINT_AWS_ACCOUNT_ID})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/"
+)
 FIRST_PARTY_UNQUALIFIED_RE = re.compile(r"^rosa-seaplane-[a-z0-9-]+([:@]|$)")
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects duplicate mapping keys."""
+
+
+def _no_dup_keys(loader, node, deep=False):
+    mapping = {}
+    for key_node, value_node in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in mapping:
+            raise yaml.constructor.ConstructorError(
+                None,
+                None,
+                f"duplicate key {key!r} in mapping",
+                key_node.start_mark,
+            )
+        mapping[key] = loader.construct_object(value_node, deep=deep)
+    return mapping
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_dup_keys
+)
 
 KIND_COMPLIANT = "compliant"
 KIND_EXCEPTION = "exception"
@@ -113,21 +140,53 @@ def ok(msg: str) -> None:
 
 
 def load_policy(path: Path) -> Policy:
-    data = yaml.safe_load(path.read_text()) or {}
+    with path.open() as handle:
+        data = yaml.load(handle, Loader=_UniqueKeyLoader) or {}
+    registries = [_require_prefix(item, "compliant_registries") for item in data.get("compliant_registries") or []]
+    exceptions = [_allow_prefix(item, "exceptions") for item in data.get("exceptions") or []]
+    pending = [_allow_prefix(item, "pending_pins") for item in data.get("pending_pins") or []]
     return Policy(
-        compliant_registries=list(data.get("compliant_registries") or []),
-        exceptions=[_allow_prefix(item) for item in data.get("exceptions") or []],
-        pending_pins=[_allow_prefix(item) for item in data.get("pending_pins") or []],
+        compliant_registries=registries,
+        exceptions=exceptions,
+        pending_pins=pending,
     )
 
 
-def _allow_prefix(item: Any) -> AllowPrefix:
+def _require_prefix(value: Any, where: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{where} prefix must be a nonempty string")
+    return value.strip()
+
+
+def _allow_prefix(item: Any, where: str) -> AllowPrefix:
     if isinstance(item, str):
-        return AllowPrefix(prefix=item)
-    return AllowPrefix(
-        prefix=str(item["prefix"]),
-        jira=str(item.get("jira") or ""),
-        reason=str(item.get("reason") or ""),
+        return AllowPrefix(prefix=_require_prefix(item, where))
+    if not isinstance(item, dict):
+        raise ValueError(f"{where} entry must be a string or mapping with prefix")
+    prefix = item.get("prefix")
+    if not isinstance(prefix, str) or not prefix.strip():
+        raise ValueError(f"{where} prefix must be a nonempty string")
+    jira = item.get("jira") or ""
+    reason = item.get("reason") or ""
+    if jira is not None and not isinstance(jira, str):
+        raise ValueError(f"{where} jira must be a string")
+    if reason is not None and not isinstance(reason, str):
+        raise ValueError(f"{where} reason must be a string")
+    return AllowPrefix(prefix=prefix.strip(), jira=str(jira), reason=str(reason))
+
+
+def repo_prefix_matches(image: str, prefix: str) -> bool:
+    """True when image is exactly prefix, or prefix plus a tag or digest.
+
+    `public.ecr.aws/aws-observability/aws-sigv4-proxy-debug` must not match
+    the `.../aws-sigv4-proxy` exception.
+    """
+    if not prefix:
+        return False
+    return (
+        image == prefix
+        or image.startswith(prefix + ":")
+        or image.startswith(prefix + "@")
     )
 
 
@@ -156,22 +215,68 @@ def classify_image(image: str, policy: Policy) -> Classification:
         )
 
     for item in policy.exceptions:
-        if image.startswith(item.prefix):
+        if repo_prefix_matches(image, item.prefix):
             return Classification(image=image, kind=KIND_EXCEPTION, matched=item.prefix)
 
     for item in policy.pending_pins:
-        if image.startswith(item.prefix):
+        if repo_prefix_matches(image, item.prefix):
             return Classification(image=image, kind=KIND_PENDING, matched=item.prefix)
 
     return Classification(image=image, kind=KIND_NONCOMPLIANT)
 
 
+def _compose_named_image(spec: dict[str, Any]) -> str:
+    registry = spec.get("registry") or ""
+    repository = spec.get("repository") or ""
+    tag = spec.get("tag") or ""
+    sha = spec.get("sha") or ""
+    if not isinstance(repository, str) or not repository:
+        return ""
+    name = f"{registry.rstrip('/')}/{repository}" if registry else repository
+    if isinstance(tag, str) and tag:
+        composed = f"{name}:{tag}"
+    else:
+        composed = name
+    if isinstance(sha, str) and sha and "@sha256:" not in composed:
+        digest = sha if sha.startswith("sha256:") else f"sha256:{sha}"
+        composed = f"{composed}@{digest}"
+    return composed
+
+
+def _images_from_obj(obj: Any) -> set[str]:
+    found: set[str] = set()
+    if isinstance(obj, dict):
+        image = obj.get("image")
+        if isinstance(image, str):
+            found.add(normalize_image(image))
+        elif isinstance(image, dict):
+            composed = _compose_named_image(image)
+            if composed:
+                found.add(normalize_image(composed))
+        base = obj.get("baseImage")
+        version = obj.get("version")
+        if isinstance(base, str) and base.strip():
+            base = normalize_image(base)
+            if isinstance(version, str) and version.strip() and ":" not in base and "@" not in base:
+                found.add(normalize_image(f"{base}:{version.strip()}"))
+            else:
+                found.add(base)
+        for value in obj.values():
+            found.update(_images_from_obj(value))
+    elif isinstance(obj, list):
+        for item in obj:
+            found.update(_images_from_obj(item))
+    return found
+
+
 def extract_images(manifest: str) -> set[str]:
     found: set[str] = set()
+    try:
+        for document in yaml.safe_load_all(manifest):
+            found.update(_images_from_obj(document))
+    except yaml.YAMLError:
+        pass
     for line in manifest.splitlines():
-        match = IMAGE_LINE_RE.match(line)
-        if match:
-            found.add(normalize_image(match.group(1)))
         for flag in IMAGE_FLAG_RE.findall(line):
             found.add(normalize_image(flag))
     found.discard("")
@@ -305,6 +410,11 @@ def collect_rendered_images(helm_bin: str) -> list[ImageHit]:
         for image in extract_images(manifest):
             add(image, label)
 
+    for patch in sorted(CONFIG_ROOT.rglob("patches/*.yaml")):
+        label = f"{patch.relative_to(REPO_ROOT)} (kustomize patch)"
+        for image in extract_images(patch.read_text()):
+            add(image, label)
+
     return sorted(hits.values(), key=lambda hit: hit.image)
 
 
@@ -341,7 +451,11 @@ def main(argv: list[str] | None = None) -> int:
         fail(f"missing policy {policy_path}")
         return 1
 
-    policy = load_policy(policy_path)
+    try:
+        policy = load_policy(policy_path)
+    except (ValueError, yaml.YAMLError) as err:
+        fail(f"invalid policy {policy_path}: {err}")
+        return 1
     if not policy.exceptions:
         fail(f"{policy_path} has no exceptions[]; AWS written exceptions are required")
         return 1
@@ -392,7 +506,7 @@ def main(argv: list[str] | None = None) -> int:
     unused_pending = [
         item.prefix
         for item in policy.pending_pins
-        if not any(hit.image.startswith(item.prefix) for hit in pending)
+        if not any(repo_prefix_matches(hit.image, item.prefix) for hit in pending)
     ]
     for prefix in unused_pending:
         warn(
