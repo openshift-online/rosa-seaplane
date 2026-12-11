@@ -50,6 +50,13 @@ kube-prometheus-stack:
         repository: openshift4/ose-prometheus-config-reloader-rhel9
         tag: v4.20.0
         sha: 439db56f052595228d47fe82988ebec5539c48a8fe0e7480b6c184c43452a075
+    # Operator flag --thanos-default-base-image. Unused unless a Prometheus CR
+    # enables a Thanos sidecar; pin so that path cannot pull quay.io/thanos.
+    thanosImage:
+      registry: registry.redhat.io
+      repository: openshift4/ose-thanos-rhel9
+      tag: v4.20.0
+      sha: c786183d975a347894ba45f1b559d556d9d2efa35bc558a38dd9fc376ae9969c
     admissionWebhooks:
       certManager:
         enabled: true
