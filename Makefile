@@ -1,4 +1,4 @@
-.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-post-account-shell int-seed-authz-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-post-account-shell stage-seed-authz-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render
+.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-post-account-shell int-seed-authz-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-post-account-shell stage-seed-authz-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render sso-authorizer-package sso-authorizer-test
 
 # =============================================================================
 # Local tool management
@@ -62,6 +62,14 @@ TERRAFORM_DIRS := $(shell find ./terraform -name "*.tf" -type f -not -path "*/.t
 # Root configurations only (terraform/config/*) — used for validate, which can't run on
 # standalone child modules that declare provider configuration_aliases.
 TERRAFORM_ROOT_DIRS := $(shell find ./terraform/config -name "*.tf" -type f -not -path "*/.terraform/*" | xargs dirname | sort -u)
+SSO_AUTHORIZER_DIR := terraform/modules/api-gateway/sso_authorizer
+
+sso-authorizer-package: ## Build the Python 3.12 Lambda ZIP package for x86_64
+	@$(SSO_AUTHORIZER_DIR)/package.sh
+
+sso-authorizer-test: ## Run the SSO Lambda authorizer unit tests
+	@uv run --with-requirements $(CURDIR)/$(SSO_AUTHORIZER_DIR)/requirements.txt \
+		--directory $(SSO_AUTHORIZER_DIR) python3 -m unittest discover -p 'test_*.py'
 
 terraform-fmt: ## Format all Terraform files
 	@echo "🔧 Formatting Terraform files..."
@@ -214,7 +222,7 @@ pre-push: ## Run all CI validation checks (parallel)
 	@echo "Formatting Terraform files..."
 	@$(MAKE) terraform-fmt
 	@echo ""
-	@$(MAKE) -j4 check-docs check-rendered-files helm-lint terraform-validate promtool-test check-default-tags check-helm-locks
+	@$(MAKE) -j4 check-docs check-rendered-files helm-lint terraform-validate promtool-test check-default-tags check-helm-locks sso-authorizer-test
 	@$(MAKE) check-e2e-pins E2E_PIN_ARGS=--skip-ancestry
 	@echo ""
 	@echo "✅ All pre-push checks passed!"

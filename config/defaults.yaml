@@ -122,6 +122,12 @@ regional_cluster:
   # @doc regional_cluster.enable_api_custom_domain Enable API Gateway custom domain and ACM certificate. Off by default; adds ~20 minutes for certificate validation.
   # @used-by regional_cluster.enable_api_custom_domain pipeline-regional-cluster-inputs/terraform.json.j2
   enable_api_custom_domain: false
+  # @doc regional_cluster.enable_sso_api Enable the additive Platform API /sso routes and build/deploy the Python Lambda authorizer. Off by default; provision /infra/allowed_org_ids before enabling.
+  # @used-by regional_cluster.enable_sso_api pipeline-regional-cluster-inputs/terraform.json.j2
+  enable_sso_api: false
+  # @doc regional_cluster.sso_environment Red Hat SSO realm used by the Platform API authorizer. Select production or stage; the issuer and trusted JWKS URL are derived from this allowlisted value.
+  # @used-by regional_cluster.sso_environment pipeline-regional-cluster-inputs/terraform.json.j2
+  sso_environment: production
   # @doc regional_cluster.enable_rate_limit_redis Enable ElastiCache Redis for Platform API rate limiting.
   # @used-by regional_cluster.enable_rate_limit_redis pipeline-regional-cluster-inputs/terraform.json.j2
   enable_rate_limit_redis: true
