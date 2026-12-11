@@ -139,33 +139,10 @@ resource "aws_api_gateway_deployment" "main" {
 # See docs/design/api-gateway-account-ownership.md.
 # -----------------------------------------------------------------------------
 
-# The prerequisite is mandatory, not optional: aws_api_gateway_method_settings
-# below enables execution logging, and API Gateway rejects that with
-# "CloudWatch Logs role ARN must be set in account settings to enable logging"
-# while the account has no logging role. An account must therefore be
-# provisioned before the first regional cluster is deployed into it.
-#
-# This block is an advisory diagnostic, not a gate and not a policy evaluator.
-# It reads the role by name so the plan names a missing prerequisite instead of
-# leaving an opaque BadRequestException at apply time, and text-matches the
-# trust policy. A scoped data source inside `check` reports a read failure as a
-# warning rather than an error.
-#
-# It does NOT verify that the account's cloudwatchRoleArn setting exists or
-# points at this role, that the managed policy is attached, that the trust
-# policy actually permits the assume (effects, actions and conditions are not
-# evaluated), or that any log event is delivered. Those need a live account.
-# See docs/design/api-gateway-account-ownership.md ("Diagnostic scope").
-check "api_gateway_account_logging_role" {
-  data "aws_iam_role" "api_gateway_cloudwatch" {
-    name = var.cloudwatch_role_name
-  }
-
-  assert {
-    condition     = can(regex("apigateway\\.amazonaws\\.com", data.aws_iam_role.api_gateway_cloudwatch.assume_role_policy))
-    error_message = "IAM role ${var.cloudwatch_role_name} exists but its trust policy does not mention apigateway.amazonaws.com. This is a text match on the trust policy only: it does not evaluate effects or conditions, the attached permissions, or the account's cloudwatchRoleArn setting."
-  }
-}
+# The account-level logging role must be provisioned before this module enables
+# execution logging. This module deliberately does not look up that role: the
+# regional root orders RHOBS after this module, and a module-level check/data
+# lookup would introduce a dependency cycle through that ordering.
 
 # =============================================================================
 # FedRAMP AU-09: KMS Key for API Gateway Access Log Encryption
