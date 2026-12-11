@@ -11,7 +11,7 @@ and a cluster-type-specific `NodePool` for platform and application workloads. A
 metrics-server. All other workloads land on Karpenter-provisioned nodes.
 
 **Note**: Bottlerocket FIPS AMIs are used for Karpenter-provisioned nodes, selected via name filter
-(`bottlerocket-aws-k8s-1.34-fips-x86_64-*`) since Karpenter's alias system
+(`bottlerocket-aws-k8s-1.35-fips-x86_64-*`) since Karpenter's alias system
 [does not support FIPS variants](https://github.com/aws/karpenter-provider-aws/issues/8198).
 RHEL-based FIPS nodes are planned for a future iteration to align with the broader RHEL AMI strategy.
 
