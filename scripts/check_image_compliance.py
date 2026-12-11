@@ -144,15 +144,15 @@ def load_policy(path: Path) -> Policy:
         data = yaml.load(handle, Loader=_UniqueKeyLoader) or {}
     registries = [
         _require_prefix(item, "compliant_registries")
-        for item in _require_list(data.get("compliant_registries"), "compliant_registries")
+        for item in _require_list(data, "compliant_registries")
     ]
     exceptions = [
         _allow_prefix(item, "exceptions")
-        for item in _require_list(data.get("exceptions"), "exceptions")
+        for item in _require_list(data, "exceptions")
     ]
     pending = [
         _allow_prefix(item, "pending_pins")
-        for item in _require_list(data.get("pending_pins"), "pending_pins")
+        for item in _require_list(data, "pending_pins")
     ]
     return Policy(
         compliant_registries=registries,
@@ -161,11 +161,13 @@ def load_policy(path: Path) -> Policy:
     )
 
 
-def _require_list(value: Any, where: str) -> list[Any]:
-    if value is None:
+def _require_list(data: dict[str, Any], key: str) -> list[Any]:
+    # Missing key → empty list. Explicit null / scalar is not a list.
+    if key not in data:
         return []
+    value = data[key]
     if not isinstance(value, list):
-        raise ValueError(f"{where} must be a list")
+        raise ValueError(f"{key} must be a list")
     return value
 
 
