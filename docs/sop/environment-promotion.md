@@ -5,23 +5,20 @@ stage. See [environment pinning design](../design/environment-pinning.md)
 for how the mechanism works.
 
 **Operating principle.** Stage is pre-production: a wrong _accept_ costs a
-rollback (~30-60 minutes, documented, low blast radius), not a customer
-incident. The fast path below covers the common promotion and is what you
-should normally run; the [extended evidence](#extended-evidence-and-when-it-applies)
-section holds the full checks and states exactly when each one applies.
-Every escalation trigger is objective, so a reviewer can still enforce the
-process.
+rollback (~30-60 minutes), not a customer incident. The fast path below is
+what you should normally run; the [extended evidence](#extended-evidence-and-when-it-applies)
+section holds the full checks and states exactly when each applies. Every
+escalation trigger is objective, so a reviewer can still enforce the process.
 
 ## Prerequisites
 
 - `aws` CLI authenticated for the environment accounts, `git`, `kubectl`,
   `jq`, `skopeo`, and a checkout of rosa-seaplane
 - Stage pipelines provisioned with **full-clone source artifacts**
-  (`OutputArtifactFormat: CODEBUILD_CLONE_REF` in the pipeline definition, see
+  (`OutputArtifactFormat: CODEBUILD_CLONE_REF`, see
   [environment pinning design](../design/environment-pinning.md)). The pin
-  checkout (`git checkout <pinned_revision>` in the cluster buildspecs) fails
-  without it — a bootstrap re-run re-upserts the pipeline definitions when they
-  change
+  checkout fails without it; a bootstrap re-run re-upserts the pipeline
+  definitions when they change
 - Access to the SRE UI (see [SRE UI Access](sre-ui-access.md)) or the
   bastions (`make int-bastion-rc`, `make stage-bastion-rc`, and the `-mc`
   variants)
@@ -39,8 +36,7 @@ to the extended section that replaces it:
 | 4   | Nothing merged to **rosa-seaplane-internal** since the previous promotion             | [internal alignment](#rosa-seaplane-internal-alignment)                                 |
 | 5   | At least one previous SHA promotion has happened                                      | Read [Rollback → First promotion](#rollback) before starting                            |
 
-Everything the fast path needs, in order. Set the candidate once; the
-commands below are copy-paste ready:
+Set the candidate once; everything below is copy-paste ready:
 
 ```bash
 export CANDIDATE_HASH=<candidate-hash>   # the commit being promoted
@@ -56,13 +52,11 @@ git merge-base --is-ancestor "${CANDIDATE_HASH}" origin/main && echo "on main"
 ### 2. Nightly passed on int
 
 The [nightly-integration](https://prow.ci.openshift.org/job-history/gs/test-platform-results-public/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration)
-job runs the e2e suite against the standing int environment daily at 04:00
-UTC (see [ci/README.md](../../ci/README.md)). Confirm the latest run
-**succeeded** and started after the candidate's merge. (The merge time is a
-deliberate proxy here: int deploys merges within minutes. The
-[nightly attribution](#nightly-attribution) section holds the stricter
-deployment-and-window comparison.) If the nightly predates the candidate,
-either wait for the next one or trigger it manually (see
+job runs the e2e suite against int daily at 04:00 UTC. The latest run must
+have **passed** and started after the candidate's merge (merge time is the
+deliberate proxy — int deploys merges within minutes; the stricter form is
+[nightly attribution](#nightly-attribution)). If the nightly predates the
+candidate, wait or trigger it manually (see
 [ci/README.md](../../ci/README.md#triggering-the-e2e-job-manually)):
 
 ```bash
@@ -71,43 +65,35 @@ curl -X POST 'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions
   -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
 ```
 
-### 3. No active alerts on int
+### 3. int and stage are healthy
 
-A candidate additive soak is only as good as int's current health — if int
-is degraded, the soak evidence is void. On the int RC bastion:
-
-```bash
-make int-bastion-rc
-kubectl -n monitoring port-forward svc/monitoring-alertmanager 9093:9093 &
-curl -s http://localhost:9093/api/v2/alerts \
-  | jq '[.[] | select(.status.state == "active") | {alert: .labels.alertname, severity: .labels.severity, summary: .annotations.summary}]'
-# Expect: []
-kill %1
-```
-
-(Alerts that fired **and resolved** during the candidate's time on int are
-not covered by this query — the [full soak evidence](#full-soak-evidence)
-section adds that when it matters.)
-
-### 4. No active alerts on stage
-
-Do not promote into an environment that is already degraded — a firing alert
-and a promotion landing together makes the new pin the default suspect. On
-the stage RC bastion:
+Both environments must pass — do not promote into or from a degraded
+environment. Run this block on the **int RC bastion** (`make int-bastion-rc`),
+then on the **stage RC bastion** (`make stage-bastion-rc`):
 
 ```bash
-make stage-bastion-rc
 kubectl -n monitoring port-forward svc/monitoring-alertmanager 9093:9093 &
 curl -s http://localhost:9093/api/v2/alerts \
-  | jq '[.[] | select(.status.state == "active") | {alert: .labels.alertname, severity: .labels.severity, summary: .annotations.summary}]'
-# Expect: []. Any active alert → stop, investigate.
+  | jq '[.[] | select(.status.state == "active")] | length'
+# Expect: 0
 kill %1
+
+APPS=$(kubectl get applications -n argocd --no-headers \
+  -o custom-columns=SYNC:.status.sync.status,HEALTH:.status.health.status)
+test -n "${APPS}" || { echo "ERROR: no ArgoCD Applications found"; exit 1; }
+printf '%s\n' "${APPS}" | grep -vc 'Synced.*Healthy'
+# Expect: 0
 ```
 
-### 5. rosa-seaplane-internal is quiet
+**Errors-and-empty rule:** a kubectl error or an empty application list is a
+failed check, never a count of 0. (Alerts that fired and resolved during the
+candidate's soak are not covered here — [full soak
+evidence](#full-soak-evidence) adds that when it matters.)
 
-Quick form — anything merged since the previous promotion escalates to the
-[full alignment check](#rosa-seaplane-internal-alignment):
+### 4. rosa-seaplane-internal is quiet
+
+Anything merged since the previous promotion escalates to the [full
+alignment check](#rosa-seaplane-internal-alignment):
 
 ```bash
 git -C /path/to/rosa-seaplane-internal fetch origin main
@@ -115,18 +101,20 @@ git -C /path/to/rosa-seaplane-internal log --oneline --since="<previous-promotio
 # Empty → aligned, nothing to do.
 ```
 
-### 6. Enumerate what the promotion ships
+### 5. Enumerate what the promotion ships
 
-Doubles as the change summary for the announce step:
+Doubles as the change summary for the announce step. Fresh candidates are
+covered by int's soak; [image pullability](#image-pullability) applies only
+to stale ones.
 
 ```bash
-# Konflux-built components (SHA/digest pinned in the tag):
+# Konflux-built components:
 for f in seaplane-api seaplane-operator; do
   git show "${CANDIDATE_HASH}:argocd/config/regional-cluster/${f}/values.yaml" \
     | grep -E "registry:|repository:|tag:"
 done
 
-# Operand images — compose the ref from registry + repository + tag. The
+# Operand images (compose the ref from registry + repository + tag); the
 # remaining image-bearing values files (grafana, thanos, loki, …) follow the
 # same pattern:
 for f in kube-applier cloudwatch-exporter monitoring; do
@@ -135,8 +123,38 @@ for f in kube-applier cloudwatch-exporter monitoring; do
 done
 ```
 
-(Fresh candidates are covered by int's soak; the
-[image pullability](#image-pullability) check applies only to stale ones.)
+### 6. Review the delta the promotion ships
+
+The promotion PR diff shows only the pin value — the delta it ships lives in
+git. Anchor the range to the revision stage **actually runs**, not to the
+pin in config. Read the baseline on **both stage clusters** (separate
+ArgoCD instances; pipelines have no cross-pipeline ordering) — on the stage
+RC bastion, then on the MC bastion:
+
+```bash
+kubectl get application root -n argocd -o json \
+  | jq '{revision: .status.sync.revision, sync: .status.sync.status}'
+```
+
+Do not promote unless, on **both** clusters:
+
+- `sync=Synced` — after a failed sync, `status.sync.revision` names the
+  **attempted** revision, not what runs
+- the revision is **non-empty and equal across RC and MC** — a divergence
+  means one pipeline converged and the other did not; investigate it
+
+Then review in your **local rosa-seaplane checkout** (the bastion sessions
+have no repository history):
+
+```bash
+PREV_RUNS=<the revision read on both stage clusters>
+test -n "${PREV_RUNS}" || { echo "ERROR: empty baseline"; exit 1; }
+git fetch origin main
+git log --oneline "${PREV_RUNS}..${CANDIDATE_HASH}"
+
+# Sizing for system-level changes:
+#   git diff --stat "${PREV_RUNS}..${CANDIDATE_HASH}" -- terraform/ scripts/ argocd/
+```
 
 ### 7. Announce
 
@@ -173,23 +191,20 @@ aws codepipeline list-pipeline-executions --pipeline-name mc01-pipeline --max-re
 
 ### 10. Verify ArgoCD synced the applications on the RC and MC
 
-On the stage RC:
+On the stage RC (`make stage-bastion-rc`), then on the MC
+(`make stage-bastion-mc`):
 
 ```bash
-make stage-bastion-rc
-
-# The root Application must point at the new pin and be Synced/Healthy
+# Root Application: TARGET must equal the new pinned hash, Synced/Healthy
 kubectl get application root -n argocd \
   -o custom-columns=TARGET:.spec.source.targetRevision,SYNC:.status.sync.status,HEALTH:.status.health.status
-# TARGET must equal the new pinned hash
 
-# The cluster-secret annotation must equal the new pin
+# Cluster-secret annotation must equal the new pin
 kubectl get secret local-cluster-identity -n argocd \
   -o jsonpath='{.metadata.annotations.git_revision}{"\n"}'
 
-# Every application must be Synced and Healthy: wrapper apps' `revisions`
-# lists (multi-source) correspond to the new pin; wrapper-rendered children's
-# singular `revision` equals their component chart pin
+# All apps Synced/Healthy; wrapper apps at the new pin (multi-source
+# `revisions`), wrapper-rendered children at their component chart pins:
 kubectl get applications -n argocd -o json \
   | jq '[.items[] | {name: .metadata.name, sync: .status.sync.status,
                      health: .status.health.status,
@@ -197,23 +212,16 @@ kubectl get applications -n argocd -o json \
                      revisions: .status.sync.revisions}]'
 ```
 
-On the stage MC:
-
-```bash
-make stage-bastion-mc
-# (same three commands as above)
-```
-
-Alternatively, use the SRE UI
-([stage ArgoCD](sre-ui-access.md#stage-environment)) and confirm every app
-shows Synced/Healthy and the revision matches the pin.
+Or confirm the same in the SRE UI
+([stage ArgoCD](sre-ui-access.md#stage-environment)).
 
 ### 11. Post-promotion watch
 
-Stage's alerting already pages on-call on firing alerts (see the
-[testing strategy](../design/testing-strategy.md)). **Rely on it for the
-first 2 hours after a promotion** instead of manual polling. If an alert
-fires, re-check the three health dimensions before deciding on a rollback:
+Stage alerting already pages on-call (see the
+[testing strategy](../design/testing-strategy.md)) — **rely on it for the
+first 2 hours** instead of manual polling. If an alert fires, re-check
+before deciding on a rollback (the same errors-and-empty rule from step 3
+applies):
 
 ```bash
 # Alerts (stage RC bastion) — expect 0:
@@ -221,20 +229,14 @@ kubectl -n monitoring port-forward svc/monitoring-alertmanager 9093:9093 &
 curl -s http://localhost:9093/api/v2/alerts \
   | jq '[.[] | select(.status.state == "active")] | length'
 kill %1
-```
 
-```bash
-# ArgoCD application health (both clusters) — expect 0 unhealthy rows. A
-# kubectl error prints no rows — treat an error message as a failed check,
-# never as a count of 0:
-kubectl get applications -n argocd --no-headers \
-  -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status \
-  | grep -vc "Synced.*Healthy"
-```
+# App health (both clusters) — expect 0:
+APPS=$(kubectl get applications -n argocd --no-headers \
+  -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status)
+test -n "${APPS}" || { echo "ERROR: no ArgoCD Applications found"; exit 1; }
+printf '%s\n' "${APPS}" | grep -vc "Synced.*Healthy"
 
-```bash
-# Hosted cluster availability (stage MC bastion) — every row KAS=True and
-# READY=True:
+# Hosted clusters (stage MC bastion) — every row KAS=True and READY=True:
 kubectl get hostedclusters -A \
   -o custom-columns='NAME:.metadata.name,VERSION:.status.version.history[0].version,KAS:.status.conditions[?(@.type=="KubeAPIServerAvailable")].status'
 kubectl get nodepools -A \
@@ -247,31 +249,22 @@ promotion, or any application stuck `Progressing`/`Degraded` for more than
 
 ## Extended evidence (and when it applies)
 
-The fast path relaxes each check to its cheapest form that a fresh candidate
-justifies. Each subsection below is the full form, with the exact condition
-under which it replaces the fast-path step.
+Each subsection is the full form of a fast-path check, applied under the
+objective trigger stated in its first line.
 
 ### Full soak evidence
 
 **Replaces fast-path conditions 1-3 when the candidate is older than ~2
-days, when int showed any instability during its time on main, or when a
-promotion is high-risk enough to want exact-tree evidence.**
+days, when int showed any instability, or when the promotion is high-risk
+enough to want exact-tree evidence.**
 
-The candidate must be a commit on `main`, and **int must have run the
-candidate's own revision for the soak window**. The current history entry
-alone is not evidence: it may be a descendant that superseded the candidate
-minutes after the candidate merged, and its timestamps measure the
-descendant, not the candidate. The minimum soak is **4 hours** of healthy
-history at the candidate revision itself.
+Int must have run the candidate's **own revision** for at least **4 hours**
+with green apps and no alert firing in the window. The current history entry
+alone is not evidence — it may be a descendant that superseded the candidate
+minutes after it merged.
 
-On the int RC bastion:
-
-```bash
-make int-bastion-rc
-```
-
-Confirm int is unpinned, then find the candidate's own history entry (ArgoCD
-retains recent revisions; the candidate must appear there):
+On the int RC bastion (`make int-bastion-rc`), confirm int is unpinned and
+find the candidate's own history entry:
 
 ```bash
 kubectl get application root -n argocd \
@@ -283,20 +276,18 @@ kubectl get application root -n argocd -o json \
         | [$h[] | select(.revision | startswith($cand))
            | {revision, deployedAt, finishedAt, isCurrent: (.revision == $current)}]'
 # No row → int never deployed the candidate; stop.
-# Soak: for the current entry, now − deployedAt; for a completed entry,
-# finishedAt − deployedAt. Require at least 4 hours.
-# History entries carry no health field — establish soak health separately:
-# the apps check below must be green if the candidate is current, and no
-# alert may have fired on int during the soak window — a fired-and-resolved
-# alert is invisible to the active-alert queries in the fast path. Query
-# int's Prometheus for firing alerts across the window, using the timestamps
-# from the history entry above:
+# Soak = now − deployedAt for the current entry, finishedAt − deployedAt
+# otherwise; require ≥ 4 hours.
 ```
 
+History entries carry no health field — establish it separately. If the
+candidate is current, the (fast-path) apps check must be green right now;
+and no alert may have fired during the soak window (a fired-and-resolved
+alert is invisible to the active-alert count). Query int's Prometheus across
+the window, using the timestamps above:
+
 ```bash
-# Paste the candidate's deployedAt from the history entry; SOAK_END is "now"
-# while the candidate is current — for a completed entry, substitute its
-# finishedAt into the SOAK_END date command the same way as SOAK_START:
+# For a completed entry, substitute its finishedAt into the SOAK_END line:
 SOAK_START=$(date -u -d "<deployedAt>" +%Y-%m-%dT%H:%M:%SZ)
 SOAK_END=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
@@ -307,14 +298,12 @@ curl -s 'http://localhost:9090/api/v1/query_range' \
   --data-urlencode "end=${SOAK_END}" \
   --data-urlencode 'step=120' \
   | jq '[.data.result[] | .metric.alertname] | unique'
-# Expect: []. Any alert listed fired during the soak window — the soak does
-# not count as healthy; investigate before promoting.
+# Expect: [] — any listed alert fired during the soak; investigate.
 kill %1
 ```
 
-Confirm every application is Synced and Healthy. Multi-source wrapper apps
-report `revisions` (a list, one per source) — the singular `revision` field
-is empty for them:
+Then check every application is Synced and Healthy (multi-source wrapper
+apps report `revisions`, a list — their singular `revision` is empty):
 
 ```bash
 kubectl get applications -n argocd -o json \
@@ -322,56 +311,41 @@ kubectl get applications -n argocd -o json \
                      health: .status.health.status,
                      revision: .status.sync.revision,
                      revisions: .status.sync.revisions}]'
-# ApplicationSet-generated wrapper apps (the rosa-seaplane chart wrappers,
-# multi-source): sync=Synced, health=Healthy, and the rosa-seaplane entries
-# within `revisions` match the candidate hash (or a descendant — int tracks
-# HEAD)
-# Wrapper-rendered child applications (e.g. the platform-api, seaplane-operator
-# and ecr-creds-sync apps their wrappers create): sync=Synced, health=Healthy,
-# and `revision` equals the component chart pin in that candidate's wrapper —
-# its own pinned revision, not the rosa-seaplane candidate hash
+# Wrapper apps (rosa-seaplane chart wrappers, multi-source): the
+# rosa-seaplane entries within `revisions` match the candidate (or a
+# descendant — int tracks HEAD).
+# Wrapper-rendered children (platform-api, seaplane-operator,
+# ecr-creds-sync): `revision` equals their component chart pin in the
+# candidate's wrapper — not the rosa-seaplane candidate hash.
 ```
 
-Repeat on the int MC:
-
-```bash
-make int-bastion-mc
-# (same two commands as above)
-```
-
-Optionally confirm the pipeline executions that delivered it (run from a
-shell with **int's** central account credentials):
+Repeat on the int MC (`make int-bastion-mc`). Optionally, with **int's**
+central account credentials, confirm the delivering pipeline execution:
 
 ```bash
 aws codepipeline list-pipeline-executions --pipeline-name regional-pipeline \
   --max-results 5 \
   --query 'pipelineExecutionSummaries[*].{Status:status,SHA:sourceRevisions[0].revisionId,Start:startTime}'
-# The most recent Succeeded execution at (or after) the candidate hash
-# confirms the RC pipeline applied it.
 ```
 
 ### Nightly attribution
 
-**Replaces fast-path step 2 when the fast-path shortcut needs substantiating:
-the nightly failed while int looked green, a failure must be attributed
-precisely, or the only passing nightly is old relative to the candidate.**
+**Replaces fast-path step 2 when the nightly failed while int looked green,
+a failure must be attributed precisely, or the only passing nightly is old
+relative to the candidate.**
 
-1. Confirm the run started **after int deployed the candidate** — the merge
-   time is not deployment evidence. Compare the nightly's start timestamp
-   against the candidate's `deployedAt` from the history entry in the
-   [full soak evidence](#full-soak-evidence) (or the pipeline executions
-   below). If the nightly predates the candidate's deployment, wait for the
-   next nightly or trigger it manually (fast-path step 2).
-
-2. Confirm **both int clusters were stable on the candidate for the whole
-   run** — int tracks `main`, so any merge during the run changed what the
-   later test phases exercised. A run that merely _started_ on the candidate
-   is not evidence for it: reject the run if any application deployed any
-   other revision inside the run window (matches the soak rule):
+1. The run must have started **after int deployed the candidate** — merge
+   time is not deployment evidence. Use the candidate's `deployedAt` from the
+   history entry in [full soak evidence](#full-soak-evidence) (or the
+   pipeline executions above).
+2. **Both int clusters must have been stable on the candidate for the whole
+   run** — a run that merely started on the candidate is not evidence for
+   it. Reject the run if any application deployed any other revision inside
+   the run window:
 
 ```bash
-export RUN_START=$(date -u -d "<run start time from the Prow job page>" +%Y-%m-%dT%H:%M:%SZ)
-export RUN_END=$(date -u -d "<run end time from the Prow job page>" +%Y-%m-%dT%H:%M:%SZ)
+export RUN_START=$(date -u -d "<run start from the Prow job page>" +%Y-%m-%dT%H:%M:%SZ)
+export RUN_END=$(date -u -d "<run end from the Prow job page>" +%Y-%m-%dT%H:%M:%SZ)
 
 # On the int RC bastion, then repeat on the int MC bastion:
 kubectl get applications -n argocd -o json \
@@ -380,28 +354,21 @@ kubectl get applications -n argocd -o json \
      | (.status.history // [])[]
      | select((.deployedAt // "") >= $start and (.deployedAt // "") <= $end)
      | "\($app) \(.revision // (.revisions // [] | join(","))) \(.deployedAt)"'
-# No output → nothing deployed mid-run: the nightly is valid evidence for
-# the candidate.
-# A row whose revision equals the candidate hash is a same-revision re-sync
-# (identical content) — acceptable. Any other row means an application moved
-# during the run: the suite tested a mixed environment — reject the run and
-# re-trigger.
+# No output → valid evidence. A row at the candidate hash is a same-revision
+# re-sync (identical content) — acceptable. Any other row means a mixed
+# environment — reject the run and re-trigger.
 ```
 
 ### rosa-seaplane-internal alignment
 
-**Replaces fast-path step 5 when its quick form is not empty.**
+**Replaces fast-path step 4 when its quick form is not empty.**
 
-rosa-seaplane-internal holds the account-level Terraform (AWS accounts, OUs,
-SSM parameters like `/infra/image-registry/*`, IAM roles). For stage, its
-applied state is pinned via the `ref:` field in the app-interface
-terraform-repo YAML — it does **not** track main automatically. A rosa-seaplane
-pin may reference account infrastructure (an SSM parameter, a role) that only
-exists in a newer rosa-seaplane-internal revision, which would make the
-promoted terraform fail mid-apply.
-
-Compare the **applied** ref against internal `main` directly — a date filter
-can miss commits that predate the last promotion and were never applied:
+Stage's rosa-seaplane-internal state is pinned via the app-interface `ref:`
+field — it does not track main. The pin may reference account infrastructure
+(an SSM parameter, a role) that only exists in a newer internal revision,
+which would make the promoted terraform fail mid-apply. Compare the applied
+ref against internal `main` directly (a date filter can miss never-applied
+commits):
 
 ```bash
 # In the app-interface repository, find the applied (pinned) ref:
@@ -413,22 +380,19 @@ git -C /path/to/rosa-seaplane-internal fetch origin main
 git -C /path/to/rosa-seaplane-internal log --oneline "${APPLIED_REF}..origin/main"
 ```
 
-Declare alignment only when that list is empty, or when every listed commit
-is confirmed irrelevant to the candidate. An SSM parameter, role, or account
-the candidate's terraform needs is **not** irrelevant — coordinate applying
-internal first before promoting.
+Aligned only when the list is empty, or every listed commit is confirmed
+irrelevant to the candidate. Anything the candidate's terraform needs is
+**not** irrelevant — apply internal first.
 
 ### Image pullability
 
 **Applies when the candidate is older than ~2 days** (fast-path condition 1
-failed): green int apps prove the images pulled at soak time, but node image
-caches (`pullPolicy: IfNotPresent`) can keep applications healthy without
-contacting the registry, and tenant registries garbage-collect old digests.
-
-Using the enumeration output from fast-path step 6, verify each image. The
-values carry registry-less repository names and the registry account comes
-from the candidate's rendered config (resolved from SSM at build time), so
-composing the ref by hand is this check's one manual step:
+failed). Green int apps prove the images pulled at soak time, but node image
+caches (`pullPolicy: IfNotPresent`) can mask a registry that has since
+garbage-collected the digests. Using the enumeration from fast-path step 5,
+verify each image — composing the ref by hand is the one manual step (the
+values carry registry-less repository names; the registry account comes from
+SSM at build time):
 
 ```bash
 skopeo inspect docker://<registry>/<repository>@<digest> > /dev/null \
@@ -441,27 +405,26 @@ Revert the promotion PR (pin returns to the previous hash) and merge; the
 same pipeline flow converges stage back. The previous hash still exists in
 git.
 
-**First promotion:** the "previous pin" is `main` — reverting the PR returns
-stage to uncontrolled main tracking, not to a known-good revision. Before
-the first promotion, record the currently deployed SHA:
+**First promotion:** the "previous pin" is `main` — reverting returns stage
+to uncontrolled main tracking, not to a known-good revision. Before the
+first promotion, record the currently deployed SHA (on the stage RC
+bastion; while stage tracks main this resolves the deployed main HEAD):
 
 ```bash
-# On the stage RC bastion, before opening the promotion PR
-# (while stage tracks main, this resolves to the deployed main HEAD):
 kubectl get application root -n argocd -o json \
   | jq '{current: .status.sync.revision,
          latest: [.status.history[0] | {revision, deployedAt}]}'
 ```
 
 The first promotion's rollback is then a PR setting `git.revision` to that
-recorded SHA. Mind the pin-compatibility guard: a recorded SHA that predates
-the pin plumbing will fail the guard — if the plumbing only just landed, the
-rollback options are the `main` fallback (accepting an uncontrolled window)
-or promoting a newer candidate containing the plumbing.
+SHA. Mind the pin-compatibility guard: a recorded SHA that predates the pin
+plumbing will fail the guard — then the options are the `main` fallback
+(accepting an uncontrolled window) or promoting a plumbing-containing
+candidate.
 
-If a fast rollback is needed before a revert can land, patching the
-cluster directly is the break-glass measure — but the revert is the audited
-path. Both objects must move together, on **every** cluster (RC and MC):
+If a fast rollback is needed before a revert can land, patch the cluster
+directly (break-glass; the revert is the audited path). Both objects must
+move together, on **every** cluster (RC and MC):
 
 - the `git_revision` annotation — drives the applicationset-generated app
   sources and the values overlays
@@ -469,7 +432,7 @@ path. Both objects must move together, on **every** cluster (RC and MC):
   applicationset (and ArgoCD configuration) is served
 
 ```bash
-# On the stage RC bastion (break-glass only), then repeat on the MC bastion:
+# On the stage RC bastion, then repeat on the MC bastion:
 kubectl annotate secret local-cluster-identity -n argocd \
   git_revision=<previous-hash> --overwrite
 kubectl patch application root -n argocd --type merge \
@@ -477,10 +440,10 @@ kubectl patch application root -n argocd --type merge \
 ```
 
 The next pipeline execution (for example the one triggered by the merged
-revert) re-asserts both values at the pin, so the break-glass state is
+revert) re-asserts both values at the pin — the break-glass state is
 self-correcting.
 
-After a rollback, post the outcome in `#team-rosa-seaplane`:
+Afterwards, post the outcome in `#team-rosa-seaplane`:
 
 ```
 Rolled back stage to <previous-short-hash>: <reason>.
@@ -490,16 +453,13 @@ Rolled back stage to <previous-short-hash>: <reason>.
 
 `git.revision` follows the standard config layering
 (`config/defaults.yaml` → `config/<env>/defaults.yaml` →
-`config/<env>/<region>.yaml`), so a region can pin independently of the rest
-of the environment: set `git.revision` in `config/<env>/<region>.yaml` instead
-of the environment defaults.
+`config/<env>/<region>.yaml`), so a region can pin independently: set it in
+`config/<env>/<region>.yaml` instead of the environment defaults.
 
-- A per-region promotion edits only that region's file (and its rendered
-  `deploy/<env>/<region>/**` diff) and therefore triggers only that region's
-  pipelines; other regions stay on their pins.
-- Run every fast-path step and every post-promotion check per region being
-  promoted; the root Application, cluster-secret annotation, and app
-  revisions are per cluster.
-- Keep a single environment-wide pin (`config/<env>/defaults.yaml`) when all
-  regions promote together; move pins into per-region files only when the
-  regions actually diverge.
+- A per-region promotion edits only that region's file and rendered
+  `deploy/<env>/<region>/**` diff — it triggers only that region's
+  pipelines.
+- Run every fast-path step and post-promotion check per region; the root
+  Application, annotation, and app revisions are per cluster.
+- Keep the environment-wide pin while all regions promote together; move
+  pins into per-region files only when the regions diverge.
