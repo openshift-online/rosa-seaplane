@@ -81,6 +81,31 @@ def test_foreign_ecr_account_is_not_first_party():
     assert result.kind == cic.KIND_NONCOMPLIANT
 
 
+def test_scalar_registry_list_is_rejected(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries: registry.redhat.io/\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/eks/aws-load-balancer-controller\n"
+        "pending_pins: []\n"
+    )
+    with pytest.raises(ValueError, match="must be a list"):
+        cic.load_policy(policy)
+
+
+def test_empty_pending_pins_list_is_allowed(tmp_path):
+    policy = tmp_path / "policy.yaml"
+    policy.write_text(
+        "compliant_registries:\n"
+        "  - registry.redhat.io/\n"
+        "exceptions:\n"
+        "  - prefix: public.ecr.aws/eks/aws-load-balancer-controller\n"
+        "pending_pins: []\n"
+    )
+    loaded = cic.load_policy(policy)
+    assert loaded.pending_pins == []
+
+
 def test_empty_allowlist_prefix_is_rejected(tmp_path):
     policy = tmp_path / "policy.yaml"
     policy.write_text(
@@ -216,7 +241,6 @@ def test_committed_policy_is_valid_yaml_with_required_keys():
     for item in policy.exceptions:
         assert item.prefix
         assert item.jira
-    assert policy.pending_pins
     for item in policy.pending_pins:
         assert item.prefix
 

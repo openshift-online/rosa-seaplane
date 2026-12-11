@@ -142,14 +142,31 @@ def ok(msg: str) -> None:
 def load_policy(path: Path) -> Policy:
     with path.open() as handle:
         data = yaml.load(handle, Loader=_UniqueKeyLoader) or {}
-    registries = [_require_prefix(item, "compliant_registries") for item in data.get("compliant_registries") or []]
-    exceptions = [_allow_prefix(item, "exceptions") for item in data.get("exceptions") or []]
-    pending = [_allow_prefix(item, "pending_pins") for item in data.get("pending_pins") or []]
+    registries = [
+        _require_prefix(item, "compliant_registries")
+        for item in _require_list(data.get("compliant_registries"), "compliant_registries")
+    ]
+    exceptions = [
+        _allow_prefix(item, "exceptions")
+        for item in _require_list(data.get("exceptions"), "exceptions")
+    ]
+    pending = [
+        _allow_prefix(item, "pending_pins")
+        for item in _require_list(data.get("pending_pins"), "pending_pins")
+    ]
     return Policy(
         compliant_registries=registries,
         exceptions=exceptions,
         pending_pins=pending,
     )
+
+
+def _require_list(value: Any, where: str) -> list[Any]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise ValueError(f"{where} must be a list")
+    return value
 
 
 def _require_prefix(value: Any, where: str) -> str:
