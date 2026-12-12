@@ -48,7 +48,7 @@ ROSA V2 keeps every cluster in a region continuously upgraded to a per-channel "
 
 ### Security:
 
-- All per-cluster and Cincinnati-graph SRE overrides (pin, rollback, channel override, fleet-wide exclusion) go through ZOA Trusted Actions; rollback specifically requires a separate, higher-approval ZOA TA (see SRE Controls).
+- All per-cluster and Cincinnati-graph SRE overrides (pin, rollback, channel override, fleet-wide exclusion) go through ZOA Trusted Actions. A separate, higher-approval TA for rollback is not implemented yet; for now, rollback relies on SRE pinning an older Z by hand through the ordinary pin TA (see SRE Controls).
 - The one exception is the `minVersion` hotfix floor (see Hotfixes), delivered through reviewed GitOps rather than a self-service ZOA TA: a floor that moves every cluster on a channel is a deliberate, auditable change that warrants PR review.
 
 ## Resources
@@ -173,7 +173,7 @@ Clusters may differ from x.y.default-z if:
 ### Monitoring & Rollback
 
 - **Fleet visibility:** see Monitoring & Observability Requirements.
-- **Rollback:** HyperShift supports rollback to a previous z-stream (not y-stream), never automated. The platform doesn't restrict `pin-version` to that boundary — it isn't validated against anything, regardless of minor (see SRE Controls) — so a rollback pin that crosses minors is on the SRE to understand and accept against HyperShift's own supported behavior; ZOA TA review is the safety mechanism, not software validation. An SRE rolls a cluster back by pinning it to an older Z, through a dedicated ZOA TA that requires additional approval (see SRE Controls).
+- **Rollback:** HyperShift supports rollback to a previous z-stream (not y-stream), never automated. The platform doesn't restrict `pin-version` to that boundary — it isn't validated against anything, regardless of minor (see SRE Controls) — so a rollback pin that crosses minors is on the SRE to understand and accept against HyperShift's own supported behavior; ZOA TA review is the safety mechanism, not software validation. An SRE rolls a cluster back by pinning it to an older Z (see SRE Controls).
 
 ## Y+1 Upgrade
 
@@ -256,7 +256,7 @@ SRE can perform the following controls:
 | Channel `minVersion` floor (channel-wide hotfix) | Every cluster on the channel, per region | GitOps (Channel CR) | A critical fix (e.g. CVE) must reach the channel's clusters faster than the normal cadence (see Hotfixes) |
 | Override the channel (forces a Y-stream change) | Cluster specific | ZOA TA | Forced upgrade (e.g. EOL) |
 | Pin (`seaplane.io/pin-version`) to a specific Z at or above the cluster's current version <br/> (SRE must remove the pin for future upgrades.) | Cluster specific | ZOA TA | The cluster must stay at a particular z-release for special reasons or due to its special configuration |
-| Pin to a specific Z below the cluster's current version (rollback) <br/> (SRE must remove the pin for future upgrades.) | Cluster specific | ZOA TA, separate from the one above and requiring additional approval | SRE determines the cluster's version must be rolled back |
+| Pin to a specific Z below the cluster's current version (rollback) <br/> (SRE must remove the pin for future upgrades.) | Cluster specific | For now, the same pin ZOA TA, with SRE choosing the older Z by hand. A separate TA requiring additional approval is not implemented yet. | SRE determines the cluster's version must be rolled back |
 
 \* Note that exclusion intervals apply to all channels: a blocked z-release is unavailable for installation and as an upgrade target across every channel. A cluster already upgrading to it finishes that upgrade.
 

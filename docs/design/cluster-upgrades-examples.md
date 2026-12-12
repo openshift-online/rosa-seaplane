@@ -471,7 +471,7 @@ Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE th
 
 #### T12: SRE rollback pin to the previous release during soak
 
-Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE then pins 13 through the rollback TA.
+Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE then pins 13 to roll it back.
 
 | Time | Event                                                                | Conditions                               | Slot | stuck | soak_stuck | started   | Rules                                                                                |
 | ---- | -------------------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | --------- | ------------------------------------------------------------------------------------ |
