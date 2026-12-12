@@ -56,6 +56,7 @@ ROSA V2 keeps every cluster in a region continuously upgraded to a per-channel "
 - [OCP Upgrade Graph](https://access.redhat.com/labs/ocpupgradegraph/update_path)
 - [OCP Release Status](https://amd64.ocp.releases.ci.openshift.org/)
 - [Alternative Spec for Managed Fleet z-stream selection](https://docs.google.com/document/d/1wYr-MW_r0i_tftD9rNM0HIfuU_BcbqUghdZno6F5yYM/edit?tab=t.0)
+- [Cluster upgrade examples](cluster-upgrades-examples.md): concrete examples derived from this document. Each open question is resolved by editing this document.
 
 ## Terminology
 
