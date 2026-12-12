@@ -3602,7 +3602,7 @@ SEAPLANE_API_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-api
 SEAPLANE_OPERATOR_CHART = REAL_ARGOCD_CONFIG_DIR / "regional-cluster" / "seaplane-operator"
 
 
-def _authz_values(tmp_path, env, overrides=None, eph_prefix="", region="us-east-1"):
+def _regional_values(tmp_path, env, overrides=None, eph_prefix="", region="us-east-1"):
     defaults = load_yaml(PROJECT_ROOT / "config" / "defaults.yaml")
     env_defaults = load_yaml(PROJECT_ROOT / "config" / env / "defaults.yaml")
     deploy = TestMainIntegration()._run_main(
@@ -3766,7 +3766,7 @@ class TestPlatformAPIChart:
     @pytest.mark.parametrize("env_name", ["ephemeral", "integration", "stage"])
     def test_generated_authz_tables_render(self, tmp_path, monkeypatch, env_name):
         monkeypatch.delenv("BUILD_ID", raising=False)
-        values = _authz_values(tmp_path, env_name)
+        values = _regional_values(tmp_path, env_name)
         resources, _ = _helm_platform(tmp_path, values)
         tables = values["seaplane-api"]["authz"]["tables"]
         deployment = _resource(resources, "Deployment", "platform-api")
@@ -3788,6 +3788,32 @@ class TestPlatformAPIChart:
 
 
 class TestSeaplaneOperatorChart:
+    @pytest.mark.parametrize("env_name", ["ephemeral", "integration"])
+    def test_upgrade_channel_rollout(self, tmp_path, monkeypatch, env_name):
+        monkeypatch.delenv("BUILD_ID", raising=False)
+        values = _regional_values(tmp_path, env_name)
+        resources, _ = _helm_seaplane_operator(tmp_path, values)
+        config = _resource(resources, "ConfigMap", "seaplane-operator-upgrade-catalog")
+        catalog = yaml.safe_load(config["data"]["catalog.yaml"])
+        # The operator appends /api/upgrades_info/v1/graph to this base URL.
+        assert catalog["cincinnatiURL"] == "https://api.openshift.com"
+        assert catalog["allowMissingCIEvidence"] is True
+        assert not catalog.get("evidenceURL")
+        assert catalog["minimumReleaseVersion"] == "5.1.0-ec.2"
+        assert catalog["discoveryChannels"] == ["candidate-5.1"]
+        # Graph membership can discover more channels than the initial query.
+        assert catalog["rules"] == [{"match": r"candidate-5\.1", "zOffset": 0}]
+        assert catalog["regionalDayOffset"] == 0
+        statefulset = _resource(resources, "StatefulSet", "seaplane-operator")
+        container = statefulset["spec"]["template"]["spec"]["containers"][0]
+        assert "--upgrade-release-catalog=/etc/seaplane-upgrades/catalog.yaml" in container["args"]
+        assert {"name": "MAX_CONCURRENT_UPGRADES", "value": "1"} in container["env"]
+
+        resources, _ = _helm_platform(tmp_path, values)
+        deployment = _resource(resources, "Deployment", "platform-api")
+        api = deployment["spec"]["template"]["spec"]["containers"][0]
+        assert {"name": "CLUSTER_UPGRADE_TEST_CONTROLS", "value": "true"} in api["env"]
+
     def test_vendored_dependency_renders_operator_without_child_application(self, tmp_path):
         resources, _ = _helm_seaplane_operator(tmp_path, {
             "seaplane-operator": {

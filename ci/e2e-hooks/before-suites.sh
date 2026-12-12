@@ -124,6 +124,12 @@ else
   echo "No rrp-customer profile available — customer-account suites will be skipped"
 fi
 
+# Provision the disposable E2E identities before the suites run in parallel.
+if [[ -n "${E2E_ACCOUNT_ID:-}" && -n "${BASE_URL:-}" ]]; then
+  "${REPO_ROOT}/ci/e2e-hooks/seed-upgrade-channels.sh" \
+    || echo "WARNING: could not initialize private channel access for E2E" >&2
+fi
+
 # --- Cluster prefix (log collection / cluster-id derivation) ------------------
 # Callers may set CLUSTER_PREFIX directly (ephemeral-env.sh, standing envs use
 # ""). Ephemeral CI derives eph-<hash>- from BUILD_ID.
