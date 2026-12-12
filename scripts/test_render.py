@@ -2338,6 +2338,30 @@ class TestMainIntegration:
         assert "installerRole" not in mc["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"].get("seaplane-api", {})
         assert "installerRole" not in mc["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"].get("seaplane-operator", {})
 
+    def test_stage_renders_upgrade_catalog_without_ci_feed(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("BUILD_ID", raising=False)
+        config = PROJECT_ROOT / "config"
+        deploy = self._run_main(
+            tmp_path, load_yaml(config / "defaults.yaml"),
+            {"stage": {
+                "defaults": load_yaml(config / "stage" / "defaults.yaml"),
+                "regions": {"us-east-1": load_yaml(config / "stage" / "us-east-1.yaml")},
+            }},
+        )
+        values = load_yaml(deploy / "stage/us-east-1/argocd-values-regional-cluster.yaml")
+        operator = values["seaplane-operator"]
+        catalog = operator["upgradeReleaseCatalog"]
+        assert catalog["cincinnatiURL"] == "https://api.openshift.com"
+        assert catalog["allowMissingCIEvidence"] is True
+        assert not catalog.get("evidenceURL")
+        assert catalog["minimumReleaseVersion"] == "5.1.0-ec.2"
+        assert catalog["discoveryChannels"] == ["candidate-5.1"]
+        # Graph membership can discover more channels than the initial query.
+        assert catalog["rules"] == [{"match": r"candidate-5\.1", "zOffset": 0}]
+        assert catalog["regionalDayOffset"] == 0
+        assert operator["upgrades"]["maxConcurrent"] == 1
+        assert values["seaplane-api"]["app"]["clusterUpgradeTestControls"] is True
+
     def test_ecr_mirror_enabled_flag_comes_from_config(self, tmp_path):
         """The enabled flag must come from config (explicit opt-in), not annotations."""
         deploy_dir = self._run_main(
