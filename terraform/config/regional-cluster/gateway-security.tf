@@ -38,21 +38,30 @@ resource "aws_cloudwatch_event_rule" "gateway_admin_write" {
 resource "aws_cloudwatch_event_rule" "gateway_client_certificate_write" {
   count       = local.enable_gateway_security_alerts ? 1 : 0
   name        = "${var.regional_id}-gateway-certificate-write"
-  description = "Gateway client certificate issuance from outside the regional deployment role"
+  description = "Unexpected gateway certificate issuance or a gateway client key export request"
   tags        = local.gateway_security_tags
 
   event_pattern = jsonencode({
     source        = ["aws.acm-pca", "aws.acm"]
     "detail-type" = ["AWS API Call via CloudTrail"]
     detail = {
-      eventSource       = ["acm-pca.amazonaws.com", "acm.amazonaws.com"]
-      eventName         = ["IssueCertificate", "RequestCertificate"]
-      requestParameters = { certificateAuthorityArn = [var.api_gateway_client_ca_arn] }
-      userIdentity = {
-        "$or" = local.unexpected_gateway_actor
-        # ACM performs managed renewal using the dedicated CA.
-        invokedBy = [{ "anything-but" = "acm.amazonaws.com" }, { exists = false }]
-      }
+      "$or" = [
+        {
+          eventSource       = ["acm-pca.amazonaws.com", "acm.amazonaws.com"]
+          eventName         = ["IssueCertificate", "RequestCertificate"]
+          requestParameters = { certificateAuthorityArn = [var.api_gateway_client_ca_arn] }
+          userIdentity = {
+            "$or" = local.unexpected_gateway_actor
+            # ACM performs managed renewal using the dedicated CA.
+            invokedBy = [{ "anything-but" = "acm.amazonaws.com" }, { exists = false }]
+          }
+        },
+        {
+          eventSource       = ["acm.amazonaws.com"]
+          eventName         = ["ExportCertificate"]
+          requestParameters = { certificateArn = [module.api_gateway.platform_api_gateway_client_certificate_arn] }
+        },
+      ]
     }
   })
 }
@@ -114,6 +123,26 @@ resource "aws_cloudwatch_event_target" "gateway_client_certificate_write" {
   rule     = aws_cloudwatch_event_rule.gateway_client_certificate_write[0].name
   arn      = module.sns_alerting[0].sns_topic_arn
   role_arn = aws_iam_role.gateway_audit_alerts[0].arn
+
+  # Send CloudTrail record identifiers and operation metadata only.
+  input_transformer {
+    input_paths = {
+      account   = "$.account"
+      region    = "$.region"
+      time      = "$.time"
+      eventId   = "$.detail.eventID"
+      eventName = "$.detail.eventName"
+    }
+    input_template = <<-JSON
+      {
+        "account": <account>,
+        "region": <region>,
+        "time": <time>,
+        "eventID": <eventId>,
+        "eventName": <eventName>
+      }
+    JSON
+  }
 
   depends_on = [aws_iam_role_policy.gateway_audit_alerts]
 }

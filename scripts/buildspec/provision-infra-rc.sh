@@ -106,6 +106,20 @@ TF_VAR_management_clusters=$(build_management_clusters_tf_var "$DEPLOY_CONFIG_FI
 
 use_mc_account
 
+# ACM requires a private certificate and its issuing CA to use the same key family.
+if [[ "${IS_DESTROY:-false}" != "true" && "${TF_VAR_enable_api_gateway_mtls:-false}" == "true" ]]; then
+    require_nonempty_vars "Platform API gateway mTLS" TF_VAR_api_gateway_client_ca_arn
+    _GATEWAY_CA_KEY_ALGORITHM=$(aws acm-pca describe-certificate-authority \
+        --certificate-authority-arn "${TF_VAR_api_gateway_client_ca_arn}" \
+        --region "${TARGET_REGION}" \
+        --query 'CertificateAuthority.CertificateAuthorityConfiguration.KeyAlgorithm' \
+        --output text)
+    if [[ "${_GATEWAY_CA_KEY_ALGORITHM}" != RSA_* ]]; then
+        echo "ERROR: Platform API gateway client certificates require an RSA Private CA, got ${_GATEWAY_CA_KEY_ALGORITHM}" >&2
+        exit 1
+    fi
+fi
+
 # Configure Terraform backend (state in target account)
 export TF_STATE_BUCKET="terraform-state-${TARGET_ACCOUNT_ID}-${TARGET_REGION}"
 export TF_STATE_KEY="regional-cluster/${REGIONAL_ID}.tfstate"

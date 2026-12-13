@@ -642,7 +642,7 @@ variable "enable_api_gateway_mtls" {
 }
 
 variable "api_gateway_client_ca_arn" {
-  description = "Dedicated AWS Private CA for Platform API gateway client certificates"
+  description = "Dedicated AWS Private CA for Platform API gateway client certificates. The regional account export deny is an activation prerequisite."
   type        = string
   default     = null
 

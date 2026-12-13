@@ -463,3 +463,8 @@ output "api_nlb_security_group_id" {
   description = "Internal Platform API NLB security group ID"
   value       = module.api_gateway.nlb_security_group_id
 }
+
+output "platform_api_gateway_client_certificate_arn" {
+  description = "ACM gateway client certificate ARN for verification of the account-owner key-export deny"
+  value       = module.api_gateway.platform_api_gateway_client_certificate_arn
+}

@@ -1,52 +1,27 @@
 # API Gateway Module
 
-Creates the Platform API REST gateway and private VPC Link integration. With `enable_mtls`, a TCP NLB forwards to the API's mutual TLS listener. Compatibility mode uses an internal ALB.
+Terraform creates the Platform API REST gateway, VPC Link v2, and internal
+load balancer. ArgoCD deploys the Platform API and a TargetGroupBinding to
+register the pod IPs with the Terraform-managed target group.
 
-This creates the Internal ALB directly in Terraform, instead of relying on `Ingress` in EKS, in order to be able to set up the API Gateway integrations during the Terraform step.
+## Backend transports
 
-The TargetGroup ARN needs to be available to the ArgoCD's Platform API helm chart, for it to create a `TargetGroupBinding` pointing at the ALB, in order to register the backend pod IPs with the target group.
-
-## Architecture
-
-```
-Client (awscurl with SigV4)
-    │
-    ▼
-API Gateway (AWS_IAM auth)
-    │
-    ▼ /{proxy+} ANY
-    │
-VPC Link v2
-    │
-    ▼
-Internal ALB (:80)
-    │
-    ▼
-Target Group (IP type, empty)
-    │
-    ▼ (populated by TargetGroupBinding)
-    │
-Backend Pods (:8000)
+```mermaid
+flowchart LR
+    Client["SigV4 client"] --> Gateway["API Gateway REST"]
+    Gateway --> Link["VPC Link v2"]
+    Link -->|"mTLS mode"| NLB["Private TCP NLB"]
+    Link -->|"Compatibility mode"| ALB["Private HTTP ALB"]
+    NLB -->|"TLS on 8443"| API["Platform API pod"]
+    ALB -->|"HTTP on 8000"| API
 ```
 
-## Connecting the Backend
-
-After Terraform creates the infrastructure, deploy a `TargetGroupBinding` in Kubernetes
-to register pod IPs with the target group:
-
-```yaml
-apiVersion: elbv2.k8s.aws/v1beta1
-kind: TargetGroupBinding
-metadata:
-  name: platform-api
-  namespace: platform-api
-spec:
-  serviceRef:
-    name: platform-api
-    port: 8000
-  targetGroupARN: <target_group_arn from terraform output>
-  targetType: ip
-```
+With `enable_mtls`, the NLB forwards TCP traffic to port 8443 and checks
+readiness over port 8081. Before activation, the regional account owner
+must enforce an explicit IAM deny of `acm:ExportCertificate` for the
+gateway client certificate issued by the dedicated AWS Private CA.
+See the [gateway mTLS ADR](../../../docs/design/platform-api-gateway-mtls.md)
+for the scope, prerequisites, and verification.
 
 ## Testing
 

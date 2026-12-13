@@ -21,10 +21,6 @@ resource "aws_acm_certificate" "gateway_client" {
   domain_name               = local.client_certificate_name
   key_algorithm             = "RSA_2048"
 
-  options {
-    export = "DISABLED"
-  }
-
   lifecycle {
     create_before_destroy = true
   }
