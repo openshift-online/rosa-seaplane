@@ -1,0 +1,75 @@
+{{- $api := index .Values "seaplane-api" }}
+{{- if $api.apiTLS.enabled }}
+{{- $serverName := required "seaplane-api.gatewayIngress.serverName is required for gateway mTLS" $api.gatewayIngress.serverName }}
+{{- $encodedCA := required "seaplane-api.gatewayIngress.clientCAPemBase64 is required for gateway mTLS" $api.gatewayIngress.clientCAPemBase64 }}
+{{- $pin := required "seaplane-api.apiTLS.clientCASHA256 is required for gateway mTLS" $api.apiTLS.clientCASHA256 }}
+{{- $clientCA := b64dec $encodedCA }}
+{{- if ne (sha256sum $clientCA) $pin }}
+{{- fail "Platform API client CA does not match the pinned SHA-256" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $api.apiTLS.clientCAConfigMap }}
+  namespace: {{ .Release.Namespace }}
+data:
+  ca.crt: {{ $clientCA | toJson }}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: platform-api-backend-bootstrap
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-api-backend-root
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: platform-api-backend-root
+  commonName: platform-api-backend-root
+  isCA: true
+  duration: 43800h
+  issuerRef:
+    name: platform-api-backend-bootstrap
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: platform-api-backend
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  ca:
+    secretName: platform-api-backend-root
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-api-backend
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  secretName: {{ $api.apiTLS.secretName }}
+  dnsNames:
+    - {{ $serverName | quote }}
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - key encipherment
+    - server auth
+  issuerRef:
+    name: platform-api-backend
+{{- end }}

@@ -60,3 +60,18 @@ output "hcp_slot_cidrs" {
   description = "CIDR of each HCP slot, keyed by slot number"
   value       = local.slot_cidrs
 }
+
+output "lb_subnet_ids" {
+  description = "Dedicated internal load balancer subnet IDs"
+  value       = aws_subnet.load_balancer[*].id
+}
+
+output "lb_subnet_cidrs" {
+  description = "Dedicated internal load balancer subnet CIDRs"
+  value       = aws_subnet.load_balancer[*].cidr_block
+}
+
+output "public_subnet_cidrs" {
+  description = "Public subnet CIDRs"
+  value       = aws_subnet.public[*].cidr_block
+}

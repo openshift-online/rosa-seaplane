@@ -20,7 +20,7 @@ resource "aws_lb" "rhobs" {
   internal           = true
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
-  subnets            = var.private_subnet_ids
+  subnets            = var.lb_subnet_ids
 
   tags = merge(local.common_tags, {
     Name = "${var.regional_id}-rhobs"
@@ -68,8 +68,10 @@ resource "aws_lb_target_group" "thanos_receive" {
 
 resource "aws_lb_listener" "rhobs" {
   load_balancer_arn = aws_lb.rhobs.arn
-  port              = 80
-  protocol          = "HTTP"
+  port              = local.backend_listener_port
+  protocol          = var.enable_ingress_hardening ? "HTTPS" : "HTTP"
+  certificate_arn   = var.enable_ingress_hardening ? var.backend_certificate_arn : null
+  ssl_policy        = var.enable_ingress_hardening ? "ELBSecurityPolicy-TLS13-1-2-FIPS-2023-04" : null
   tags              = local.common_tags
 
   default_action {

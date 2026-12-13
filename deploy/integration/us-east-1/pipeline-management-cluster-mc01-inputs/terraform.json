@@ -10,6 +10,7 @@
   "alias": "mc01",
   "management_id": "mc01",
   "regional_aws_account_id": "ssm:///infra/us-east-1/rc/account_id",
+  "enable_network_policy": true,
   "image_registry_account_id": "ssm:///infra/image-registry/account_id",
   "zoa_lambda_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",
   "zoa_runner_image_tag": "74a0c50043569e25695650c28e91ef0ddc65684d",

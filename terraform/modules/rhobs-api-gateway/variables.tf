@@ -19,7 +19,7 @@ variable "vpc_id" {
 }
 
 variable "private_subnet_ids" {
-  description = "List of private subnet IDs for ALB and VPC Link placement"
+  description = "List of private subnet IDs for VPC Link placement"
   type        = list(string)
 
   validation {
@@ -114,5 +114,63 @@ variable "loki_query_frontend_port" {
   validation {
     condition     = var.loki_query_frontend_port >= 1 && var.loki_query_frontend_port <= 65535
     error_message = "Loki query frontend port must be between 1 and 65535."
+  }
+}
+
+variable "lb_subnet_ids" {
+  description = "Dedicated internal load balancer subnets"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.lb_subnet_ids) >= 2
+    error_message = "At least two dedicated load balancer subnets are required."
+  }
+}
+
+variable "enable_ingress_hardening" {
+  description = "Terminate HTTPS at the RHOBS ALB and restrict write routes to management cluster roles"
+  type        = bool
+  default     = false
+}
+
+variable "backend_certificate_arn" {
+  description = "Publicly trusted ACM certificate for the RHOBS ALB"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_ingress_hardening || var.backend_certificate_arn != null
+    error_message = "RHOBS ingress hardening requires an ACM certificate."
+  }
+}
+
+variable "backend_server_name" {
+  description = "DNS name on the RHOBS backend certificate"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_ingress_hardening || var.backend_server_name != null
+    error_message = "RHOBS ingress hardening requires a backend certificate DNS name."
+  }
+}
+
+variable "management_cluster_roles" {
+  description = "Management cluster role ARNs for the respective RHOBS ingestion routes"
+  type = object({
+    prometheus = list(string)
+    loki       = list(string)
+  })
+  default = {
+    prometheus = []
+    loki       = []
+  }
+
+  validation {
+    condition = !var.enable_ingress_hardening || (
+      length(var.management_cluster_roles.prometheus) > 0 &&
+      length(var.management_cluster_roles.loki) > 0
+    )
+    error_message = "RHOBS ingress hardening requires known Prometheus and Loki role ARNs."
   }
 }

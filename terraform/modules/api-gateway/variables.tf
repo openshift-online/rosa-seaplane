@@ -3,17 +3,17 @@
 # =============================================================================
 
 variable "vpc_id" {
-  description = "VPC ID where the ALB and VPC Link will be created"
+  description = "VPC ID where the internal load balancer and VPC Link will be created"
   type        = string
 }
 
 variable "private_subnet_ids" {
-  description = "List of private subnet IDs for ALB and VPC Link placement"
+  description = "List of private subnet IDs for VPC Link placement"
   type        = list(string)
 
   validation {
     condition     = length(var.private_subnet_ids) >= 2
-    error_message = "At least 2 private subnets are required for ALB high availability."
+    error_message = "At least two private subnets are required for the VPC Link."
   }
 }
 
@@ -23,7 +23,7 @@ variable "regional_id" {
 }
 
 variable "node_security_group_id" {
-  description = "EKS node/pod security group ID - ALB needs to send traffic to pods via this SG"
+  description = "EKS node and pod security group ID used by the internal load balancer"
   type        = string
 }
 
@@ -155,4 +155,31 @@ variable "throttling_rate_limit" {
   description = "Steady-state requests per second allowed. -1 inherits stage/account default."
   type        = number
   default     = 100
+}
+
+variable "lb_subnet_ids" {
+  description = "Dedicated internal load balancer subnets"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.lb_subnet_ids) >= 2
+    error_message = "At least two dedicated load balancer subnets are required."
+  }
+}
+
+variable "enable_mtls" {
+  description = "Use an internal TCP NLB and require the gateway client certificate in the Platform API"
+  type        = bool
+  default     = false
+}
+
+variable "client_ca_arn" {
+  description = "AWS Private CA ARN dedicated to issuing Platform API gateway client certificates"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_mtls || can(regex("^arn:[^:]+:acm-pca:[^:]+:[0-9]{12}:certificate-authority/", var.client_ca_arn))
+    error_message = "A dedicated AWS Private CA ARN is required when Platform API gateway mTLS is enabled."
+  }
 }

@@ -32,7 +32,7 @@ The **ROSA Seaplane** is a strategic redesign of Red Hat OpenShift Service on AW
 ## Key Technologies
 
 - **Compute**: Amazon EKS (Regional + Management Clusters)
-- **Networking**: VPC, API Gateway (regional), VPC Link v2, ALBs
+- **Networking**: VPC, API Gateway (regional), VPC Link v2, private load balancers, and [Platform API gateway mTLS](docs/design/platform-api-gateway-mtls.md)
 - **Storage**: Amazon RDS (seaplane-db), Amazon ElastiCache Valkey (rate limiting), EBS volumes
 - **Identity**: AWS IAM for authentication and authorization
 - **Infrastructure**: Terraform modules with GitOps patterns

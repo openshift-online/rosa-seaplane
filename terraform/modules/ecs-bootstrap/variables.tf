@@ -119,3 +119,19 @@ variable "seaplane_db_reader_username" {
   type        = string
   default     = "zoa_ro"
 }
+
+variable "ingress" {
+  description = "Regional ingress settings written to Argo CD cluster annotations."
+  type = object({
+    lb_subnet_cidrs                 = optional(string, "")
+    platform_api_mtls_enabled       = optional(string, "false")
+    platform_api_tls_server_name    = optional(string, "")
+    platform_api_tls_client_name    = optional(string, "")
+    platform_api_client_ca_pem_b64  = optional(string, "")
+    platform_api_client_ca_sha256   = optional(string, "")
+    rhobs_ingress_hardening_enabled = optional(string, "false")
+    sre_thanos_source_cidrs         = optional(string, "")
+  })
+  default  = {}
+  nullable = false
+}

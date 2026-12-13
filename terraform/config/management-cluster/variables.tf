@@ -322,3 +322,8 @@ variable "eph_prefix" {
   default     = ""
 }
 
+variable "enable_network_policy" {
+  description = "Enable Kubernetes NetworkPolicy enforcement in the EKS VPC CNI"
+  type        = bool
+  default     = true
+}

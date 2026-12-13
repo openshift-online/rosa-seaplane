@@ -128,6 +128,27 @@ regional_cluster:
   # @doc regional_cluster.enable_api_custom_domain Enable API Gateway custom domain and ACM certificate. Off by default; adds ~20 minutes for certificate validation.
   # @used-by regional_cluster.enable_api_custom_domain pipeline-regional-cluster-inputs/terraform.json.j2
   enable_api_custom_domain: false
+  # @doc regional_cluster.enable_network_policy Enable EKS VPC CNI ingress NetworkPolicy enforcement.
+  # @used-by regional_cluster.enable_network_policy pipeline-regional-cluster-inputs/terraform.json.j2
+  enable_network_policy: true
+  # @doc regional_cluster.lb_subnet_cidrs Dedicated private load-balancer subnets, in Availability Zone order. Override these when using a custom VPC CIDR.
+  # @used-by regional_cluster.lb_subnet_cidrs pipeline-regional-cluster-inputs/terraform.json.j2
+  lb_subnet_cidrs: ["10.0.205.0/26", "10.0.205.64/26", "10.0.205.128/26"]
+  # @doc regional_cluster.enable_api_gateway_mtls Require the API Gateway client certificate on the Platform API NLB path.
+  # @used-by regional_cluster.enable_api_gateway_mtls pipeline-regional-cluster-inputs/terraform.json.j2
+  enable_api_gateway_mtls: false
+  # @doc regional_cluster.api_gateway_client_ca_arn ARN of the dedicated AWS Private CA for API Gateway client certificates.
+  # @used-by regional_cluster.api_gateway_client_ca_arn pipeline-regional-cluster-inputs/terraform.json.j2
+  api_gateway_client_ca_arn:
+  # @doc regional_cluster.enable_rhobs_ingress_hardening Use HTTPS and dedicated subnets for RHOBS ingress and restrict its backend traffic with NetworkPolicy.
+  # @used-by regional_cluster.enable_rhobs_ingress_hardening pipeline-regional-cluster-inputs/terraform.json.j2
+  enable_rhobs_ingress_hardening: false
+  # @doc regional_cluster.rhobs_backend_certificate_arn ACM certificate for the RHOBS ALB HTTPS listener.
+  # @used-by regional_cluster.rhobs_backend_certificate_arn pipeline-regional-cluster-inputs/terraform.json.j2
+  rhobs_backend_certificate_arn:
+  # @doc regional_cluster.rhobs_backend_server_name DNS name on the RHOBS ALB certificate used for API Gateway HTTPS integration.
+  # @used-by regional_cluster.rhobs_backend_server_name pipeline-regional-cluster-inputs/terraform.json.j2
+  rhobs_backend_server_name:
   # @doc regional_cluster.enable_rate_limit_redis Enable ElastiCache Redis for Platform API rate limiting.
   # @used-by regional_cluster.enable_rate_limit_redis pipeline-regional-cluster-inputs/terraform.json.j2
   enable_rate_limit_redis: true
@@ -235,6 +256,9 @@ regional_cluster:
   zoa_lambda_access_concurrency: -1
 
 management_cluster_defaults:
+  # @doc management_cluster_defaults.enable_network_policy Enable EKS VPC CNI ingress NetworkPolicy enforcement.
+  # @used-by management_cluster_defaults.enable_network_policy pipeline-management-cluster-inputs/terraform.json.j2
+  enable_network_policy: true
   # @doc management_cluster_defaults.enable_bastion Default enable bastion for management clusters.
   # @used-by management_cluster_defaults.enable_bastion _context
   # @used-by management_cluster_defaults.enable_bastion pipeline-management-cluster-inputs/terraform.json.j2

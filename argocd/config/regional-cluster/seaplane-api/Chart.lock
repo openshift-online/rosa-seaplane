@@ -1,7 +1,7 @@
 dependencies:
 - name: platform-api
-  version: 0.2.0
+  version: 0.3.0
   repository: git+https://github.com/openshift-online/rosa-seaplane-api.git
   alias: seaplane-api
-digest: sha256:39e768059168b67714efdaccfbb419f86390b2d4b478463a7e1b2c47c9f9e689
-generated: '2026-12-03T08:21:42.292907+00:00'
+digest: sha256:8173b6acb104f59d01525b9b0b67bac29b8a9f73781708acbd5e73cfa4734507
+generated: '2026-12-13T09:10:56.867669+00:00'

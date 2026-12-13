@@ -222,6 +222,14 @@ resource "aws_ecs_task_definition" "bootstrap" {
               git_repo: "$REPOSITORY_URL"
               git_revision: "$REPOSITORY_BRANCH"
               api_target_group_arn: "$API_TARGET_GROUP_ARN"
+              lb_subnet_cidrs: "$LB_SUBNET_CIDRS"
+              platform_api_mtls_enabled: "$PLATFORM_API_MTLS_ENABLED"
+              platform_api_tls_server_name: "$PLATFORM_API_TLS_SERVER_NAME"
+              platform_api_tls_client_name: "$PLATFORM_API_TLS_CLIENT_NAME"
+              platform_api_client_ca_pem_b64: "$PLATFORM_API_CLIENT_CA_PEM_B64"
+              platform_api_client_ca_sha256: "$PLATFORM_API_CLIENT_CA_SHA256"
+              rhobs_ingress_hardening_enabled: "$RHOBS_INGRESS_HARDENING_ENABLED"
+              sre_thanos_source_cidrs: "$SRE_THANOS_SOURCE_CIDRS"
               thanos_kms_key_arn: "$THANOS_KMS_KEY_ARN"
               thanos_target_group_arn: "$THANOS_TARGET_GROUP_ARN"
               thanos_query_target_group_arn: "$THANOS_QUERY_TARGET_GROUP_ARN"
@@ -322,7 +330,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
 
       essential = true
 
-      environment = [
+      environment = concat([
         {
           name  = "AWS_DEFAULT_REGION"
           value = data.aws_region.current.region
@@ -367,7 +375,13 @@ resource "aws_ecs_task_definition" "bootstrap" {
           name  = "SEAPLANE_DB_READER_USERNAME"
           value = var.seaplane_db_reader_username
         }
-      ]
+        ], [
+        # Keep the CA bundle out of RunTask overrides, which have an 8192 character limit.
+        for key, value in var.ingress : {
+          name  = upper(key)
+          value = value
+        }
+      ])
 
       logConfiguration = {
         logDriver = "awslogs"

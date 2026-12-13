@@ -1,0 +1,36 @@
+{{- $api := index .Values "seaplane-api" }}
+{{- if $api.apiTLS.enabled }}
+{{- $cidrs := required "seaplane-api.gatewayIngress.loadBalancerSubnetCIDRs is required for gateway mTLS" $api.gatewayIngress.loadBalancerSubnetCIDRs }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: platform-api-ingress
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ $api.app.name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range splitList "," $cidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $api.app.args.apiPort }}
+        - protocol: TCP
+          port: {{ $api.app.args.healthPort }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: {{ $api.app.args.metricsPort }}
+{{- end }}

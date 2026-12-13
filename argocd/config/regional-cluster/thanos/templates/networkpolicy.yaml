@@ -1,0 +1,106 @@
+{{- if eq (toString .Values.rhobsIngress.enabled) "true" }}
+{{- $namespace := include "seaplane-thanos.namespace" . }}
+{{- $lbCIDRs := required "rhobsIngress.loadBalancerSubnetCIDRs is required for RHOBS ingress hardening" .Values.rhobsIngress.loadBalancerSubnetCIDRs | splitList "," }}
+{{- $queryCIDRs := $lbCIDRs }}
+{{- with .Values.rhobsIngress.sreThanosSubnetCIDRs }}
+{{- $queryCIDRs = concat $queryCIDRs (splitList "," .) | uniq }}
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-same-namespace
+  namespace: {{ $namespace }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-receive-ingress
+  namespace: {{ $namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: thanos-receive-router
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $lbCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.thanos.targetGroup.port }}
+        # Thanos Receive's HTTP health port is separate from remote-write.
+        - protocol: TCP
+          port: 10902
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: {{ .Values.thanos.targetGroup.port }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-query-frontend-ingress
+  namespace: {{ $namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: thanos-query-frontend
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $queryCIDRs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: grafana
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+      ports:
+        - protocol: TCP
+          port: {{ .Values.thanos.queryTargetGroup.port }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: thanos-metrics-ingress
+  namespace: {{ $namespace }}
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+      ports:
+        - protocol: TCP
+          port: 10902
+        - protocol: TCP
+          port: 9090
+        - protocol: TCP
+          port: 8443
+{{- end }}

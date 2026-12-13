@@ -1,14 +1,14 @@
 # =============================================================================
 # API Gateway Integrations
 #
-# HTTP_PROXY integration forwards requests to the internal ALB via VPC Link.
+# HTTP_PROXY forwards requests over VPC Link v2 to the internal load balancer.
 # Identity headers are passed to the backend for authorization decisions.
 # =============================================================================
 
 # -----------------------------------------------------------------------------
 # Proxy Integration: {proxy+}
 #
-# Forwards all requests to the ALB, preserving the path.
+# Forwards requests to the Platform API and preserves the path.
 # Passes AWS IAM identity information in headers.
 # -----------------------------------------------------------------------------
 
@@ -20,8 +20,19 @@ resource "aws_api_gateway_integration" "proxy" {
   integration_http_method = "ANY"
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.main.id
-  integration_target      = aws_lb.platform.arn # Required for VPC Link v2 + ALB
-  uri                     = "http://${aws_lb.platform.dns_name}/{proxy}"
+  integration_target      = local.backend_arn
+  uri                     = "${local.backend_uri}/{proxy}"
+
+  dynamic "tls_config" {
+    for_each = var.enable_mtls ? [true] : []
+    content {
+      # The backend uses a private cert-manager issuer. API Gateway still
+      # validates the hostname and expiry against the HTTPS integration URI.
+      insecure_skip_verification = true
+    }
+  }
+
+  depends_on = [aws_lb_listener.platform, aws_lb_listener.platform_nlb]
 
   # Pass the path parameter through
   request_parameters = {
@@ -55,8 +66,19 @@ resource "aws_api_gateway_integration" "root" {
   integration_http_method = "ANY"
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.main.id
-  integration_target      = aws_lb.platform.arn # Required for VPC Link v2 + ALB
-  uri                     = "http://${aws_lb.platform.dns_name}/"
+  integration_target      = local.backend_arn
+  uri                     = "${local.backend_uri}/"
+
+  dynamic "tls_config" {
+    for_each = var.enable_mtls ? [true] : []
+    content {
+      # The backend uses a private cert-manager issuer. API Gateway still
+      # validates the hostname and expiry against the HTTPS integration URI.
+      insecure_skip_verification = true
+    }
+  }
+
+  depends_on = [aws_lb_listener.platform, aws_lb_listener.platform_nlb]
 
   # Forward AWS IAM identity information to the backend
   request_parameters = {

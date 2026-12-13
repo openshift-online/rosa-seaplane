@@ -84,3 +84,9 @@ variable "hcp_slot_subnet_arns" {
   type        = map(list(string))
   default     = {}
 }
+
+variable "enable_network_policy" {
+  description = "Enable Kubernetes NetworkPolicy enforcement in the EKS VPC CNI"
+  type        = bool
+  default     = true
+}

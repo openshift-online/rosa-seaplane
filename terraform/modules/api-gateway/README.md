@@ -1,6 +1,6 @@
 # API Gateway Module
 
-Creates an API Gateway REST API with VPC Link integration to an internal ALB.
+Creates the Platform API REST gateway and private VPC Link integration. With `enable_mtls`, a TCP NLB forwards to the API's mutual TLS listener. Compatibility mode uses an internal ALB.
 
 This creates the Internal ALB directly in Terraform, instead of relying on `Ingress` in EKS, in order to be able to set up the API Gateway integrations during the Terraform step.
 

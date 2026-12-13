@@ -1,3 +1,8 @@
+locals {
+  backend_listener_port = var.enable_ingress_hardening ? 443 : 80
+  backend_uri           = var.enable_ingress_hardening ? "https://${var.backend_server_name}:443" : "http://${aws_lb.rhobs.dns_name}"
+}
+
 # =============================================================================
 # API Gateway Integrations
 #
@@ -35,7 +40,9 @@ resource "aws_api_gateway_integration" "thanos_receive" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/api/v1/receive"
+  uri                     = "${local.backend_uri}/api/v1/receive"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -61,7 +68,9 @@ resource "aws_api_gateway_integration" "thanos_query" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/api/v1/query"
+  uri                     = "${local.backend_uri}/api/v1/query"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -87,7 +96,9 @@ resource "aws_api_gateway_integration" "thanos_rules" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/api/v1/rules"
+  uri                     = "${local.backend_uri}/api/v1/rules"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -110,7 +121,9 @@ resource "aws_api_gateway_integration" "thanos_query_range" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/api/v1/query_range"
+  uri                     = "${local.backend_uri}/api/v1/query_range"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -140,7 +153,9 @@ resource "aws_api_gateway_integration" "loki_push" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/loki/api/v1/push"
+  uri                     = "${local.backend_uri}/loki/api/v1/push"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -166,7 +181,9 @@ resource "aws_api_gateway_integration" "loki_query" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/loki/api/v1/query"
+  uri                     = "${local.backend_uri}/loki/api/v1/query"
+
+  depends_on = [aws_lb_listener.rhobs]
 }
 
 # -----------------------------------------------------------------------------
@@ -189,5 +206,7 @@ resource "aws_api_gateway_integration" "loki_query_range" {
   connection_type         = "VPC_LINK"
   connection_id           = aws_apigatewayv2_vpc_link.rhobs.id
   integration_target      = aws_lb.rhobs.arn
-  uri                     = "http://${aws_lb.rhobs.dns_name}/loki/api/v1/query_range"
+  uri                     = "${local.backend_uri}/loki/api/v1/query_range"
+
+  depends_on = [aws_lb_listener.rhobs]
 }

@@ -46,17 +46,17 @@ output "vpc_link_arn" {
 
 output "alb_arn" {
   description = "Internal ALB ARN"
-  value       = aws_lb.platform.arn
+  value       = try(aws_lb.platform[0].arn, null)
 }
 
 output "alb_dns_name" {
   description = "Internal ALB DNS name"
-  value       = aws_lb.platform.dns_name
+  value       = try(aws_lb.platform[0].dns_name, null)
 }
 
 output "target_group_arn" {
   description = "Target group ARN for TargetGroupBinding"
-  value       = aws_lb_target_group.platform.arn
+  value       = var.enable_mtls ? aws_lb_target_group.platform_nlb[0].arn : aws_lb_target_group.platform[0].arn
 }
 
 
@@ -66,7 +66,7 @@ output "target_group_arn" {
 
 output "alb_security_group_id" {
   description = "ALB security group ID (add ingress rules for additional sources if needed)"
-  value       = aws_security_group.alb.id
+  value       = try(aws_security_group.alb[0].id, null)
 }
 
 output "vpc_link_security_group_id" {
@@ -110,3 +110,43 @@ output "acm_certificate_arn" {
   value       = var.api_domain_name != null ? aws_acm_certificate.api[0].arn : null
 }
 
+
+output "platform_api_mtls_enabled" {
+  description = "Whether Platform API backend mTLS is enabled"
+  value       = var.enable_mtls
+}
+
+output "platform_api_tls_server_name" {
+  description = "Server certificate DNS name for the Platform API backend"
+  value       = var.enable_mtls ? local.backend_server_name : ""
+}
+
+output "platform_api_tls_client_name" {
+  description = "DNS name on the permitted Platform API gateway client certificate"
+  value       = var.enable_mtls ? local.client_certificate_name : ""
+}
+
+output "platform_api_client_ca_pem_b64" {
+  description = "Base64-encoded public PEM of the dedicated gateway client CA"
+  value       = var.enable_mtls ? base64encode(local.client_ca_pem) : ""
+}
+
+output "platform_api_client_ca_sha256" {
+  description = "SHA-256 of the exact PEM bytes installed by ArgoCD"
+  value       = var.enable_mtls ? sha256(local.client_ca_pem) : ""
+}
+
+output "nlb_dns_name" {
+  description = "Internal Platform API NLB DNS name"
+  value       = try(aws_lb.platform_nlb[0].dns_name, null)
+}
+
+output "nlb_security_group_id" {
+  description = "Internal Platform API NLB security group ID"
+  value       = try(aws_security_group.nlb[0].id, null)
+}
+
+output "platform_api_gateway_client_certificate_arn" {
+  description = "ACM client certificate on the Platform API REST stage"
+  value       = try(aws_acm_certificate.gateway_client[0].arn, null)
+}

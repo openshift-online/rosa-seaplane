@@ -6,6 +6,11 @@ global:
   cluster_name: ""
   aws_account_id: ""
 
+# Injected by ApplicationSet after the RHOBS ALB moves to its dedicated subnets.
+rhobsIngress:
+  enabled: "false"
+  loadBalancerSubnetCIDRs: ""
+
 # Platform-level values consumed by our wrapper templates (targetgroupbinding, serviceaccount, etc.)
 # Separate from the "loki:" key which is reserved for the grafana/loki subchart.
 platform:

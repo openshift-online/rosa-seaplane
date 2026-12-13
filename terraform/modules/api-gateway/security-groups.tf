@@ -24,12 +24,14 @@ resource "aws_security_group" "vpc_link" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "vpc_link_to_alb" {
+  count = var.enable_mtls ? 0 : 1
+
   security_group_id            = aws_security_group.vpc_link.id
   description                  = "Allow traffic to ALB"
   ip_protocol                  = "tcp"
   from_port                    = 80
   to_port                      = 80
-  referenced_security_group_id = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.alb[0].id
   tags                         = local.common_tags
 }
 
@@ -38,6 +40,8 @@ resource "aws_vpc_security_group_egress_rule" "vpc_link_to_alb" {
 # -----------------------------------------------------------------------------
 
 resource "aws_security_group" "alb" {
+  count = var.enable_mtls ? 0 : 1
+
   name        = "${var.regional_id}-api-alb"
   description = "Security group for internal API ALB"
   vpc_id      = var.vpc_id
@@ -51,7 +55,9 @@ resource "aws_security_group" "alb" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "alb_from_vpc_link" {
-  security_group_id            = aws_security_group.alb.id
+  count = var.enable_mtls ? 0 : 1
+
+  security_group_id            = aws_security_group.alb[0].id
   description                  = "Allow traffic from VPC Link"
   ip_protocol                  = "tcp"
   from_port                    = 80
@@ -61,7 +67,9 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_vpc_link" {
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_targets" {
-  security_group_id            = aws_security_group.alb.id
+  count = var.enable_mtls ? 0 : 1
+
+  security_group_id            = aws_security_group.alb[0].id
   description                  = "Allow traffic to target pods"
   ip_protocol                  = "tcp"
   from_port                    = var.target_port
@@ -74,18 +82,18 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_targets" {
 # -----------------------------------------------------------------------------
 # Node Security Group Ingress Rule
 #
-# Allow ALB to send health checks and traffic to pods in the cluster.
-# For EKS Auto Mode, this must be added to the cluster_primary_security_group_id
-# (not the cluster_security_group_id) because that's what nodes/pods actually use.
+# Allow the compatibility ALB to reach the pods while mTLS is disabled.
 # -----------------------------------------------------------------------------
 
 resource "aws_vpc_security_group_ingress_rule" "nodes_from_alb" {
+  count = var.enable_mtls ? 0 : 1
+
   security_group_id            = var.node_security_group_id
   description                  = "Allow ALB health checks and traffic to pods"
   ip_protocol                  = "tcp"
   from_port                    = var.target_port
   to_port                      = var.target_port
-  referenced_security_group_id = aws_security_group.alb.id
+  referenced_security_group_id = aws_security_group.alb[0].id
   tags                         = local.common_tags
 }
 

@@ -281,6 +281,7 @@ module "vpc" {
   source = "../../modules/vpc"
 
   resource_name_base = var.regional_id
+  lb_subnet_cidrs    = var.lb_subnet_cidrs
 }
 
 # =============================================================================
@@ -296,6 +297,7 @@ module "regional_cluster" {
   private_subnet_ids              = module.vpc.private_subnet_ids
   control_plane_subnet_ids        = module.vpc.eks_control_plane_subnet_ids
   cluster_security_group_id       = module.vpc.cluster_security_group_id
+  enable_network_policy           = var.enable_network_policy
   vpc_endpoints_security_group_id = module.vpc.vpc_endpoints_security_group_id
 
   worker_node_ami_id           = var.worker_node_ami_id
@@ -338,6 +340,17 @@ module "ecs_bootstrap" {
   loki_kms_key_arn   = module.loki_infrastructure.kms_key_arn
 
   management_clusters = var.management_clusters
+
+  ingress = {
+    lb_subnet_cidrs                 = join(",", module.vpc.lb_subnet_cidrs)
+    platform_api_mtls_enabled       = tostring(module.api_gateway.platform_api_mtls_enabled)
+    platform_api_tls_server_name    = module.api_gateway.platform_api_tls_server_name
+    platform_api_tls_client_name    = module.api_gateway.platform_api_tls_client_name
+    platform_api_client_ca_pem_b64  = module.api_gateway.platform_api_client_ca_pem_b64
+    platform_api_client_ca_sha256   = module.api_gateway.platform_api_client_ca_sha256
+    rhobs_ingress_hardening_enabled = tostring(var.enable_rhobs_ingress_hardening)
+    sre_thanos_source_cidrs         = var.enable_sre_tools_gateway && var.enable_sre_public_access ? join(",", module.vpc.public_subnet_cidrs) : ""
+  }
 
   rc_aws_account_id = var.target_account_id
   redis_endpoint    = var.enable_rate_limit_redis ? "${module.elasticache_valkey[0].endpoint}:${module.elasticache_valkey[0].port}" : ""
@@ -382,6 +395,10 @@ module "api_gateway" {
   node_security_group_id = module.regional_cluster.node_security_group_id
   cluster_name           = module.regional_cluster.cluster_name
 
+  lb_subnet_ids = module.vpc.lb_subnet_ids
+  enable_mtls   = var.enable_api_gateway_mtls
+  client_ca_arn = var.api_gateway_client_ca_arn
+
   # Custom domain (e.g. api.us-east-1.int0.rosa.devshift.net)
   api_domain_name         = var.enable_api_custom_domain && var.environment_domain != null ? "api.${var.deployment_name}.${var.environment_domain}" : null
   regional_hosted_zone_id = var.environment_domain != null ? aws_route53_zone.regional[0].zone_id : null
@@ -417,7 +434,7 @@ module "sre_ui_alb" {
   regional_id            = var.regional_id
   vpc_id                 = module.vpc.vpc_id
   vpc_cidr               = module.vpc.vpc_cidr
-  private_subnet_ids     = module.vpc.private_subnet_ids
+  private_subnet_ids     = var.enable_rhobs_ingress_hardening ? module.vpc.lb_subnet_ids : module.vpc.private_subnet_ids
   public_subnet_ids      = module.vpc.public_subnet_ids
   node_security_group_id = module.regional_cluster.node_security_group_id
   cluster_name           = module.regional_cluster.cluster_name
@@ -448,6 +465,15 @@ module "rhobs_api_gateway" {
   private_subnet_ids     = module.vpc.private_subnet_ids
   node_security_group_id = module.regional_cluster.node_security_group_id
   cluster_name           = module.regional_cluster.cluster_name
+
+  lb_subnet_ids            = module.vpc.lb_subnet_ids
+  enable_ingress_hardening = var.enable_rhobs_ingress_hardening
+  backend_certificate_arn  = var.rhobs_backend_certificate_arn
+  backend_server_name      = var.rhobs_backend_server_name
+  management_cluster_roles = {
+    prometheus = [for entry in local.mc_entries : "arn:${data.aws_partition.current.partition}:iam::${split(":", entry)[1]}:role/${split(":", entry)[0]}-prometheus"]
+    loki       = [for entry in local.mc_entries : "arn:${data.aws_partition.current.partition}:iam::${split(":", entry)[1]}:role/${split(":", entry)[0]}-loki-forwarder"]
+  }
 
   # Method-level observability
   metrics_enabled = var.rhobs_apigw_metrics_enabled
@@ -944,6 +970,8 @@ module "sns_alerting" {
 
   regional_id      = var.regional_id
   eks_cluster_name = module.regional_cluster.cluster_name
+
+  gateway_security_alarm_arn = local.enable_gateway_security_alerts ? local.gateway_certificate_alarm_arn : null
 }
 
 # =============================================================================

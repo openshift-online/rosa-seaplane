@@ -6,6 +6,12 @@ global:
   cluster_name: ""
   aws_account_id: ""
 
+# Injected by ApplicationSet after the RHOBS ALB moves to its dedicated subnets.
+rhobsIngress:
+  enabled: "false"
+  loadBalancerSubnetCIDRs: ""
+  sreThanosSubnetCIDRs: ""
+
 thanos:
   namespace: thanos
 

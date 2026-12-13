@@ -10,7 +10,9 @@
 # ///
 """Unit tests for render.py"""
 
+import base64
 import copy
+import hashlib
 import json
 import os
 import re
@@ -3423,7 +3425,8 @@ def _helm_platform(tmp_path, overrides):
     # Helm's YAML decoder may coerce an unquoted decimal containing 8 or 9.
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
-        [helm, "template", "authz-test", str(SEAPLANE_API_CHART), "-f", str(values)],
+        [helm, "template", "authz-test", str(SEAPLANE_API_CHART),
+         "--namespace", "platform-api", "-f", str(values)],
         check=True, capture_output=True, text=True,
     ).stdout
     resources = list(yaml.safe_load_all(rendered))
@@ -3457,7 +3460,7 @@ class TestPlatformAPIChart:
     def test_vendored_dependency_renders_workload_without_child_application(self, tmp_path):
         resources, _ = _helm_platform(tmp_path, {})
         kinds = {resource["kind"] for resource in resources}
-        assert "Application" not in kinds
+        assert kinds.isdisjoint({"Application", "Certificate", "NetworkPolicy"})
 
         deployment = _resource(resources, "Deployment", "platform-api")
         assert deployment["metadata"]["namespace"] == "platform-api"
@@ -3520,9 +3523,48 @@ class TestPlatformAPIChart:
         assert chart["name"] == "seaplane-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
         assert chart["dependencies"][0]["alias"] == "seaplane-api"
-        assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
+        assert chart["dependencies"][0]["version"] == source["version"] == "0.3.0"
         assert len(source["revision"]) == 40
-        assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
+        assert {file.name for file in (SEAPLANE_API_CHART / "templates").glob("*.yaml")} == {
+            "gateway-tls.yaml", "networkpolicy.yaml",
+        }
+
+    def test_gateway_mtls_renders_trust_and_tls_only_target_binding(self, tmp_path):
+        client_ca = b"sample-client-ca\n"
+        ca_pin = hashlib.sha256(client_ca).hexdigest()
+        target_arn = "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/api-nlb/test"
+        resources, _ = _helm_platform(tmp_path, {
+            "seaplane-api": {
+                "gatewayIngress": {
+                    "serverName": "backend.example.com",
+                    "clientCAPemBase64": base64.b64encode(client_ca).decode(),
+                    "loadBalancerSubnetCIDRs": "10.0.205.0/26,10.0.205.64/26",
+                },
+                "apiTLS": {
+                    "enabled": True,
+                    "clientCASHA256": ca_pin,
+                    "clientAllowedNames": ["gateway.example.com"],
+                },
+                "app": {"args": {"apiPort": 8443}},
+                "service": {"ports": {"api": 8443}},
+                "targetGroup": {"arn": target_arn},
+            },
+        })
+
+        trust = _resource(resources, "ConfigMap", "platform-api-client-ca")
+        assert trust["data"]["ca.crt"].encode() == client_ca
+        certificate = _resource(resources, "Certificate", "platform-api-backend")
+        assert certificate["spec"]["dnsNames"] == ["backend.example.com"]
+        assert certificate["spec"]["secretName"] == "platform-api-backend-tls"
+        service = _resource(resources, "Service", "platform-api")
+        ports = {entry["name"]: entry["port"] for entry in service["spec"]["ports"]}
+        assert ports == {"api-tls": 8443, "health": 8081, "metrics": 9090}
+        binding = next(resource for resource in resources if resource["kind"] == "TargetGroupBinding")
+        assert binding["metadata"]["name"] != "platform-api"
+        assert binding["spec"]["serviceRef"]["port"] == 8443
+        assert binding["spec"]["targetGroupARN"] == target_arn
+        policy = _resource(resources, "NetworkPolicy", "platform-api-ingress")
+        assert {entry["port"] for entry in policy["spec"]["ingress"][0]["ports"]} == {8443, 8081}
 
 
 class TestSeaplaneOperatorChart:

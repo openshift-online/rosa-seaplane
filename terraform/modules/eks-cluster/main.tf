@@ -352,13 +352,16 @@ resource "aws_eks_addon" "vpc_cni" {
   # Each HCP slot has a /24 per AZ. The default (one warm ENI per
   # node, up to 30 IPs on large instances) would exhaust it with a few nodes;
   # keep about one IP per pod plus a few spare per node instead.
-  configuration_values = length(var.hcp_slot_subnet_arns) > 0 ? jsonencode({
-    env = {
-      WARM_ENI_TARGET   = "0"
-      WARM_IP_TARGET    = "2"
-      MINIMUM_IP_TARGET = "8"
-    }
-  }) : null
+  configuration_values = jsonencode(merge(
+    { enableNetworkPolicy = tostring(var.enable_network_policy) },
+    length(var.hcp_slot_subnet_arns) > 0 ? {
+      env = {
+        WARM_ENI_TARGET   = "0"
+        WARM_IP_TARGET    = "2"
+        MINIMUM_IP_TARGET = "8"
+      }
+    } : {}
+  ))
 }
 
 resource "aws_eks_addon" "kube_proxy" {

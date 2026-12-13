@@ -43,6 +43,7 @@ Detailed architecture and rationale for key technical decisions:
 | [Regional Control Plane Architecture](design/regional-control-plane-architecture.md) | Operator + PostgreSQL control plane (seaplane-operator, seaplane-db)              |
 | [Regional OIDC Ownership](design/regional-oidc-ownership.md)                         | Shared OIDC bucket per region, cross-account MC writes                            |
 | [Spec-to-PR Agent](design/spec-to-pr-agent.md)                                       | AI agent workflow for spec-driven implementation                                  |
+| [Platform API Gateway mTLS](design/platform-api-gateway-mtls.md)                     | Gateway identity verification and private TCP passthrough                         |
 | [SRE UI Access](design/sre-ui-access.md)                                             | ALB + OIDC access to SRE UIs replacing SSM port-forward                           |
 | [CodePipeline Cluster Lifecycle](design/codepipeline-cluster-lifecycle.md)           | Per-cluster CodePipeline orchestration with retained CodeBuild workers            |
 | [CodeBuild Provisioning](design/codebuild-optimization.md)                           | Superseded standalone-CodeBuild design                                            |
@@ -84,7 +85,7 @@ Each module has its own README with usage, inputs, outputs, and architecture:
 
 - [`eks-cluster`](../terraform/modules/eks-cluster/README.md) - Private EKS cluster with GitOps bootstrap
 - [`ecs-bootstrap`](../terraform/modules/ecs-bootstrap/README.md) - ECS Fargate bootstrap infrastructure
-- [`api-gateway`](../terraform/modules/api-gateway/README.md) - API Gateway with VPC Link to internal ALB
+- [`api-gateway`](../terraform/modules/api-gateway/README.md) - API Gateway with VPC Link to the internal Platform API load balancer
 - [`bastion`](../terraform/modules/bastion/README.md) - Ephemeral bastion for private cluster access
 - [`kube-applier`](../terraform/modules/kube-applier/README.md) - IAM and Pod Identity for the kube-applier controller on MCs
 - [`kube-applier-dynamodb`](../terraform/modules/kube-applier-dynamodb/README.md) - DynamoDB tables and backend IAM role for kube-applier (RC account)

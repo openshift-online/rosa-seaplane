@@ -8,6 +8,17 @@ global:
   management_clusters: ""
 
 seaplane-api:
+  # Used by the wrapper. Injected by ApplicationSet from regional bootstrap.
+  gatewayIngress:
+    serverName: ""
+    clientCAPemBase64: ""
+    loadBalancerSubnetCIDRs: ""
+
+  apiTLS:
+    enabled: false
+    secretName: platform-api-backend-tls
+    serverCAKey: ca.crt
+    clientCAConfigMap: platform-api-client-ca
   # Namespace to deploy into
   namespace: platform-api
 

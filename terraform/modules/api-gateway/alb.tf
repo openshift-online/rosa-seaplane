@@ -12,11 +12,13 @@
 # -----------------------------------------------------------------------------
 
 resource "aws_lb" "platform" {
+  count = var.enable_mtls ? 0 : 1
+
   name               = "${var.regional_id}-api"
   internal           = true
   load_balancer_type = "application"
-  security_groups    = [aws_security_group.alb.id]
-  subnets            = var.private_subnet_ids
+  security_groups    = [aws_security_group.alb[0].id]
+  subnets            = var.lb_subnet_ids
 
   tags = merge(local.common_tags, {
     Name = "${var.regional_id}-api"
@@ -30,6 +32,8 @@ resource "aws_lb" "platform" {
 # -----------------------------------------------------------------------------
 
 resource "aws_lb_target_group" "platform" {
+  count = var.enable_mtls ? 0 : 1
+
   name        = "${var.regional_id}-api"
   port        = var.target_port
   protocol    = "HTTP"
@@ -59,14 +63,16 @@ resource "aws_lb_target_group" "platform" {
 # -----------------------------------------------------------------------------
 
 resource "aws_lb_listener" "platform" {
-  load_balancer_arn = aws_lb.platform.arn
+  count = var.enable_mtls ? 0 : 1
+
+  load_balancer_arn = aws_lb.platform[0].arn
   port              = 80
   protocol          = "HTTP"
   tags              = local.common_tags
 
   default_action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.platform.arn
+    target_group_arn = aws_lb_target_group.platform[0].arn
   }
 }
 

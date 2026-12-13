@@ -156,3 +156,22 @@ locals {
   # tflint-ignore: terraform_unused_declarations
   slot_capacity_validation = var.hcp_slot_count <= length(var.hcp_slot_cidrs) * local.slots_per_cidr ? true : tobool("hcp_slot_cidrs don't have room for hcp_slot_count slots (one /22 each)")
 }
+
+variable "lb_subnet_cidrs" {
+  description = "Optional IPv4 CIDRs for dedicated internal load balancer subnets, in availability zone order"
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for cidr in var.lb_subnet_cidrs : can(cidrnetmask(cidr))])
+    error_message = "Load balancer subnet CIDRs must be valid IPv4 CIDR blocks."
+  }
+
+  validation {
+    condition = length(var.lb_subnet_cidrs) == 0 || (
+      length(var.lb_subnet_cidrs) >= 2 &&
+      length(var.lb_subnet_cidrs) <= min(length(local.azs), length(var.private_subnet_cidrs))
+    )
+    error_message = "Provide at least two load balancer subnets and no more than one per private subnet and availability zone."
+  }
+}

@@ -105,8 +105,14 @@ resource "aws_api_gateway_deployment" "main" {
       aws_api_gateway_resource.proxy.id,
       aws_api_gateway_method.proxy.id,
       aws_api_gateway_method.root.id,
-      aws_api_gateway_integration.proxy.id,
-      aws_api_gateway_integration.root.id,
+      [for integration in [aws_api_gateway_integration.proxy, aws_api_gateway_integration.root] : {
+        id                 = integration.id
+        request_parameters = integration.request_parameters
+        uri                = integration.uri
+        integration_target = integration.integration_target
+        connection_id      = integration.connection_id
+        tls_config         = integration.tls_config
+      }],
       aws_api_gateway_rest_api_policy.main.policy,
     ]))
   }
@@ -228,9 +234,10 @@ resource "aws_cloudwatch_log_group" "api_gateway_access" {
 }
 
 resource "aws_api_gateway_stage" "main" {
-  rest_api_id   = aws_api_gateway_rest_api.main.id
-  deployment_id = aws_api_gateway_deployment.main.id
-  stage_name    = var.stage_name
+  rest_api_id           = aws_api_gateway_rest_api.main.id
+  deployment_id         = aws_api_gateway_deployment.main.id
+  client_certificate_id = var.enable_mtls ? aws_acm_certificate.gateway_client[0].arn : null
+  stage_name            = var.stage_name
 
   # FedRAMP AU-02: Enable access logging to capture caller identity, request
   # path, response codes, and latency for all API Gateway requests.

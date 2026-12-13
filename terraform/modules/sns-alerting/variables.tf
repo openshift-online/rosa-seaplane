@@ -33,3 +33,9 @@ variable "alertmanager_service_account" {
   type        = string
   default     = "monitoring-alertmanager"
 }
+
+variable "gateway_security_alarm_arn" {
+  description = "Optional CloudWatch alarm ARN allowed to publish gateway security notifications"
+  type        = string
+  default     = null
+}

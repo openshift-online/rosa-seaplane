@@ -65,6 +65,18 @@ spec:
           - values.yaml
           - values-{{ .metadata.labels.cluster_type }}.yaml
           - $values/deploy/{{ .metadata.labels.environment }}/{{ .metadata.labels.region_deployment }}/argocd-values-{{ .metadata.labels.cluster_type }}.yaml
+          # The annotation values are strings. Helm parameters preserve the
+          # chart's native boolean, port and list types.
+          parameters:
+          - name: seaplane-api.apiTLS.enabled
+            value: '{{ index .metadata.annotations "platform_api_mtls_enabled" | default "false" }}'
+          - name: seaplane-api.apiTLS.clientAllowedNames[0]
+            value: '{{ index .metadata.annotations "platform_api_tls_client_name" | default "" }}'
+            forceString: true
+          - name: seaplane-api.app.args.apiPort
+            value: '{{ if eq (index .metadata.annotations "platform_api_mtls_enabled") "true" }}8443{{ else }}8000{{ end }}'
+          - name: seaplane-api.service.ports.api
+            value: '{{ if eq (index .metadata.annotations "platform_api_mtls_enabled") "true" }}8443{{ else }}8000{{ end }}'
           valuesObject:
             global:
               cluster_type: '{{ .metadata.labels.cluster_type }}'
@@ -79,7 +91,17 @@ spec:
               dns_zone_operator_role_arn: '{{ .metadata.annotations.dns_zone_operator_role_arn }}'
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
               git_revision: '{{ .metadata.annotations.git_revision }}'
+            rhobsIngress:
+              enabled: '{{ index .metadata.annotations "rhobs_ingress_hardening_enabled" | default "false" }}'
+              loadBalancerSubnetCIDRs: '{{ index .metadata.annotations "lb_subnet_cidrs" | default "" }}'
+              sreThanosSubnetCIDRs: '{{ index .metadata.annotations "sre_thanos_source_cidrs" | default "" }}'
             seaplane-api:
+              gatewayIngress:
+                serverName: '{{ index .metadata.annotations "platform_api_tls_server_name" | default "" }}'
+                clientCAPemBase64: '{{ index .metadata.annotations "platform_api_client_ca_pem_b64" | default "" }}'
+                loadBalancerSubnetCIDRs: '{{ index .metadata.annotations "lb_subnet_cidrs" | default "" }}'
+              apiTLS:
+                clientCASHA256: '{{ index .metadata.annotations "platform_api_client_ca_sha256" | default "" }}'
               targetGroup:
                 arn: '{{ .metadata.annotations.api_target_group_arn }}'
               app:

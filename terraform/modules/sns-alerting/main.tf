@@ -31,7 +31,7 @@ resource "aws_kms_key" "sns_alerts" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Sid    = "EnableRootAccess"
         Effect = "Allow"
@@ -59,7 +59,17 @@ resource "aws_kms_key" "sns_alerts" {
           }
         }
       }
-    ]
+      ], var.gateway_security_alarm_arn == null ? [] : [{
+        Sid       = "AllowGatewaySecurityAlarm"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = ["kms:Decrypt", "kms:GenerateDataKey"]
+        Resource  = "*"
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+          ArnEquals    = { "aws:SourceArn" = var.gateway_security_alarm_arn }
+        }
+    }])
   })
 
   tags = merge(local.common_tags, {
@@ -84,6 +94,39 @@ resource "aws_sns_topic" "alerts" {
   tags = merge(local.common_tags, {
     Name      = "${var.regional_id}-alerts"
     ManagedBy = "terraform"
+  })
+}
+
+resource "aws_sns_topic_policy" "gateway_security" {
+  count = var.gateway_security_alarm_arn == null ? 0 : 1
+  arn   = aws_sns_topic.alerts.arn
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "AllowTopicOwner"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action = [
+          "sns:AddPermission", "sns:DeleteTopic", "sns:GetTopicAttributes",
+          "sns:ListSubscriptionsByTopic", "sns:Publish", "sns:RemovePermission",
+          "sns:SetTopicAttributes", "sns:Subscribe",
+        ]
+        Resource = aws_sns_topic.alerts.arn
+      },
+      {
+        Sid       = "AllowGatewaySecurityAlarm"
+        Effect    = "Allow"
+        Principal = { Service = "cloudwatch.amazonaws.com" }
+        Action    = "sns:Publish"
+        Resource  = aws_sns_topic.alerts.arn
+        Condition = {
+          StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+          ArnEquals    = { "aws:SourceArn" = var.gateway_security_alarm_arn }
+        }
+      }
+    ]
   })
 }
 

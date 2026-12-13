@@ -418,3 +418,48 @@ output "deployment_name" {
   description = "Logical deployment name (ZOA Access/SSM discovery, DNS). Same value passed to module.zoa_access."
   value       = var.deployment_name
 }
+
+output "lb_subnet_cidrs" {
+  description = "Regional CIDRs dedicated to internal load balancers"
+  value       = module.vpc.lb_subnet_cidrs
+}
+
+output "platform_api_mtls_enabled" {
+  description = "Whether the Platform API backend requires mTLS"
+  value       = module.api_gateway.platform_api_mtls_enabled
+}
+
+output "platform_api_tls_server_name" {
+  description = "Platform API backend server certificate DNS name"
+  value       = module.api_gateway.platform_api_tls_server_name
+}
+
+output "platform_api_tls_client_name" {
+  description = "API Gateway client certificate DNS name"
+  value       = module.api_gateway.platform_api_tls_client_name
+}
+
+output "platform_api_client_ca_pem_b64" {
+  description = "Base64-encoded public PEM of the dedicated gateway client CA"
+  value       = module.api_gateway.platform_api_client_ca_pem_b64
+}
+
+output "platform_api_client_ca_sha256" {
+  description = "SHA-256 of the Platform API client CA PEM bytes"
+  value       = module.api_gateway.platform_api_client_ca_sha256
+}
+
+output "rhobs_ingress_hardening_enabled" {
+  description = "Whether the RHOBS gateway uses hardened ingress"
+  value       = var.enable_rhobs_ingress_hardening
+}
+
+output "api_nlb_dns_name" {
+  description = "Internal Platform API NLB DNS name"
+  value       = module.api_gateway.nlb_dns_name
+}
+
+output "api_nlb_security_group_id" {
+  description = "Internal Platform API NLB security group ID"
+  value       = module.api_gateway.nlb_security_group_id
+}

@@ -52,6 +52,7 @@ module "management_cluster" {
   private_subnet_ids              = module.vpc.private_subnet_ids
   control_plane_subnet_ids        = module.vpc.eks_control_plane_subnet_ids
   cluster_security_group_id       = module.vpc.cluster_security_group_id
+  enable_network_policy           = var.enable_network_policy
   vpc_endpoints_security_group_id = module.vpc.vpc_endpoints_security_group_id
 
   worker_node_ami_id           = var.worker_node_ami_id

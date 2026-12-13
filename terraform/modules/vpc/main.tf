@@ -56,6 +56,19 @@ resource "aws_subnet" "private" {
   })
 }
 
+# Only explicitly configured load balancers use these subnets. The absence of
+# cluster and ELB role tags prevents node and load balancer autodiscovery.
+resource "aws_subnet" "load_balancer" {
+  count             = length(var.lb_subnet_cidrs)
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = var.lb_subnet_cidrs[count.index]
+  availability_zone = local.azs[count.index]
+
+  tags = merge(local.common_tags, {
+    Name = "${var.resource_name_base}-lb-${local.azs[count.index]}"
+  })
+}
+
 # EKS control plane network interfaces get their own subnets, so worker subnets
 # (private subnets, HCP slots) can change without touching the
 # cluster's network configuration. No kubernetes.io/cluster or ELB role tags:
@@ -210,5 +223,11 @@ resource "aws_route_table_association" "private" {
 resource "aws_route_table_association" "endpoint" {
   count          = length(local.endpoint_subnet_cidrs)
   subnet_id      = aws_subnet.endpoint[count.index].id
+  route_table_id = aws_route_table.private[count.index].id
+}
+
+resource "aws_route_table_association" "load_balancer" {
+  count          = length(var.lb_subnet_cidrs)
+  subnet_id      = aws_subnet.load_balancer[count.index].id
   route_table_id = aws_route_table.private[count.index].id
 }

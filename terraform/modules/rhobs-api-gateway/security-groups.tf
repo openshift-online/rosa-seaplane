@@ -27,8 +27,8 @@ resource "aws_vpc_security_group_egress_rule" "vpc_link_to_alb" {
   security_group_id            = aws_security_group.vpc_link.id
   description                  = "Allow traffic to RHOBS ALB"
   ip_protocol                  = "tcp"
-  from_port                    = 80
-  to_port                      = 80
+  from_port                    = local.backend_listener_port
+  to_port                      = local.backend_listener_port
   referenced_security_group_id = aws_security_group.alb.id
   tags                         = local.common_tags
 }
@@ -53,8 +53,8 @@ resource "aws_vpc_security_group_ingress_rule" "alb_from_vpc_link" {
   security_group_id            = aws_security_group.alb.id
   description                  = "Allow traffic from RHOBS VPC Link"
   ip_protocol                  = "tcp"
-  from_port                    = 80
-  to_port                      = 80
+  from_port                    = local.backend_listener_port
+  to_port                      = local.backend_listener_port
   referenced_security_group_id = aws_security_group.vpc_link.id
   tags                         = local.common_tags
 }

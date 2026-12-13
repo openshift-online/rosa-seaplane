@@ -622,3 +622,75 @@ variable "region_ou_path" {
     error_message = "region_ou_path must not be empty. Set via buildspec (scripts/buildspec/provision-infra-rc.sh) from SSM parameter /infra/<env>/<region>/ou-path or /infra/region-ou-path (legacy)."
   }
 }
+
+variable "enable_network_policy" {
+  description = "Enable Kubernetes NetworkPolicy enforcement in the EKS VPC CNI"
+  type        = bool
+  default     = true
+}
+
+variable "lb_subnet_cidrs" {
+  description = "Regional load balancer subnets, ordered by availability zone"
+  type        = list(string)
+  default     = ["10.0.205.0/26", "10.0.205.64/26", "10.0.205.128/26"]
+}
+
+variable "enable_api_gateway_mtls" {
+  description = "Replace the Platform API HTTP load balancer with TCP passthrough to its mTLS listener"
+  type        = bool
+  default     = false
+}
+
+variable "api_gateway_client_ca_arn" {
+  description = "Dedicated AWS Private CA for Platform API gateway client certificates"
+  type        = string
+  default     = null
+
+  validation {
+    condition = !var.enable_api_gateway_mtls || (
+      var.enable_network_policy && can(regex("^arn:[^:]+:acm-pca:[^:]+:[0-9]{12}:certificate-authority/", var.api_gateway_client_ca_arn))
+    )
+    error_message = "Platform API gateway mTLS requires NetworkPolicy enforcement and a dedicated AWS Private CA ARN."
+  }
+}
+
+variable "enable_rhobs_ingress_hardening" {
+  description = "Require HTTPS to the RHOBS ALB and restrict telemetry ingestion to management cluster roles"
+  type        = bool
+  default     = false
+}
+
+variable "rhobs_backend_certificate_arn" {
+  description = "Publicly trusted ACM certificate for the RHOBS ALB HTTPS listener"
+  type        = string
+  default     = null
+
+  validation {
+    condition = !var.enable_rhobs_ingress_hardening || (
+      var.enable_network_policy && can(regex("^arn:[^:]+:acm:[^:]+:[0-9]{12}:certificate/", var.rhobs_backend_certificate_arn))
+    )
+    error_message = "RHOBS ingress hardening requires NetworkPolicy enforcement and an ACM backend certificate ARN."
+  }
+}
+
+variable "rhobs_backend_server_name" {
+  description = "DNS name on the RHOBS ALB certificate used by the API Gateway HTTPS integration"
+  type        = string
+  default     = null
+
+  validation {
+    condition     = !var.enable_rhobs_ingress_hardening || can(regex("^[a-z0-9]([a-z0-9.-]*[a-z0-9])?[.][a-z][a-z0-9-]*$", var.rhobs_backend_server_name))
+    error_message = "RHOBS ingress hardening requires a DNS name from the ACM backend certificate."
+  }
+}
+
+variable "api_gateway_admin_role_name" {
+  description = "IAM role authorized to edit regional REST API integrations and request gateway client certificates"
+  type        = string
+  default     = "rosa-seaplane-account-admin"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_+=,.@-]{1,64}$", var.api_gateway_admin_role_name))
+    error_message = "Supply the IAM role name used by the regional Terraform pipeline."
+  }
+}

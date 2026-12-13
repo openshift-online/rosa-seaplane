@@ -64,6 +64,9 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     enable_bastion enable_cloudtrail enable_pagerduty pagerduty_escalation_policy_id \
     enable_rate_limit_redis seaplane_db_instance_class seaplane_db_deletion_protection \
     zoa_dynamodb_deletion_protection \
+    enable_network_policy lb_subnet_cidrs enable_api_gateway_mtls api_gateway_client_ca_arn \
+    api_gateway_admin_role_name \
+    enable_rhobs_ingress_hardening rhobs_backend_certificate_arn rhobs_backend_server_name \
     seaplane_db_skip_final_snapshot seaplane_db_performance_insights_enabled \
     seaplane_db_monitoring_interval enable_api_custom_domain zone_shard_count \
     enable_sns_alerting enable_sre_tools_gateway enable_sre_public_access \

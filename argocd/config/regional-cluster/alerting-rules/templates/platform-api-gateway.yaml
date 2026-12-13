@@ -1,0 +1,39 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-api-gateway
+  namespace: thanos
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app.kubernetes.io/name: alerting-rules
+    app.kubernetes.io/managed-by: Helm
+    operator.thanos.io/prometheus-rule: "true"
+spec:
+  groups:
+    - name: platform-api-gateway
+      rules:
+        - alert: PlatformAPIBackendCertificateExpiring
+          expr: |
+            min by (cluster) (
+              certmanager_certificate_expiration_timestamp_seconds{name="platform-api-backend", namespace="platform-api", cluster="{{ .Values.global.cluster_name }}"}
+              or
+              certmanager_certificate_expiration_timestamp_seconds{name="platform-api-backend", exported_namespace="platform-api", cluster="{{ .Values.global.cluster_name }}"}
+            ) - time() < 14 * 24 * 60 * 60
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Platform API backend TLS certificate expires within 14 days"
+            description: "Check cert-manager renewal of the platform-api-backend Certificate in the platform-api namespace."
+        - alert: PlatformAPIGatewayTLSHandshakeFailures
+          expr: |
+            sum by (cluster) (
+              rate(platform_api_tls_handshake_failures_total{cluster="{{ .Values.global.cluster_name }}"}[5m])
+            ) > 0.1
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Platform API gateway TLS handshakes are failing"
+            description: "More than six handshakes per minute are failing. Check the API Gateway client certificate and the Platform API certificate and client CA."
