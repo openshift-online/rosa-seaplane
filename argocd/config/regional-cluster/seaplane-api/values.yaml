@@ -23,7 +23,7 @@ seaplane-api:
     image:
       registry: ""
       repository: rosa-seaplane-api
-      tag: "f477293e8136388184ff0ea3ccbda7904c20907e@sha256:30e22062062dfda7580835290251413ee724c9136dac7c6f942b801ae5929a47"
+      tag: "523e07976c84b4b8c6e62f3f456b837b87f17b15@sha256:cfac1cd08a47fb06dd78f2cc48ed8e06fd3a687a0a7c533197bcaeab68829867"
       pullPolicy: Always
 
     # Application arguments
