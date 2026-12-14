@@ -43,6 +43,8 @@ tests:
         values: "0+1x20"
       - series: 'vector_component_errors_total{component_id="loki",cluster="shared-sink",cluster_type="regional-cluster"}'
         values: "0+1x20"
+      - series: 'vector_component_errors_total{component_id="loki",cluster="logging-disabled",cluster_type="management-cluster"}'
+        values: "0+1x20"
       - series: 'vector_component_discarded_events_total{component_id="network_policy_decisions",intentional="true",cluster="diagnostics",cluster_type="regional-cluster"}'
         values: "0+1x20"
     alert_rule_test:
@@ -57,3 +59,10 @@ tests:
             exp_annotations:
               summary: Vector reports errors reading or parsing VPC CNI policy decision logs
               runbook: Check the Vector file source and decision transform for the affected cluster. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+      - eval_time: 8m
+        alertname: VectorLokiSinkErrors
+        exp_alerts:
+          - exp_labels: {cluster: shared-sink, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: Vector reports errors in the shared Loki sink
+              runbook: Check Vector sink errors and buffering for the affected cluster. Verify Loki ingestion and, for management clusters, the log forwarding path to the regional cluster.

@@ -64,4 +64,15 @@ spec:
           annotations:
             summary: Vector reports errors reading or parsing VPC CNI policy decision logs
             runbook: Check the Vector file source and decision transform for the affected cluster. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+        - alert: VectorLokiSinkErrors
+          expr: |
+            sum by (cluster, cluster_type) (
+              increase(vector_component_errors_total{component_id="loki",cluster_type=~"{{ $clusterTypes }}"}[10m])
+            ) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Vector reports errors in the shared Loki sink
+            runbook: Check Vector sink errors and buffering for the affected cluster. Verify Loki ingestion and, for management clusters, the log forwarding path to the regional cluster.
 {{- end }}
