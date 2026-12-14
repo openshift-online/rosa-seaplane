@@ -11,6 +11,10 @@ uv run scripts/test_render.py
 python3 -m unittest discover -s scripts -p 'test_authz_shell.py'
 
 echo ""
+echo "=== Running API Gateway account ownership tests ==="
+uv run scripts/test_api_gateway_account_ownership.py
+
+echo ""
 echo "=== Running promtool rule tests ==="
 ./ci/promtool-test.sh
 
