@@ -33,6 +33,7 @@ from render import (
     discover_regions,
     load_yaml,
     main,
+    render_file,
     resolve_templates,
     scan_annotations,
     scan_template_variables,
@@ -3784,6 +3785,31 @@ fi
 
         assert "FAILED" in result.stdout
         assert "AccessDeniedException" in result.stderr
+
+
+def test_policy_log_collection_follows_cluster_type(tmp_path):
+    options = {
+        "application_values": {"vector": {"resources": {"requests": {"cpu": "100m"}}}},
+        "environment": "ephemeral",
+        "aws_region": "us-east-1",
+        "regional_cluster": {"vpc_cni_network_policy": {"decision_logs": False}},
+        "management_cluster_defaults": {"vpc_cni_network_policy": {"decision_logs": True}},
+    }
+    output = tmp_path / "values.yaml"
+    render_file(REAL_TEMPLATES_DIR, "argocd-values.yaml", {**options, "cluster_type": "management-cluster"}, output)
+    mc = yaml.safe_load(output.read_text())
+    vector = mc["vector"]
+    assert vector["resources"]["requests"]["cpu"] == "100m"
+    assert vector["customConfig"]["sources"]["network_policy_events"]["type"] == "file"
+    assert "networkPolicy" not in mc
+
+    render_file(REAL_TEMPLATES_DIR, "argocd-values.yaml", {**options, "cluster_type": "regional-cluster"}, output)
+    rc = yaml.safe_load(output.read_text())
+    assert "customConfig" not in rc["vector"]
+    assert rc["networkPolicy"] == {
+        "regionalDecisionLogs": False,
+        "managementDecisionLogs": True,
+    }
 
 
 if __name__ == "__main__":

@@ -1,0 +1,51 @@
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="kube-system",daemonset="aws-node",cluster="canary",cluster_type="regional-cluster"}'
+        values: "2+0x20"
+      - series: 'kube_daemonset_status_number_ready{namespace="kube-system",daemonset="aws-node",cluster="canary",cluster_type="regional-cluster"}'
+        values: "1+0x12 2+0x7"
+      - series: 'kube_pod_container_status_ready{namespace="kube-system",pod="aws-node-a",container="aws-eks-nodeagent",cluster="canary",cluster_type="regional-cluster"}'
+        values: "1+0x20"
+      - series: 'kube_pod_container_status_ready{namespace="kube-system",pod="aws-node-b",container="aws-eks-nodeagent",cluster="canary",cluster_type="regional-cluster"}'
+        values: "0+0x12 1+0x7"
+      - series: 'kube_daemonset_status_desired_number_scheduled{namespace="kube-system",daemonset="aws-node",cluster="other",cluster_type="management-cluster"}'
+        values: "2+0x20"
+      - series: 'kube_node_info{cluster="missing",cluster_type="regional-cluster",node="a"}'
+        values: "1+0x20"
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: VPCNetworkPolicyAgentUnavailable
+        exp_alerts:
+          - exp_labels: {cluster: canary, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: AWS VPC CNI is missing or has unready agents
+              runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
+          - exp_labels: {cluster: missing, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: AWS VPC CNI is missing or has unready agents
+              runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
+      - eval_time: 15m
+        alertname: VPCNetworkPolicyAgentUnavailable
+        exp_alerts:
+          - exp_labels: {cluster: missing, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: AWS VPC CNI is missing or has unready agents
+              runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
+  - interval: 1m
+    input_series:
+      - series: 'vector_component_errors_total{component_id="loki",cluster="canary",cluster_type="regional-cluster"}'
+        values: "0+1x20"
+      - series: 'vector_component_errors_total{component_id="other",cluster="unrelated",cluster_type="regional-cluster"}'
+        values: "0+1x20"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: VPCNetworkPolicyDecisionLogDeliveryErrors
+        exp_alerts:
+          - exp_labels: {cluster: canary, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: Vector reports errors in the policy decision log delivery path
+              runbook: Check the log file, Vector buffer and Loki ingestion. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.

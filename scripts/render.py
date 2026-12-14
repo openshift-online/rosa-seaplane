@@ -223,6 +223,7 @@ def render_template(template_path: Path, context: dict[str, Any]) -> str:
     """Render a Jinja2 template file with context."""
     env = _make_jinja_env()
     env.filters["toyaml"] = _toyaml
+    env.filters["mergeyaml"] = lambda base, overlay: deep_merge(base, yaml.safe_load(overlay))
     rendered = env.from_string(template_path.read_text()).render(context)
     if _UNDEFINED_SENTINEL in rendered:
         raise ValueError(

@@ -622,3 +622,15 @@ variable "region_ou_path" {
     error_message = "region_ou_path must not be empty. Set via buildspec (scripts/buildspec/provision-infra-rc.sh) from SSM parameter /infra/<env>/<region>/ou-path or /infra/region-ou-path (legacy)."
   }
 }
+
+variable "vpc_cni_network_policy" {
+  description = "VPC CNI policy enforcement, startup mode, decision logs and optional EKS add-on version pin."
+  type = object({
+    enabled       = optional(bool, false)
+    mode          = optional(string, "standard")
+    decision_logs = optional(bool, false)
+    addon_version = optional(string)
+  })
+  default  = {}
+  nullable = false
+}

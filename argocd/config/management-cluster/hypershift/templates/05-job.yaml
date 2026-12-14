@@ -46,6 +46,34 @@ spec:
         - /bin/sh
         - -c
         - |
+          set -eu
+
+          # Kubelet sets this from the live default/kubernetes Service's primary
+          # ClusterIP even when enableServiceLinks is false. This chart runs on
+          # IPv4 EKS. Check DNS and TLS against that same Service before using it.
+          _CA=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+          _TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+          _API="https://kubernetes.default.svc"
+          _SERVICE_IP=${KUBERNETES_SERVICE_HOST:-}
+          if ! printf '%s\n' "$_SERVICE_IP" | awk -F . '
+            NR == 1 && NF == 4 {
+              valid = 1
+              for (i = 1; i <= 4; i++)
+                if ($i !~ /^(0|[1-9][0-9]?[0-9]?)$/ || $i > 255) valid = 0
+            }
+            END { exit !(NR == 1 && valid && $0 != "0.0.0.0") }
+          '; then
+            echo "Missing or invalid Kubernetes API Service IPv4 address" >&2
+            exit 1
+          fi
+          if ! _SERVICE_REMOTE=$(curl -4fsS --noproxy '*' --cacert "$_CA" \
+            --connect-timeout 5 --max-time 20 -H "Authorization: Bearer $_TOKEN" \
+            -o /dev/null -w '%{remote_ip} %{http_code}' "${_API}/api/v1/namespaces/default/services/kubernetes") \
+            || [ "$_SERVICE_REMOTE" != "$_SERVICE_IP 200" ]; then
+            echo "Could not verify the Kubernetes API Service IPv4 address" >&2
+            exit 1
+          fi
+
           mkdir -p /tmp/aws
 
           # Private platform creds — Pod Identity provides MC-account credentials
@@ -74,24 +102,21 @@ spec:
             --private-platform AWS \
             --aws-private-creds /tmp/aws/private-creds \
             --aws-private-region {{ .Values.hypershift.region }} \
-            --oidc-storage-provider-s3-bucket-name $(OIDC_BUCKET_NAME) \
-            --oidc-storage-provider-s3-region $(OIDC_BUCKET_REGION) \
+            --oidc-storage-provider-s3-bucket-name "${OIDC_BUCKET_NAME}" \
+            --oidc-storage-provider-s3-region "${OIDC_BUCKET_REGION}" \
             --oidc-storage-provider-s3-credentials /tmp/aws/oidc-creds \
             --external-dns-provider aws \
             --external-dns-domain-filter {{ .Values.hypershift.externalDns.domain }} \
             --external-dns-secret external-dns \
             --external-dns-image {{ .Values.hypershift.externalDns.image }} \
             --external-dns-txt-owner-id {{ .Values.global.cluster_name }} \
-            --hcp-egress-block-cidrs {{ .Values.hypershift.hcpEgressBlockCidr }} \
+            --hcp-egress-block-cidrs {{ .Values.hypershift.hcpEgressBlockCidr | quote }} \
+            --hcp-egress-block-cidrs "${_SERVICE_IP}/32"
 
           # TODO(hypershift): Upstream --aws-assume-role + Pod Identity support
           # to hypershift install CLI, then replace this post-install patch
           # with native flags.
           if [ -n "${DNS_ZONE_OPERATOR_ROLE_ARN:-}" ]; then
-            _CA=/var/run/secrets/kubernetes.io/serviceaccount/ca.crt
-            _TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
-            _API="https://kubernetes.default.svc"
-
             # Idempotent: only add --aws-assume-role if the install job re-runs
             # and the arg is not already present, so re-syncs don't duplicate it.
             _HAS_ARG=$(curl -sf --cacert "$_CA" -H "Authorization: Bearer $_TOKEN" \

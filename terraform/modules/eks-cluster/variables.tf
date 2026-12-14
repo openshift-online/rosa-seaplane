@@ -84,3 +84,33 @@ variable "hcp_slot_subnet_arns" {
   type        = map(list(string))
   default     = {}
 }
+
+variable "vpc_cni_network_policy" {
+  description = "VPC CNI policy enforcement, startup mode, decision logs and optional EKS add-on version pin."
+  type = object({
+    enabled       = optional(bool, false)
+    mode          = optional(string, "standard")
+    decision_logs = optional(bool, false)
+    addon_version = optional(string)
+  })
+  default  = {}
+  nullable = false
+
+  validation {
+    condition     = contains(["standard", "strict"], var.vpc_cni_network_policy.mode)
+    error_message = "VPC CNI NetworkPolicy mode must be standard or strict."
+  }
+
+  validation {
+    condition     = var.vpc_cni_network_policy.enabled || (var.vpc_cni_network_policy.mode == "standard" && !var.vpc_cni_network_policy.decision_logs)
+    error_message = "Strict mode and decision logging require VPC CNI NetworkPolicy enforcement."
+  }
+
+  validation {
+    condition = (
+      (!var.vpc_cni_network_policy.enabled && var.vpc_cni_network_policy.addon_version == null) ||
+      can(regex("^v[0-9]+[.][0-9]+[.][0-9]+-eksbuild[.][0-9]+$", var.vpc_cni_network_policy.addon_version))
+    )
+    error_message = "VPC CNI NetworkPolicy enforcement requires an explicit EKS add-on version (vX.Y.Z-eksbuild.N)."
+  }
+}

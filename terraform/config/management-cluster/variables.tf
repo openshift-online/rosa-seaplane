@@ -322,3 +322,15 @@ variable "eph_prefix" {
   default     = ""
 }
 
+
+variable "vpc_cni_network_policy" {
+  description = "VPC CNI policy enforcement, startup mode, decision logs and optional EKS add-on version pin."
+  type = object({
+    enabled       = optional(bool, false)
+    mode          = optional(string, "standard")
+    decision_logs = optional(bool, false)
+    addon_version = optional(string)
+  })
+  default  = {}
+  nullable = false
+}

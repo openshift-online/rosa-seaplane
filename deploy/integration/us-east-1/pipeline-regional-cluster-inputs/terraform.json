@@ -53,6 +53,12 @@
   "zoa_lambda_access_concurrency": 10,
   "zoa_access_trusted_assumer_role_names": ["OrganizationAccountAccessRole"],
   "zoa_access_trusted_assumer_role_name_suffixes": ["rosa-seaplane-zoa-operator-int"],
+  "vpc_cni_network_policy": {
+    "enabled": false,
+    "mode": "standard",
+    "decision_logs": false,
+    "addon_version": null
+  },
   "worker_node_ami_id": "ami-021c3e6039b24a779",
   "worker_node_root_volume_size": 50,
   "management_clusters_info": [{"account_id": "ssm:///infra/us-east-1/mc01/account_id", "id": "mc01"}]

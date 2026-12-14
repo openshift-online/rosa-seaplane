@@ -103,6 +103,19 @@ worker_node_ami:
 worker_node_root_volume_size: 50
 
 regional_cluster:
+  vpc_cni_network_policy:
+    # @doc regional_cluster.vpc_cni_network_policy.enabled Enable AWS VPC CNI NetworkPolicy enforcement.
+    # @used-by regional_cluster.vpc_cni_network_policy.enabled pipeline-regional-cluster-inputs/terraform.json.j2
+    enabled: false
+    # @doc regional_cluster.vpc_cni_network_policy.mode Policy mode for new pods. Use standard for the first canary. Strict requires enforcement and validated dependencies.
+    # @used-by regional_cluster.vpc_cni_network_policy.mode pipeline-regional-cluster-inputs/terraform.json.j2
+    mode: standard
+    # @doc regional_cluster.vpc_cni_network_policy.decision_logs Write policy decisions to the node agent log. Requires enforcement.
+    # @used-by regional_cluster.vpc_cni_network_policy.decision_logs pipeline-regional-cluster-inputs/terraform.json.j2
+    decision_logs: false
+    # @doc regional_cluster.vpc_cni_network_policy.addon_version Exact EKS VPC CNI build. Required with enforcement; null leaves version selection unchanged.
+    # @used-by regional_cluster.vpc_cni_network_policy.addon_version pipeline-regional-cluster-inputs/terraform.json.j2
+    addon_version: null
   # @doc regional_cluster.authz_tables Same-account regional authz table names, <deployment_name>-authz-*, created by RC terraform. Null creates no tables and leaves API IAM disabled; Helm rejects it.
   # @used-by regional_cluster.authz_tables _context
   # @used-by regional_cluster.authz_tables pipeline-regional-cluster-inputs/terraform.json.j2
@@ -229,6 +242,19 @@ regional_cluster:
   zoa_lambda_access_concurrency: 10
 
 management_cluster_defaults:
+  vpc_cni_network_policy:
+    # @doc management_cluster_defaults.vpc_cni_network_policy.enabled Enable AWS VPC CNI NetworkPolicy enforcement.
+    # @used-by management_cluster_defaults.vpc_cni_network_policy.enabled pipeline-management-cluster-inputs/terraform.json.j2
+    enabled: false
+    # @doc management_cluster_defaults.vpc_cni_network_policy.mode Policy mode for new pods. Use standard for the first canary. Strict requires enforcement and validated dependencies.
+    # @used-by management_cluster_defaults.vpc_cni_network_policy.mode pipeline-management-cluster-inputs/terraform.json.j2
+    mode: standard
+    # @doc management_cluster_defaults.vpc_cni_network_policy.decision_logs Write policy decisions to the node agent log. Requires enforcement.
+    # @used-by management_cluster_defaults.vpc_cni_network_policy.decision_logs pipeline-management-cluster-inputs/terraform.json.j2
+    decision_logs: false
+    # @doc management_cluster_defaults.vpc_cni_network_policy.addon_version Exact EKS VPC CNI build. Required with enforcement; null leaves version selection unchanged.
+    # @used-by management_cluster_defaults.vpc_cni_network_policy.addon_version pipeline-management-cluster-inputs/terraform.json.j2
+    addon_version: null
   # @doc management_cluster_defaults.enable_bastion Default enable bastion for management clusters.
   # @used-by management_cluster_defaults.enable_bastion _context
   # @used-by management_cluster_defaults.enable_bastion pipeline-management-cluster-inputs/terraform.json.j2

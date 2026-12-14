@@ -1,0 +1,252 @@
+#!/usr/bin/env bash
+# Synthetic egress policy transition on private, disposable EKS clusters.
+set -euo pipefail
+
+fail() { echo "Network isolation: $*" >&2; exit 1; }
+
+[[ ${CLUSTER_PREFIX:-} =~ ^eph-[a-f0-9]{6,12}-$ ]] || fail "ephemeral cluster prefix required"
+image=public.ecr.aws/docker/library/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+port=8080
+
+run_cluster() (
+    local cluster_type="$1" config="$2" mode="$3"
+    local namespace="" cluster arn actual expected profile region kube=(kubectl --kubeconfig "$config" --request-timeout=12s)
+    local target_ip probe_ip start probe_exit
+    [[ -r "$config" ]] || fail "$cluster_type requires a private runner kubeconfig"
+    [[ "$mode" == off || "$mode" == standard || "$mode" == strict ]] || fail "$cluster_type has invalid expected mode"
+    arn=$("${kube[@]}" config view --minify -o jsonpath='{.contexts[0].context.cluster}')
+    cluster=${arn##*/}
+    [[ "$arn" == arn:*:eks:*:cluster/"$CLUSTER_PREFIX"* ]] || fail "$cluster_type kubeconfig must name this ephemeral EKS cluster"
+    region=${AWS_REGION:-us-east-1}
+    if [[ "$cluster_type" == RC ]]; then
+        profile=${RC_AWS_PROFILE:-rrp-rc}
+        [[ "$cluster" != *-mc[0-9][0-9] ]] || fail "RC kubeconfig identifies a management cluster"
+    else
+        profile=${MC_AWS_PROFILE:-rrp-mc}
+        [[ "$cluster" == *-mc[0-9][0-9] ]] || fail "MC kubeconfig must identify a management cluster"
+    fi
+
+    actual=$("${kube[@]}" config view --minify --flatten --raw -o json | jq -ce '.clusters[0].cluster') ||
+        fail "$cluster_type kubeconfig could not be read"
+    expected=$(aws eks describe-cluster --region "$region" --profile "$profile" --name "$cluster" --output json 2>/dev/null) ||
+        fail "$cluster_type could not verify disposable EKS identity"
+    jq -e --arg arn "$arn" --argjson actual "$actual" '
+      .cluster.arn == $arn and .cluster.endpoint == $actual.server and
+      .cluster.resourcesVpcConfig.endpointPrivateAccess and (.cluster.resourcesVpcConfig.endpointPublicAccess | not) and
+      ($actual."insecure-skip-tls-verify" | not) and
+      .cluster.certificateAuthority.data == $actual."certificate-authority-data"
+    ' <<< "$expected" >/dev/null || fail "$cluster_type kubeconfig does not match the disposable EKS endpoint and CA"
+
+    "${kube[@]}" -n kube-system get ds aws-node -o json | jq -e --arg mode "$mode" '
+        .status.desiredNumberScheduled as $desired |
+        $desired > 0 and .status.numberReady == $desired and .status.updatedNumberScheduled == $desired and
+        .status.observedGeneration == .metadata.generation and
+        ([.spec.template.spec.containers[] | .args[]?] as $args |
+          if $mode == "off" then
+            all($args[]; . != "--enable-network-policy=true")
+          else
+            ($args | index("--enable-network-policy=true")) != null and
+            ($args | index("--enable-policy-event-logs=true")) != null
+          end) and
+        ($mode == "off" or any(.spec.template.spec.containers[];
+          .name == "aws-node" and any(.env[]?; .name == "NETWORK_POLICY_ENFORCING_MODE" and .value == $mode)))
+    ' >/dev/null || fail "$cluster_type aws-node is unhealthy or does not match expected mode and logging"
+
+    if [[ "$mode" != off ]]; then
+        local rhobs_pattern="^https://[a-z0-9]+[.]execute-api[.]${region}[.]amazonaws[.]com/prod/?$"
+        [[ "${RHOBS_API_URL:-}" =~ $rhobs_pattern ]] || fail "$cluster_type requires the Seaplane policy log query path"
+        if [[ -n "${SHARED_DIR:-}" ]]; then
+            local trusted_rhobs
+            trusted_rhobs=$(jq -er '.rhobs_api_url.value' "${SHARED_DIR}/regional-terraform-outputs.json") ||
+                fail "$cluster_type missing provisioned RHOBS endpoint"
+            [[ "${RHOBS_API_URL%/}" == "${trusted_rhobs%/}" ]] ||
+                fail "$cluster_type policy log URL differs from provisioned RHOBS endpoint"
+        fi
+    fi
+
+    cleanup() {
+        if [[ -n "$namespace" ]]; then
+            "${kube[@]}" --request-timeout=100s delete namespace "$namespace" --timeout=90s >/dev/null ||
+                fail "$cluster_type fixture cleanup failed"
+        fi
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    namespace=$("${kube[@]}" create -f - -o jsonpath='{.metadata.name}' <<'EOF'
+apiVersion: v1
+kind: Namespace
+metadata:
+  generateName: network-isolation-e2e-
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+EOF
+    )
+    local fixture=("${kube[@]}" -n "$namespace")
+
+    deployment() {
+        local role="$1" command='exec sleep 3600'
+        if [[ "$role" == target ]]; then
+            command="printf fixture > /tmp/index.html; exec httpd -f -p $port -h /tmp"
+        fi
+        "${fixture[@]}" create -f - >/dev/null <<EOF
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: $role
+spec:
+  selector:
+    matchLabels: {network-isolation-e2e: $role}
+  template:
+    metadata:
+      labels: {network-isolation-e2e: $role}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 65534
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: fixture
+        image: $image
+        command: ["/bin/sh", "-ec", "$command"]
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: ["ALL"]}
+        resources:
+          requests: {cpu: 10m, memory: 8Mi}
+          limits: {cpu: 100m, memory: 32Mi}
+EOF
+    }
+
+    local role
+    "${fixture[@]}" create -f - >/dev/null <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: target-ingress
+spec:
+  podSelector:
+    matchLabels: {network-isolation-e2e: target}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchExpressions:
+        - {key: network-isolation-e2e, operator: In, values: [probe, control]}
+    ports:
+    - {protocol: TCP, port: $port}
+EOF
+    local allow='[{"to":[{"podSelector":{"matchLabels":{"network-isolation-e2e":"target"}}}],"ports":[{"protocol":"TCP","port":8080}]}]'
+    egress() {
+        "${fixture[@]}" apply -f - >/dev/null <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: $1-egress
+spec:
+  podSelector:
+    matchLabels: {network-isolation-e2e: $1}
+  policyTypes: [Egress]
+  egress: $2
+EOF
+    }
+    egress control "$allow"
+    egress probe "$allow"
+    for role in probe control target; do
+        deployment "$role"
+    done
+    for role in probe control target; do
+        "${fixture[@]}" --request-timeout=130s rollout status "deployment/$role" --timeout=120s >/dev/null ||
+            fail "$cluster_type fixture failed to roll out"
+    done
+    pod_ip() {
+        "${fixture[@]}" get pod -l "network-isolation-e2e=$1" -o json | jq -er '
+          .items | select(length == 1) | .[0] |
+          select(.status.phase == "Running") | .status.podIP | select(test("^[0-9]+([.][0-9]+){3}$"))'
+    }
+    target_ip=$(pod_ip target) || fail "$cluster_type missing a single live fixture target"
+    probe_ip=$(pod_ip probe) || fail "$cluster_type missing a single live fixture probe"
+
+    connect() {
+        "${fixture[@]}" exec "deployment/$1" -- wget -q -O- -T 2 "http://$target_ip:$port/" 2>/dev/null |
+            grep -qx fixture
+    }
+    wait_for_allow() {
+        local attempt
+        for ((attempt=0; attempt<25; attempt++)); do
+            if connect "$1"; then return 0; fi
+            sleep 2
+        done
+        fail "$cluster_type $1 did not reach the live fixture"
+    }
+
+    wait_for_allow probe
+    wait_for_allow control
+    start=$(python3 -c 'from time import time_ns; print(time_ns())')
+    egress probe '[]'
+    if [[ "$mode" == off ]]; then
+        connect probe && connect control || fail "$cluster_type baseline is inconclusive"
+        echo "$cluster_type FIXTURE-BASELINE PASS"
+    else
+        local observed=false attempt control_pid
+        for ((attempt=0; attempt<25; attempt++)); do
+            if "${fixture[@]}" get policyendpoints.networking.k8s.aws -o json | jq -e --arg ip "$probe_ip" '
+                any(.items[].spec; .policyRef.name == "probe-egress" and
+                    ((.podIsolation // []) | index("Egress")) != null and
+                    ((.egress // []) | length) == 0 and
+                    any(.podSelectorEndpoints[]?; .podIP == $ip))
+            ' >/dev/null; then observed=true; break; fi
+            sleep 2
+        done
+        [[ "$observed" == true ]] || fail "$cluster_type agent did not resolve the fixture egress policy"
+
+        # The control connects to the same live target during each attempted denial.
+        observed=false
+        for ((attempt=0; attempt<25; attempt++)); do
+            connect control &
+            control_pid=$!
+            probe_exit=0
+            connect probe || probe_exit=$?
+            wait "$control_pid" || fail "$cluster_type fixture control failed"
+            if [[ "$probe_exit" != 0 ]]; then observed=true; break; fi
+            sleep 2
+        done
+        [[ "$observed" == true ]] || fail "$cluster_type selected source still reaches the fixture"
+        "${fixture[@]}" exec deployment/probe -- true >/dev/null || fail "$cluster_type probe is unhealthy"
+
+        # Scope the private query to this run's cluster, addresses, port and time.
+        # Successful exit requires log delivery from the policy layer, not a timeout alone.
+        decision() {
+            local verdict="$1" origin="$2" query escaped result
+            query="{cluster_name=\"$cluster\", container=\"aws-network-policy-agent\"} | json | evidence_source=\"vpc-cni-host-file\" | direction=\"egress\" | source_ip=\"$origin\" | destination_ip=\"$target_ip\" | destination_port=\"$port\" | verdict=\"$verdict\""
+            escaped=$(jq -rn --arg q "$query" '$q | @uri')
+            result=$(AWS_PROFILE="${RC_AWS_PROFILE:-rrp-rc}" awscurl --service execute-api \
+                --region "${AWS_REGION:-us-east-1}" --fail-with-body \
+                "${RHOBS_API_URL%/}/loki/api/v1/query_range?query=$escaped&start=$start&limit=1" 2>/dev/null) || return 1
+            jq -e '.status == "success" and any(.data.result[]?; .values | length > 0)' <<< "$result" >/dev/null
+        }
+        local control_ip
+        control_ip=$(pod_ip control) || fail "$cluster_type missing a single live fixture control"
+        observed=false
+        for ((attempt=0; attempt<15; attempt++)); do
+            connect control || fail "$cluster_type fixture control failed"
+            if decision DENY "$probe_ip" && decision ACCEPT "$control_ip"; then observed=true; break; fi
+            sleep 4
+        done
+        [[ "$observed" == true ]] || fail "$cluster_type missing correlated ACCEPT or DENY evidence"
+        [[ "$(pod_ip target)" == "$target_ip" && "$(pod_ip probe)" == "$probe_ip" ]] ||
+            fail "$cluster_type fixture endpoints changed"
+        echo "$cluster_type FIXTURE-ENFORCEMENT PASS ($mode)"
+    fi
+    egress probe "$allow"
+    wait_for_allow probe
+    "${fixture[@]}" rollout restart deployment/probe >/dev/null
+    "${fixture[@]}" --request-timeout=130s rollout status deployment/probe --timeout=120s >/dev/null ||
+        fail "$cluster_type fixture probe did not restart"
+    wait_for_allow probe
+    echo "$cluster_type FIXTURE-RESTORED PASS"
+)
+
+run_cluster RC "${E2E_RC_KUBECONFIG:-}" "${E2E_RC_NETWORK_POLICY_MODE:-off}"
+run_cluster MC "${E2E_MC_KUBECONFIG:-}" "${E2E_MC_NETWORK_POLICY_MODE:-off}"

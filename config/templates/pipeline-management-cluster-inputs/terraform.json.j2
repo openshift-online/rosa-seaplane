@@ -21,6 +21,12 @@
   "zoa_lambda_api_concurrency": {{ regional_cluster.zoa_lambda_api_concurrency | tojson }},
   "zoa_lambda_worker_concurrency": {{ regional_cluster.zoa_lambda_worker_concurrency | tojson }},
   "zoa_deployment_name": {{ deployment_name | tojson }},
+  "vpc_cni_network_policy": {
+    "enabled": {{ management_cluster_defaults.vpc_cni_network_policy.enabled | default(false) | tojson }},
+    "mode": {{ management_cluster_defaults.vpc_cni_network_policy.mode | default('standard') | tojson }},
+    "decision_logs": {{ management_cluster_defaults.vpc_cni_network_policy.decision_logs | default(false) | tojson }},
+    "addon_version": {{ management_cluster_defaults.vpc_cni_network_policy.addon_version | default(none) | tojson }}
+  },
   "worker_node_ami_id": {% if worker_node_ami %}{{ worker_node_ami.id | tojson }}{% else %}""{% endif %},
   "worker_node_root_volume_size": {{ worker_node_root_volume_size | tojson }},
   "hcp_slot_count": {{ management_cluster_defaults.hcp_slot_count | tojson }}

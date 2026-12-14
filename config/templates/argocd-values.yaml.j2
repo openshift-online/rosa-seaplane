@@ -5,4 +5,49 @@
 # Environment: {{ environment }}
 # Region: {{ aws_region }}
 
+{%- set _regional = (regional_cluster | default({})).get('vpc_cni_network_policy', {}) %}
+{%- set _management = (management_cluster_defaults | default({})).get('vpc_cni_network_policy', {}) %}
+{%- set _policy = _regional if cluster_type == 'regional-cluster' else _management %}
+{%- set _render_alerts = cluster_type == 'regional-cluster' and (_regional.get('decision_logs') or _management.get('decision_logs')) %}
+{%- if _policy.get('decision_logs') or _render_alerts %}
+{%- set _network_policy_values %}
+{% if _policy.get('decision_logs') %}
+# Vector already mounts /var/log read-only on each node.
+vector:
+  customConfig:
+    sources:
+      network_policy_events:
+        type: file
+        include: ["/var/log/aws-routed-eni/network-policy-agent.log"]
+        read_from: end
+    transforms:
+      network_policy_decisions:
+        type: remap
+        inputs: [network_policy_events]
+        drop_on_abort: true
+        drop_on_error: true
+        source: |
+          log = parse_json!(.message)
+          flow, err = parse_regex(string!(log.msg), r'^Flow Info: Src IP: (?P<source_ip>\S+) Src Port: (?P<source_port>[0-9]+) Dest IP: (?P<destination_ip>\S+) Dest Port: (?P<destination_port>[0-9]+) Proto:? (?P<protocol>\S+) Verdict:? (?P<verdict>ACCEPT|DENY) Direction:? (?P<direction>ingress|egress)(?:,| |$)')
+          if err != null { abort }
+          # Retain only the decision and fields used to correlate it in the private Loki backend.
+          event_time = parse_timestamp!(string!(log.ts), format: "%+")
+          node = get_env_var!("VECTOR_SELF_NODE_NAME")
+          . = flow
+          .timestamp = event_time
+          .node = node
+          .evidence_source = "vpc-cni-host-file"
+          .kubernetes = {"pod_namespace": "kube-system", "pod_name": "aws-node-" + node, "container_name": "aws-network-policy-agent"}
+      add_cluster_metadata:
+        inputs: [parse_json, network_policy_decisions]
+{% endif %}
+{% if _render_alerts %}
+networkPolicy:
+  regionalDecisionLogs: {{ _regional.get('decision_logs', false) | tojson }}
+  managementDecisionLogs: {{ _management.get('decision_logs', false) | tojson }}
+{% endif %}
+{%- endset %}
+{%- set application_values = application_values | mergeyaml(_network_policy_values) %}
+{%- endif %}
+
 {{ application_values | toyaml }}

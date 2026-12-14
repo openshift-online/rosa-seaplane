@@ -9,6 +9,9 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 echo "=== Running render.py unit tests ==="
 uv run scripts/test_render.py
 python3 -m unittest discover -s scripts -p 'test_authz_shell.py'
+uv run --with 'PyYAML>=6.0' python -m unittest discover -s scripts -p 'test_network_policies.py'
+uv run scripts/check_network_policies.py
+
 
 echo ""
 echo "=== Running API Gateway account ownership tests ==="

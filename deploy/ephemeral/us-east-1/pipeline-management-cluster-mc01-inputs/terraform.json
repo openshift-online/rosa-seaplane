@@ -21,6 +21,12 @@
   "zoa_lambda_api_concurrency": -1,
   "zoa_lambda_worker_concurrency": -1,
   "zoa_deployment_name": "us-east-1",
+  "vpc_cni_network_policy": {
+    "enabled": false,
+    "mode": "standard",
+    "decision_logs": false,
+    "addon_version": null
+  },
   "worker_node_ami_id": "ami-021c3e6039b24a779",
   "worker_node_root_volume_size": 50,
   "hcp_slot_count": 4,

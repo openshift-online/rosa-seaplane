@@ -124,6 +124,10 @@ else
     echo "WARNING: no ${CREDS_DIR}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
 fi
 
+if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
+    "${REPO_ROOT}/ci/e2e/network-isolation/run"
+fi
+
 E2E_REF="${E2E_REF:-main}"
 E2E_REPO="${E2E_REPO:-https://github.com/openshift-online/rosa-seaplane-api.git}"
 CLI_REF="${CLI_REF:-main}"

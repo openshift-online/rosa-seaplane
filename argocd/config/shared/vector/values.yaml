@@ -156,6 +156,8 @@ vector:
           if err == null && is_object(parsed) {
             . = merge!(., parsed)
           }
+          # Only the node policy event input may set this evidence marker.
+          del(.evidence_source)
 
       add_cluster_metadata:
         type: remap

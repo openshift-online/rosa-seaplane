@@ -15,6 +15,7 @@ RULES_FILE="${TEST_DIR}/rules.yaml"
 echo "=== Rendering alerting-rules chart ==="
 helm template alerting-rules "${CHART_DIR}" \
   --set global.cluster_name="test-regional" \
+  --set networkPolicy.regionalDecisionLogs=true \
   --set global.management_clusters="test-regional-mc01:111111111111" \
   > "${WORK_DIR}/rendered.yaml"
 

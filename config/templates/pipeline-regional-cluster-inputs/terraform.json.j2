@@ -53,6 +53,12 @@
   "zoa_lambda_access_concurrency": {{ regional_cluster.zoa_lambda_access_concurrency | tojson }},
   "zoa_access_trusted_assumer_role_names": {% if ci %}["rosa-seaplane-ci"]{% else %}{{ zoa_access_trusted_assumer_role_names | tojson }}{% endif %},
   "zoa_access_trusted_assumer_role_name_suffixes": {% if ci %}["rosa-seaplane-zoa-operator-eph-ci"]{% else %}{{ zoa_access_trusted_assumer_role_name_suffixes | tojson }}{% endif %},{# ZOA Access invoker trust. eph-dev and eph-ci share config/ephemeral but have different central identities, so the ci branch substitutes the eph-ci values. names = the CI/e2e caller (ci: the central rosa-seaplane-ci role Prow assumes; non-ci: none). suffixes = SAML roles prefixed with the central account ID at apply: the per-pool ZOA operator role (human break-glass) and, for eph-dev, the control-admin role local/e2e runs as. Each principal must exist in that pool's central account at apply time. #}
+  "vpc_cni_network_policy": {
+    "enabled": {{ regional_cluster.vpc_cni_network_policy.enabled | default(false) | tojson }},
+    "mode": {{ regional_cluster.vpc_cni_network_policy.mode | default('standard') | tojson }},
+    "decision_logs": {{ regional_cluster.vpc_cni_network_policy.decision_logs | default(false) | tojson }},
+    "addon_version": {{ regional_cluster.vpc_cni_network_policy.addon_version | default(none) | tojson }}
+  },
   "worker_node_ami_id": {% if worker_node_ami %}{{ worker_node_ami.id | tojson }}{% else %}""{% endif %},
   "worker_node_root_volume_size": {{ worker_node_root_volume_size | tojson }}
 {%- set _mc_info = [] %}

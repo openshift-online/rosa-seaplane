@@ -1336,6 +1336,22 @@ cmd_e2e() {
     [[ -n "$zoa_deployment_name" ]] \
         || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
 
+    local isolation_flags=(-e E2E_NETWORK_ISOLATION=false)
+    if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
+        local rc_config="${E2E_RC_KUBECONFIG:-}" mc_config="${E2E_MC_KUBECONFIG:-}"
+        [[ "$rc_config" == /* && -f "$rc_config" && "$mc_config" == /* && -f "$mc_config" ]] \
+            || die "Isolation E2E requires absolute RC and MC kubeconfig paths."
+        isolation_flags=(
+            -e E2E_NETWORK_ISOLATION=true
+            -e "E2E_RC_NETWORK_POLICY_MODE=${E2E_RC_NETWORK_POLICY_MODE:-off}"
+            -e "E2E_MC_NETWORK_POLICY_MODE=${E2E_MC_NETWORK_POLICY_MODE:-off}"
+            -e E2E_RC_KUBECONFIG=/tmp/network-isolation-rc.yaml
+            -e E2E_MC_KUBECONFIG=/tmp/network-isolation-mc.yaml
+            -v "$rc_config:/tmp/network-isolation-rc.yaml:ro"
+            -v "$mc_config:/tmp/network-isolation-mc.yaml:ro"
+        )
+    fi
+
     # Run tests
     echo "Running e2e tests..."
     echo "  ID:             $BUILD_ID"
@@ -1375,6 +1391,7 @@ cmd_e2e() {
         -e "E2E_SKIP_MONITORING=${E2E_SKIP_MONITORING:-}" \
         -e "E2E_SKIP_ROSA_CLI=${E2E_SKIP_ROSA_CLI:-}" \
         -e "E2E_SKIP_ZOA=${E2E_SKIP_ZOA:-}" \
+        "${isolation_flags[@]}" \
         "$CI_IMAGE" \
         bash ci/e2e-tests.sh
 }

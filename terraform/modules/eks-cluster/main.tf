@@ -344,21 +344,37 @@ resource "aws_eks_node_group" "karpenter_bootstrap" {
 # plane; Karpenter clusters must declare them explicitly.
 # -----------------------------------------------------------------------------
 
-resource "aws_eks_addon" "vpc_cni" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "vpc-cni"
-  tags         = local.common_tags
-
-  # Each HCP slot has a /24 per AZ. The default (one warm ENI per
-  # node, up to 30 IPs on large instances) would exhaust it with a few nodes;
-  # keep about one IP per pod plus a few spare per node instead.
-  configuration_values = length(var.hcp_slot_subnet_arns) > 0 ? jsonencode({
-    env = {
+locals {
+  manage_vpc_cni_policy = var.vpc_cni_network_policy.addon_version != null
+  # Each HCP slot has a /24 per AZ. Keep the existing warm pool sizing
+  # independently of the policy settings.
+  vpc_cni_env = merge(
+    length(var.hcp_slot_subnet_arns) > 0 ? {
       WARM_ENI_TARGET   = "0"
       WARM_IP_TARGET    = "2"
       MINIMUM_IP_TARGET = "8"
-    }
-  }) : null
+    } : {},
+    local.manage_vpc_cni_policy ? {
+      NETWORK_POLICY_ENFORCING_MODE = var.vpc_cni_network_policy.mode
+    } : {},
+  )
+  vpc_cni_configuration = local.manage_vpc_cni_policy ? jsonencode({
+    env                 = local.vpc_cni_env
+    enableNetworkPolicy = tostring(var.vpc_cni_network_policy.enabled)
+    nodeAgent = merge(
+      { enablePolicyEventLogs = tostring(var.vpc_cni_network_policy.decision_logs) },
+      # The agent emits ACCEPT decisions at debug level.
+      var.vpc_cni_network_policy.decision_logs ? { logLevel = "debug" } : {},
+    )
+  }) : (length(local.vpc_cni_env) > 0 ? jsonencode({ env = local.vpc_cni_env }) : null)
+}
+
+resource "aws_eks_addon" "vpc_cni" {
+  cluster_name         = aws_eks_cluster.main.name
+  addon_name           = "vpc-cni"
+  addon_version        = var.vpc_cni_network_policy.addon_version
+  configuration_values = local.vpc_cni_configuration
+  tags                 = local.common_tags
 }
 
 resource "aws_eks_addon" "kube_proxy" {

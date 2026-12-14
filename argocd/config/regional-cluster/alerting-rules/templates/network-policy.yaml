@@ -1,0 +1,67 @@
+{{- $types := list }}
+{{- if .Values.networkPolicy.regionalDecisionLogs }}
+{{- $types = append $types "regional-cluster" }}
+{{- end }}
+{{- if .Values.networkPolicy.managementDecisionLogs }}
+{{- $types = append $types "management-cluster" }}
+{{- end }}
+{{- if $types }}
+{{- $clusterTypes := join "|" $types }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: network-policy
+  namespace: thanos
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  labels:
+    app.kubernetes.io/name: alerting-rules
+    app.kubernetes.io/managed-by: Helm
+    operator.thanos.io/prometheus-rule: "true"
+spec:
+  groups:
+    - name: network-policy
+      rules:
+        - alert: VPCNetworkPolicyAgentUnavailable
+          expr: |
+            max by (cluster, cluster_type) (
+              kube_daemonset_status_desired_number_scheduled{namespace="kube-system",daemonset="aws-node",cluster_type=~"{{ $clusterTypes }}"}
+            )
+            >
+            (
+              sum by (cluster, cluster_type) (
+                max by (cluster, cluster_type, pod) (
+                  kube_pod_container_status_ready{namespace="kube-system",pod=~"aws-node-.*",container=~"aws-eks-nodeagent|aws-network-policy-agent",cluster_type=~"{{ $clusterTypes }}"}
+                )
+              )
+              or
+              0 * max by (cluster, cluster_type) (
+                kube_daemonset_status_desired_number_scheduled{namespace="kube-system",daemonset="aws-node",cluster_type=~"{{ $clusterTypes }}"}
+              )
+            )
+            or
+            (
+              group by (cluster, cluster_type) (kube_node_info{cluster_type=~"{{ $clusterTypes }}"})
+              unless
+              group by (cluster, cluster_type) (
+                kube_daemonset_status_number_ready{namespace="kube-system",daemonset="aws-node",cluster_type=~"{{ $clusterTypes }}"}
+              )
+            )
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: AWS VPC CNI is missing or has unready agents
+            runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
+        - alert: VPCNetworkPolicyDecisionLogDeliveryErrors
+          expr: |
+            sum by (cluster, cluster_type) (
+              increase(vector_component_errors_total{component_id=~"network_policy_events|loki",cluster_type=~"{{ $clusterTypes }}"}[10m])
+            ) > 0
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: Vector reports errors in the policy decision log delivery path
+            runbook: Check the log file, Vector buffer and Loki ingestion. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+{{- end }}

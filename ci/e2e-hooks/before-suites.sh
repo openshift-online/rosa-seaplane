@@ -140,6 +140,15 @@ else
   echo "WARNING: no ${CREDS_DIR:-/var/run/rosa-credentials}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
 fi
 
+# The runner evaluates suite exits after setup. Explicitly selected isolation
+# runs require both private kubeconfigs and fail in the suite if either is absent.
+if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
+    case " ${E2E_SUITES:-} " in
+        *" network-isolation "*) ;;
+        *) export E2E_SUITES="${E2E_SUITES:-api zoa rosa-cli monitoring lifecycle} network-isolation" ;;
+    esac
+fi
+
 # --- Alertmanager tunnel (once per runner pod) --------------------------------
 # Opt-in silence e2e: tunnel regional Alertmanager unless the caller already
 # set ALERTMANAGER_URL / E2E_ALERTMANAGER_URL (local dev wrappers) or disabled
