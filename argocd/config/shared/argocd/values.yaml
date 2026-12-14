@@ -5,6 +5,15 @@ pullSecret:
   externalSecret:
     enabled: true
 
+# ROSAENG-76426: mint a 12h ECR token so Argo CD can pull Helm OCI from the
+# account registry. Node IAM does not authenticate Helm. AWS CLI is the
+# documented way to mint that token; this Job is not a cluster operand.
+ecrHelmLogin:
+  enabled: true
+  repositorySecretName: helm-ecr
+  schedule: "0 */6 * * *"
+  image: public.ecr.aws/aws-cli/aws-cli:2.22.35
+
 # Direct ArgoCD configuration
 # This section will be passed to the upstream ArgoCD chart.
 #

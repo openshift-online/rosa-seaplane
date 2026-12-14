@@ -1,0 +1,147 @@
+{{- if .Values.ecrHelmLogin.enabled }}
+# Argo CD Helm OCI to ECR needs a repository secret (username AWS, password =
+# 12h ECR token). Node / repo-server IAM does not log Helm in. Bootstrap writes
+# the first secret; this CronJob refreshes it. ROSAENG-76426.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-ecr-helm-login
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-ecr-helm-login
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-ecr-helm-login
+  namespace: argocd
+rules:
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-ecr-helm-login
+  namespace: argocd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-ecr-helm-login
+subjects:
+  - kind: ServiceAccount
+    name: argocd-ecr-helm-login
+    namespace: argocd
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: argocd-ecr-helm-login
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd-ecr-helm-login
+spec:
+  schedule: {{ .Values.ecrHelmLogin.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      template:
+        spec:
+          serviceAccountName: argocd-ecr-helm-login
+          restartPolicy: OnFailure
+          imagePullSecrets:
+            - name: pull-secret
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: ecr-token
+              image: {{ .Values.ecrHelmLogin.image | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  aws ecr get-login-password --region "$AWS_REGION" > /shared/password
+                  aws sts get-caller-identity --query Account --output text > /shared/account
+              env:
+                - name: AWS_REGION
+                  value: {{ .Values.global.aws_region | quote }}
+                - name: AWS_DEFAULT_REGION
+                  value: {{ .Values.global.aws_region | quote }}
+                - name: HOME
+                  value: /tmp
+              volumeMounts:
+                - name: shared
+                  mountPath: /shared
+                - name: tmp
+                  mountPath: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          containers:
+            - name: write-secret
+              image: {{ printf "%s:%s" (index .Values "argo-cd" "global" "image" "repository") (index .Values "argo-cd" "global" "image" "tag") | quote }}
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/bash", "-c"]
+              args:
+                - |
+                  set -euo pipefail
+                  HOST="$(tr -d '[:space:]' < /shared/account).dkr.ecr.${AWS_REGION}.amazonaws.com"
+                  PASSWORD="$(cat /shared/password)"
+                  kubectl create secret generic "$SECRET_NAME" \
+                    --namespace "$SECRET_NAMESPACE" \
+                    --from-literal=url="$HOST" \
+                    --from-literal=name=ecr-helm \
+                    --from-literal=type=helm \
+                    --from-literal=enableOCI=true \
+                    --from-literal=username=AWS \
+                    --from-literal=password="$PASSWORD" \
+                    --dry-run=client -o yaml \
+                  | kubectl label --local -f - "argocd.argoproj.io/secret-type=repository" --overwrite -o yaml \
+                  | kubectl apply -f -
+              env:
+                - name: AWS_REGION
+                  value: {{ .Values.global.aws_region | quote }}
+                - name: SECRET_NAME
+                  value: {{ .Values.ecrHelmLogin.repositorySecretName | quote }}
+                - name: SECRET_NAMESPACE
+                  value: argocd
+              volumeMounts:
+                - name: shared
+                  mountPath: /shared
+                  readOnly: true
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
+          volumes:
+            - name: shared
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+{{- end }}

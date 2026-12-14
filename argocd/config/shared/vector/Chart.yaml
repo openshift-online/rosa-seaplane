@@ -2,7 +2,7 @@ apiVersion: v2
 name: vector
 description: Shared Vector log collector for regional and management clusters
 type: application
-version: 0.2.0
+version: 0.3.0
 home: https://github.com/openshift-online/rosa-seaplane
 sources:
   - https://github.com/openshift-online/rosa-seaplane
@@ -18,7 +18,7 @@ keywords:
   - rosa
   - eks
 
-dependencies:
-  - name: vector
-    version: "0.52.0"
-    repository: "https://helm.vector.dev"
+# ROSAENG-76426: the community chart is not a Helm dependency. Bootstrap
+# helm-pushes oci/vector-0.52.0.tgz to the account ECR. The child Application
+# in templates/oci-application.yaml pulls that chart. Private clusters never
+# helm-pull from helm.vector.dev.

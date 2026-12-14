@@ -34,9 +34,11 @@ module "ecs_bootstrap" {
 The ECS task executes the following steps in order:
 
 1. **Clone repository**: Checks out the configured git branch
-2. **Configure kubectl**: Updates kubeconfig for the private EKS cluster
-3. **Wait for addons**: Polls until CoreDNS and metrics-server are Active on the `karpenter-bootstrap` node group
-4. **Install ArgoCD**: Installs ArgoCD via Helm and creates the Application of Applications for GitOps self-management
+2. **Push Vector Helm OCI**: `helm push`es `argocd/config/shared/vector/oci/vector-0.52.0.tgz` to the account ECR (skips if the immutable tag exists)
+3. **Configure kubectl**: Updates kubeconfig for the private EKS cluster
+4. **Wait for addons**: Polls until CoreDNS and metrics-server are Active on the `karpenter-bootstrap` node group
+5. **Seed Helm OCI secret**: writes `helm-ecr` so Argo CD can pull charts from ECR
+6. **Install ArgoCD**: Installs ArgoCD via Helm and creates the Application of Applications for GitOps self-management
 
 After ECS bootstrap completes, ArgoCD takes over cluster management:
 

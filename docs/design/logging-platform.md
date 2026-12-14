@@ -1,12 +1,12 @@
 # Logging Platform
 
-**Last Updated**: 2026-11-19
+**Last Updated**: 2026-12-14
 
 ## Summary
 
 The ROSA Seaplane logging stack provides centralized log collection from both Regional Clusters (RC) and Management Clusters (MC). It consists of:
 
-- **Vector** (DaemonSet) — log collector on RC and MC, deployed via the upstream `vector/vector` Helm chart (v0.52.0) with `vector-rhel9:v6.4.6`
+- **Vector** (DaemonSet) — log collector on RC and MC, deployed via Helm OCI (`vector/vector` v0.52.0 from account ECR) with `vector-rhel9:v6.4.6`
 - **Loki** (Distributed mode) — log aggregation on RC, deployed via the upstream `grafana/loki` Helm chart (v7.0.0) with `logging-loki-rhel9:v6.4.7` (Loki 3.7)
 - **Grafana Dashboards** — three logging dashboards (Log Explorer, Vector Health, Loki Health) in the regional Grafana instance
 - **E2E Tests** — validate log ingestion from RC and MC via the RHOBS API Gateway
@@ -37,10 +37,13 @@ We evaluated deploying the same stack that RHOBS uses internally:
 
 ## Decision
 
-Deploy Loki and Vector using **upstream official Helm charts** (`grafana/loki`, `vector/vector`) as subchart dependencies, with a 1:1 configuration mapping to RHOBS. This approach provides:
+Deploy Loki from the vendored `grafana/loki` chart and Vector from Helm OCI
+(`vector/vector` pushed to account ECR), with a 1:1 configuration mapping to
+RHOBS. This approach provides:
 
 - Minimal maintenance (upstream charts handle Kubernetes resource generation)
-- Easy version bumps (standard Helm dependency update)
+- Vector chart consumption through account ECR instead of a committed tarball
+  as a Helm dependency (ROSAENG-76426)
 - Operational familiarity (same resources, same labels, same metrics as RHOBS)
 - Migration path (if RHOBS provides a consumable package in the future, only the deployment mechanism changes — not the runtime configuration)
 
@@ -182,15 +185,20 @@ All logs are stored under a single Loki tenant. Cluster identity is enforced at 
 
 ### ArgoCD Apps
 
-| App (`argocd/config/`)      | Cluster | Chart                                        | Purpose                                                                   |
-| --------------------------- | ------- | -------------------------------------------- | ------------------------------------------------------------------------- |
-| `regional-cluster/loki/`    | RC      | `grafana/loki` v7.0.0 (Kustomize helmCharts) | Loki Distributed + platform templates (SA, TGB, PDB)                      |
-| `shared/vector/`            | RC + MC | `vector/vector` v0.52.0 (subchart)           | Shared collector chart; overlays select local Loki or sigv4-proxy routing |
-| `regional-cluster/grafana/` | RC      | (existing)                                   | Logging dashboards in `dashboards/logging/`                               |
+| App (`argocd/config/`)      | Cluster | Chart                                        | Purpose                                                                        |
+| --------------------------- | ------- | -------------------------------------------- | ------------------------------------------------------------------------------ |
+| `regional-cluster/loki/`    | RC      | `grafana/loki` v7.0.0 (Kustomize helmCharts) | Loki Distributed + platform templates (SA, TGB, PDB)                           |
+| `shared/vector/`            | RC + MC | `vector/vector` v0.52.0 (Helm OCI from ECR)  | Wrapper + child Application; overlays select local Loki or sigv4-proxy routing |
+| `regional-cluster/grafana/` | RC      | (existing)                                   | Logging dashboards in `dashboards/logging/`                                    |
 
 ### Helm Chart Structure
 
-Vector uses an upstream chart as a subchart dependency. Loki vendors grafana/loki the same way as cert-manager (`loki-chart/` + Kustomize `helmCharts` and command patches):
+Vector (ROSAENG-76426) keeps `oci/vector-0.52.0.tgz` in git for zero-egress
+bootstrap. ECS bootstrap `helm push`es that tarball to the account ECR. The
+wrapper renders a child Application whose `repoURL` is templated with
+`global.aws_account_id`. GitOps does not inflate the tarball. Loki vendors
+grafana/loki the same way as cert-manager (`loki-chart/` + Kustomize
+`helmCharts` and command patches):
 
 ```text
 argocd/config/regional-cluster/loki/
@@ -206,13 +214,13 @@ argocd/config/regional-cluster/loki/
     └── _helpers.tpl             # Shared labels
 
 argocd/config/shared/vector/
-├── Chart.yaml                    # depends on vector/vector v0.52.0
-├── Chart.lock                    # shared dependency lock
-├── charts/vector-0.52.0.tgz      # vendored chart dependency
+├── Chart.yaml                    # wrapper only (no Helm dependencies)
+├── oci/vector-0.52.0.tgz         # bootstrap input; helm-pushed to account ECR
 ├── values.yaml                   # common RHOBS-aligned collector configuration
 ├── values-regional-cluster.yaml  # local Loki sink
 ├── values-management-cluster.yaml # sigv4-proxy sink and proxy settings
 └── templates/
+    ├── oci-application.yaml           # child Application pulls Helm OCI
     ├── namespace.yaml
     ├── pull-secret.yaml
     └── management/
@@ -233,6 +241,11 @@ The ApplicationSet selects the cluster-specific Vector values overlay using the 
 - `aws_iam_role.loki_writer` — single IAM role for all Loki pods (S3 read/write/delete + KMS)
 - `aws_eks_pod_identity_association` — association for ServiceAccount `loki` in namespace `loki`
 - `local.s3_endpoint` — FIPS endpoint (`s3-fips.*.amazonaws.com`) for US regions, standard otherwise
+
+**`terraform/modules/helm-chart-ecr/`** (ROSAENG-76426 Vector OCI):
+
+- `aws_ecr_repository.vector` — immutable tags; bootstrap `helm push`es `oci/vector-0.52.0.tgz`
+- Pod Identity for ServiceAccount `argocd-ecr-helm-login` (12h ECR token CronJob)
 
 **`terraform/modules/rhobs-api-gateway/`** (extended for Loki):
 
@@ -262,21 +275,21 @@ Three dashboards deployed as ConfigMaps with `grafana_dashboard: "1"` label (sid
 
 ### Key Configuration
 
-| Setting                | Value                                  |
-| ---------------------- | -------------------------------------- |
-| Loki Helm chart        | `grafana/loki` v7.0.0                  |
-| Loki image             | `logging-loki-rhel9:v6.4.7` (Loki 3.7) |
-| Vector Helm chart      | `vector/vector` v0.52.0                |
-| Vector image           | `vector-rhel9:v6.4.6`                  |
-| Loki deployment mode   | Distributed                            |
-| StorageClass           | `gp3`                                  |
-| Schema                 | `v13` (TSDB)                           |
-| Replication factor     | 1 (eph) / 2 (prod)                     |
-| Retention              | 90 days                                |
-| Buffer (Vector)        | Disk, 256MB max, block when full       |
-| Zone-aware replication | Disabled                               |
-| Gateway (nginx)        | Disabled (single-tenant)               |
-| Query Scheduler        | Disabled (not used in RHOBS)           |
+| Setting                | Value                                    |
+| ---------------------- | ---------------------------------------- |
+| Loki Helm chart        | `grafana/loki` v7.0.0                    |
+| Loki image             | `logging-loki-rhel9:v6.4.7` (Loki 3.7)   |
+| Vector Helm chart      | `vector/vector` v0.52.0 (Helm OCI / ECR) |
+| Vector image           | `vector-rhel9:v6.4.6`                    |
+| Loki deployment mode   | Distributed                              |
+| StorageClass           | `gp3`                                    |
+| Schema                 | `v13` (TSDB)                             |
+| Replication factor     | 1 (eph) / 2 (prod)                       |
+| Retention              | 90 days                                  |
+| Buffer (Vector)        | Disk, 256MB max, block when full         |
+| Zone-aware replication | Disabled                                 |
+| Gateway (nginx)        | Disabled (single-tenant)                 |
+| Query Scheduler        | Disabled (not used in RHOBS)             |
 
 ## Security
 

@@ -1,0 +1,42 @@
+{{- if and .Values.global.aws_account_id .Values.global.aws_region }}
+# Child Application: Helm OCI from the account ECR (ROSAENG-76426).
+# Chart.yaml cannot template the account ID, so the wrapper renders this
+# Application after ApplicationSet injects global.aws_account_id.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vector-operand
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: vector
+    app.kubernetes.io/part-of: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  project: default
+  source:
+    repoURL: {{ printf "%s.dkr.ecr.%s.amazonaws.com" (.Values.global.aws_account_id | toString) .Values.global.aws_region | quote }}
+    chart: {{ .Values.operand.chart | quote }}
+    targetRevision: {{ .Values.operand.version | quote }}
+    helm:
+      releaseName: vector
+      valuesObject:
+        {{- $vals := mergeOverwrite (deepCopy .Values.vector) (dict "global" .Values.global) }}
+        {{- toYaml $vals | nindent 8 }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vector
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    retry:
+      limit: -1
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 1m
+    syncOptions:
+      - ServerSideApply=true
+      - CreateNamespace=true
+{{- end }}
