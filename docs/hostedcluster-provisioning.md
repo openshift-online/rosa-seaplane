@@ -1,6 +1,6 @@
 # Provision a Hosted Cluster
 
-This guide takes a new user from an empty laptop to a running ROSA HCP cluster on **staging**, then to that cluster's kube-apiserver.
+This guide describes how to provision a ROSA HCP cluster on staging and access its kube-apiserver.
 
 Staging is the path below. [Integration](#integration) uses the same commands with a different API URL and a different ZOA login. Ephemeral environments are covered in [Development Environment](development-environment.md).
 
