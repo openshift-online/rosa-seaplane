@@ -16,7 +16,9 @@ You need a Red Hat identity, two CLIs, and an AWS account that will own the work
 
 ### Tools
 
-- `git`, `jq`, and the AWS CLI.
+- `git`, `jq`, [GNU make](https://www.gnu.org/software/make/), and the AWS CLI. `make rosa` needs `make`. On macOS, `xcode-select --install` provides it.
+- [Go](https://go.dev/doc/install), required for `make rosa` and `make install`.
+- [uv](https://docs.astral.sh/uv/getting-started/installation/), required for `uv tool install`.
 - [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), required for `zoa session start`.
 
 ### ROSA CLI
@@ -42,13 +44,32 @@ Your app-interface user needs the stage ZOA operator role `rosa-seaplane-zoa-ope
 
 Only a **Red Hat employee** may enroll an account on staging, and only a **Red Hat-controlled AWS account** (the account where worker nodes will run). Enrollment is once per account per environment. Accounts enrolled before the Cedar authorization rollout must be enrolled again.
 
-Enrollment grants no API permissions. The first grants are attached to `arn:aws:iam::<account-id>:role/rosa-seaplane-account-admin` in that account. `rosa` must run as that role. If the role is not in the account yet, say so in the request below.
+### Worker-node credentials
 
-Check the account you will use:
+`rosa` runs as `rosa-seaplane-account-admin` in the worker-node account. That login is separate from the ZOA operator login in [Reach the kube-apiserver](#reach-the-kube-apiserver).
+
+On staging the worker account is the HCP account `673498377665`. The role trusts the stage control admin role. Account ids are listed in [stage account details](https://github.com/openshift-online/rosa-seaplane-internal/blob/main/docs/stage-account-details.md). To use another allowlisted account, put its id in the role ARN below. If that role does not exist yet, say so in the [request path](#request-path).
 
 ```bash
+rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-hyperfleet-stage-admin
+
+creds=$(aws sts assume-role \
+  --role-arn arn:aws:iam::673498377665:role/rosa-seaplane-account-admin \
+  --role-session-name rosa-hcp \
+  --output json)
+
+export AWS_ACCESS_KEY_ID=$(echo "$creds" | jq -r .Credentials.AccessKeyId)
+export AWS_SECRET_ACCESS_KEY=$(echo "$creds" | jq -r .Credentials.SecretAccessKey)
+export AWS_SESSION_TOKEN=$(echo "$creds" | jq -r .Credentials.SessionToken)
+
 aws sts get-caller-identity
 ```
+
+`Account` must be the worker account, and `Arn` must contain `assumed-role/rosa-seaplane-account-admin`. If assume-role is denied, request the stage control admin role `rosa-hyperfleet-stage-admin` in [Where to get help](#where-to-get-help).
+
+Keep this shell for every `rosa` command. The exported keys override later AWS logins, so open a new shell for the ZOA login.
+
+Use the `Account` value from `aws sts get-caller-identity` as `<12-digit-account-id>` below. Enrollment grants no API permissions. The first grants are attached to `arn:aws:iam::<account-id>:role/rosa-seaplane-account-admin` in that account. `rosa` must run as that role.
 
 ### Self-service
 
@@ -91,7 +112,7 @@ Wait until whoever picks up the request confirms both steps. Then `aws sts get-c
 
 ## Create a cluster
 
-Use the worker-node account from the allowlisting step, not the ZOA central-account credentials.
+Run this section in the worker-node shell from [Worker-node credentials](#worker-node-credentials).
 
 ```bash
 aws sts get-caller-identity
@@ -181,7 +202,7 @@ There is no laptop kubeconfig download yet. Access is the temporary management-c
 
 Run it from a ZOA boundary session on the **management cluster**, which is in the network that can reach the control plane. The laptop `kubectl` against that API server is not this path.
 
-Log into the **stage central** account with the ZOA operator role (this is a different account from the worker-node account):
+Open a new shell so the worker-node `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` are unset. Log into the **stage central** account with the ZOA operator role:
 
 ```bash
 rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage
@@ -250,12 +271,13 @@ Include the environment (`stage`), region, AWS account ID, cluster name, cluster
 
 Same flow, with these substitutions:
 
-|                     | Staging                                                                                         | Integration                                                                                 |
-| ------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| Platform API        | `https://api.us-east-1.stg0.rosa.devshift.org`                                                  | `https://api.us-east-1.int0.rosa.devshift.net`                                              |
-| Self-service shell  | `make stage-shell`                                                                              | `make int-shell`                                                                            |
-| ZOA login           | `rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage` | `rh-aws-saml-login rosa-hyperfleet-int-control/527947548562-rosa-seaplane-zoa-operator-int` |
-| ZOA role to request | `rosa-seaplane-zoa-operator-stage`                                                              | `rosa-seaplane-zoa-operator-int`                                                            |
+|                     | Staging                                                                                                                                                             | Integration                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform API        | `https://api.us-east-1.stg0.rosa.devshift.org`                                                                                                                      | `https://api.us-east-1.int0.rosa.devshift.net`                                                                                                                      |
+| Worker-node login   | `rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-hyperfleet-stage-admin`, then assume `rosa-seaplane-account-admin` in HCP account `673498377665` | `rh-aws-saml-login rosa-hyperfleet-int-control/527947548562-rosa-hyperfleet-int-admin`, then assume `rosa-seaplane-account-admin` in that environment's HCP account |
+| Self-service shell  | `make stage-shell`                                                                                                                                                  | `make int-shell`                                                                                                                                                    |
+| ZOA login           | `rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage`                                                                     | `rh-aws-saml-login rosa-hyperfleet-int-control/527947548562-rosa-seaplane-zoa-operator-int`                                                                         |
+| ZOA role to request | `rosa-seaplane-zoa-operator-stage`                                                                                                                                  | `rosa-seaplane-zoa-operator-int`                                                                                                                                    |
 
 On a request, set environment to `integration`. Grant seeding still uses table prefix `us-east-1`.
 
