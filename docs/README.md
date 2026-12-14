@@ -24,7 +24,7 @@ Detailed architecture and rationale for key technical decisions:
 | ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
 | [Alerting Architecture](design/alerting-architecture.md)                             | Fan-out alert routing (AlertManager, PagerDuty, SNS)                              |
 | [API Gateway Account Ownership](design/api-gateway-account-ownership.md)             | Single account-level owner of the shared CloudWatch logging role                  |
-| [AWS IAM Hosted Cluster Auth](design/aws-iam-hosted-cluster-authentication.md)       | AWS IAM authentication for hosted clusters (experimental)                         |
+| [AWS IAM Hosted Cluster Auth](design/aws-iam-hosted-cluster-authentication.md)       | Seaplane-hosted OIDC issuer, Cedar-gated, for AWS IAM login to hosted clusters    |
 | [DNS Architecture](design/dns-architecture.md)                                       | Hierarchical DNS with zone shards, `deployment_name`, DNSSEC chain                |
 | [Environment Pinning](design/environment-pinning.md)                                 | Pinning stage/prod to specific revisions; main-sourced buildspecs                 |
 | [ECS Fargate Bootstrap](design/fully-private-eks-bootstrap.md)                       | How fully private EKS clusters are bootstrapped via ECS                           |
