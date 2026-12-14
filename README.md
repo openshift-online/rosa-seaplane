@@ -47,6 +47,10 @@ See [Provision a New Environment](docs/environment-provisioning.md) for the full
 
 For local development and testing, use the ephemeral workflow to provision a short-lived environment in a shared dev account. See [Provisioning a Development Environment](docs/development-environment.md) for a quick-start guide, or run `make help` for all available targets.
 
+### Staging hosted cluster
+
+To go from a new laptop to a running hosted cluster on staging, and then to its kube-apiserver, follow [Provision a Hosted Cluster](docs/hostedcluster-provisioning.md).
+
 ## CI
 
 CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system (Prow + ci-operator). The job configuration lives in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).

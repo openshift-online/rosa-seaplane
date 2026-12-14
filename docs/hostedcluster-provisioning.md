@@ -1,151 +1,265 @@
 # Provision a Hosted Cluster
 
-This guide walks through creating a ROSA HCP cluster on the integration environment.
+This guide takes a new user from an empty laptop to a running ROSA HCP cluster on **staging**, then to that cluster's kube-apiserver.
+
+Staging is the path below. [Integration](#integration) uses the same commands with a different API URL and a different ZOA login. Ephemeral environments are covered in [Development Environment](development-environment.md).
 
 ## Prerequisites
 
+You need a Red Hat identity, two CLIs, and an AWS account that will own the worker nodes.
+
+### Red Hat access
+
+1. Connect to the Red Hat VPN.
+2. Get a Kerberos ticket: `kinit <your-principal>@IPA.REDHAT.COM`.
+3. Install [`rh-aws-saml-login`](https://github.com/app-sre/rh-aws-saml-login) (`uv tool install rh-aws-saml-login -p python3.14`).
+
+### Tools
+
+- `git`, `jq`, and the AWS CLI.
+- [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html), required for `zoa session start`.
+
 ### ROSA CLI
+
+Build the `seaplane-v2` branch. A system `rosa` binary talks to a different API.
 
 ```bash
 git clone https://github.com/openshift/rosa.git
 cd rosa
 git checkout seaplane-v2
 make rosa
-# optionally
-make install
 ```
 
-`make install` places the `rosa` binary in `$(go env GOPATH)/bin`. Make sure that
-directory is on your `PATH` (e.g. `export PATH="$(go env GOPATH)/bin:$PATH"`) so
-you run the checked-out `seaplane-v2` build rather than any system-installed
-`rosa`.
+Run the commands in this guide as `./bin/rosa` from that checkout. `make install` copies the binary to `$(go env GOPATH)/bin`; put that directory on `PATH` only if you want `rosa` to mean this build.
 
-### Dependencies
+### ZOA CLI
+
+Kube-apiserver access uses the `zoa` CLI from [rosa-seaplane-zoa](https://github.com/openshift-online/rosa-seaplane-zoa). Install a release binary ([CLI reference](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/reference/cli-reference.md#install)) and confirm `zoa version` runs.
+
+Your app-interface user needs the stage ZOA operator role `rosa-seaplane-zoa-operator-stage`. Resolved logins for every environment are in [ZOA operator access](https://github.com/openshift-online/rosa-seaplane-internal/blob/main/docs/onboarding/zoa-operator-access.md). If that role is missing, ask for it in [Where to get help](#where-to-get-help) before the access section. Cluster creation does not require it; reaching the kube-apiserver does.
+
+## Allowlisting
+
+Only a **Red Hat employee** may enroll an account on staging, and only a **Red Hat-controlled AWS account** (the account where worker nodes will run). Enrollment is once per account per environment. Accounts enrolled before the Cedar authorization rollout must be enrolled again.
+
+Enrollment grants no API permissions. The first grants are attached to `arn:aws:iam::<account-id>:role/rosa-seaplane-account-admin` in that account. `rosa` must run as that role. If the role is not in the account yet, say so in the request below.
+
+Check the account you will use:
 
 ```bash
-command -v jq >/dev/null || echo "Need jq installed"
+aws sts get-caller-identity
 ```
 
-### Account Allowlisting
+### Self-service
 
-Your AWS account must be allowlisted before you can create clusters. Ask `@rrp-team-ic` in `#team-rosa-seaplane` to allowlist your account. Provide your **AWS account ID** and the target **environment** (e.g. integration). This is a one-time step per account per environment. Accounts allowlisted before the Cedar authorization rollout must be allowlisted again.
+Use this path when you can open a stage Platform API shell (`make stage-shell` from a checkout of this repo). That shell signs as the regional cluster account. Red Hat employees without that role use the [request path](#request-path).
 
-Allowlisting grants no permissions. Grant your identity access once, as described in
-[Seed the first grants](platform-api-authorization.md#seed-the-first-grants).
-
-In an ephemeral environment, allowlist it yourself:
+From `make stage-shell` (`API_URL`, `AWS_REGION`, and `AWS_PROFILE=rrp-rc` are already set):
 
 ```bash
-make ephemeral-post-account-shell ACCOUNT_ID=<account-id>
-```
-
-<details>
-<summary>IC reference: allowlisting command</summary>
-
-Run from a platform API shell (`make int-shell` or `make stage-shell`), which signs as the RC account:
-
-```bash
-awscurl --service execute-api --region "$REGION" \
+awscurl --service execute-api --region "$AWS_REGION" \
   -X POST "$API_URL/api/v0/accounts" \
   -H "Content-Type: application/json" \
-  -d '{"accountId": "<account-id>"}'
+  -d '{"accountId": "<12-digit-account-id>"}'
 ```
 
-Returns 204. Revoke with `DELETE $API_URL/api/v0/accounts/<account-id>`. See [Platform API authorization](platform-api-authorization.md#enroll-resource-accounts-separately).
+A success response enrolls the account. If the account is already enrolled, continue to grants.
 
-</details>
-
-## Set Up
+The shell does not contain this repo. Clone it there and seed the first grants. The table prefix on staging is the region, `us-east-1`. The profile is already `rrp-rc`.
 
 ```bash
-# Verify you are using the correct AWS account — this is where worker nodes
-# will be created. You can use a profile, environment variables, etc.
+git clone --depth 1 https://github.com/openshift-online/rosa-seaplane.git
+rosa-seaplane/scripts/dev/seed-authz-grants.sh <12-digit-account-id> us-east-1
+```
+
+Details: [Enroll AWS accounts](platform-api-authorization.md#enroll-aws-accounts) and [Seed the first grants](platform-api-authorization.md#seed-the-first-grants).
+
+### Request path
+
+If you cannot run `make stage-shell`, post in `#team-rosa-seaplane` and mention `@rrp-team-ic`. Include:
+
+| Field          | What to send                                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------------------------------- |
+| Environment    | `stage`                                                                                                         |
+| Region         | `us-east-1`                                                                                                     |
+| AWS account ID | 12 digits from `aws sts get-caller-identity`                                                                    |
+| Caller ARN     | The principal `rosa` will use. Ask for `role/rosa-seaplane-account-admin` unless you need a different principal |
+| Role           | Whether `rosa-seaplane-account-admin` already exists in that account                                            |
+| Grants         | Ask to enroll the account **and** seed the first grants. Enrollment alone cannot create a cluster               |
+
+Wait until whoever picks up the request confirms both steps. Then `aws sts get-caller-identity` must show that account and that role.
+
+## Create a cluster
+
+Use the worker-node account from the allowlisting step, not the ZOA central-account credentials.
+
+```bash
 aws sts get-caller-identity
 
-# Platform API URL
-# - Integration: https://api.us-east-1.int0.rosa.devshift.net
-# - Stage:       https://api.us-east-1.stg0.rosa.devshift.org
-API_URL=https://api.us-east-1.int0.rosa.devshift.net
-
-# Cluster variables
+# Staging Platform API. Integration is listed at the end of this guide.
+API_URL=https://api.us-east-1.stg0.rosa.devshift.org
 REGION=us-east-1
+
+# 18 characters or fewer. The control-plane namespace is
+# cluster-<uuid>-<name> and must fit in 63 characters.
 CLUSTER_NAME=<pick-a-name>
+
+./bin/rosa login --seaplane-url "$API_URL"
+./bin/rosa whoami
 ```
 
-## Create a Cluster using ROSA CLI
+`whoami` must show the enrolled account. Then:
 
 ```bash
-# Assuming you are running from the ROSA repo folder
-./bin/rosa login --seaplane-url $API_URL
-I: Logged in to Platform API: $API_URL
-
-rosa whoami
-AWS ARN:                      arn:aws:iam::<account-id>:user/<username>
-AWS Account ID:               <account-id>
-AWS Default Region:           us-east-1
-V2 API:                       $API_URL
-
 ./bin/rosa list clusters
-I: No clusters available
 
 ./bin/rosa create oidc-config --managed --mode auto
-
 ./bin/rosa list oidc-config
-ID                                    TYPE     ISSUER URL                                                          SECRET ARN
-<oidc-config-id>                      managed  https://<cloudfront-id>.cloudfront.net/<oidc-config-id>
-
-CLUSTER_NAME=my-cluster
-OIDC_ID=<oidc-config-id>
-
-./bin/rosa create operator-roles --hosted-cp --oidc-config-id $OIDC_ID --mode auto --prefix $CLUSTER_NAME
-
-./bin/rosa create network \
-    --mode auto \
-    --param ClusterName=$CLUSTER_NAME \
-    --param Name=$CLUSTER_NAME-vpc \
-    --param Region=us-east-1 \
-    --param VpcCidr=10.0.0.0/16
-
-SUBNETS=$(aws cloudformation describe-stacks --stack-name $CLUSTER_NAME-vpc --query 'Stacks[0].Outputs' --region us-east-1 | jq -r '[ .[] | select(.OutputKey | contains("Subnets")).OutputValue ] | join(",")')
-
-./bin/rosa create cluster \
-    --cluster-name=$CLUSTER_NAME -y \
-    --region us-east-1 \
-    --operator-roles-prefix $CLUSTER_NAME \
-    --subnet-ids $SUBNETS \
-    --hosted-cp \
-    --compute-machine-type m5.xlarge \
-    --oidc-config-id $OIDC_ID \
-    --version quay.io/openshift-release-dev/ocp-release:5.0.0-rc.7-multi
-
-./bin/rosa create machinepool --cluster=$CLUSTER_NAME --name=workers --replicas=2 --instance-type=m5.xlarge --subnet <subnet-id> --region us-east-1
-
-./bin/rosa list clusters
-ID                                    NAME        STATE         TOPOLOGY
-<cluster-id>                          my-cluster  Provisioning  Hosted CP
-
-./bin/rosa list machinepool -c $CLUSTER_NAME
-ID       NAME     REPLICAS  INSTANCE TYPE  SUBNET         STATE
-workers  workers  2         m5.xlarge      <subnet-id>    Provisioning
-
-./bin/rosa list machinepool -c $CLUSTER_NAME
-ID       NAME     REPLICAS  INSTANCE TYPE  SUBNET         STATE
-workers  workers  2         m5.xlarge      <subnet-id>    Ready
-
-./bin/rosa delete cluster -c $CLUSTER_NAME
-? Are you sure you want to delete cluster my-cluster? Yes
-I: Cluster 'my-cluster' will start deleting now
 ```
 
-## Cluster Lifecycle
+Copy the OIDC config ID from that list.
 
-**Automatic cleanup:** Clusters are automatically deleted after **24 hours** by a platform cleanup job. You do not need to delete them manually.
+```bash
+OIDC_ID=<oidc-config-id>
 
-**CloudFormation stacks persist:** The three CloudFormation stacks in your AWS account (`cluster-iam`, `cluster-vpc`, `cluster-oidc`) are **not** deleted by the cleanup job. You can reuse them when creating your next cluster with the same name, skipping the `cluster-iam`, `cluster-vpc`, and `cluster-oidc` create steps.
+./bin/rosa create operator-roles --hosted-cp --oidc-config-id "$OIDC_ID" --mode auto --prefix "$CLUSTER_NAME"
+
+./bin/rosa create network \
+  --mode auto \
+  --param ClusterName="$CLUSTER_NAME" \
+  --param Name="$CLUSTER_NAME-vpc" \
+  --param Region="$REGION" \
+  --param VpcCidr=10.0.0.0/16
+
+SUBNETS=$(aws cloudformation describe-stacks \
+  --stack-name "$CLUSTER_NAME-vpc" \
+  --query 'Stacks[0].Outputs' \
+  --region "$REGION" \
+  | jq -r '[ .[] | select(.OutputKey | contains("Subnets")).OutputValue ] | join(",")')
+
+./bin/rosa create cluster \
+  --cluster-name="$CLUSTER_NAME" -y \
+  --region "$REGION" \
+  --operator-roles-prefix "$CLUSTER_NAME" \
+  --subnet-ids "$SUBNETS" \
+  --hosted-cp \
+  --compute-machine-type m5.xlarge \
+  --oidc-config-id "$OIDC_ID" \
+  --version quay.io/openshift-release-dev/ocp-release:5.0.0-rc.7-multi
+```
+
+If create rejects that release image, ask in [Where to get help](#where-to-get-help) for the payload staging accepts right now. Do not point the flag at an unrelated build.
+
+`$SUBNETS` is a comma-separated list. Pass one of those subnet IDs to the machine pool:
+
+```bash
+echo "$SUBNETS"
+
+./bin/rosa create machinepool \
+  --cluster="$CLUSTER_NAME" \
+  --name=workers \
+  --replicas=2 \
+  --instance-type=m5.xlarge \
+  --subnet <one-subnet-id> \
+  --region "$REGION"
+
+./bin/rosa list clusters
+./bin/rosa list machinepool -c "$CLUSTER_NAME"
+```
+
+Wait until the cluster `STATE` is `Ready` before the next section. Creating more than five hosted clusters in one account needs NAT gateway quota above the default of five.
+
+The `ID` column is the cluster UUID. The management-cluster namespace is `cluster-<that-id>`.
+
+```bash
+CLUSTER_ID=<id-from-rosa-list-clusters>
+```
+
+## Reach the kube-apiserver
+
+There is no laptop kubeconfig download yet. Access is the temporary management-cluster Trusted Action from ROSAENG-76828, `get_hosted_kubeconfig`. It reads the hosted cluster admin kubeconfig (`<name>-admin-kubeconfig`) and returns it unchanged. A custom API DNS secret named `<name>-custom-admin-kubeconfig` is left in place. `get_secret` cannot read `cluster-*` namespaces.
+
+Run it from a ZOA boundary session on the **management cluster**, which is in the network that can reach the control plane. The laptop `kubectl` against that API server is not this path.
+
+Log into the **stage central** account with the ZOA operator role (this is a different account from the worker-node account):
+
+```bash
+rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage
+
+zoa deployments
+zoa targets <deployment>
+```
+
+Staging's deployment name is the one `zoa deployments` prints (today `us-east-1`). The management-cluster target is `mc01` unless `zoa targets` lists another. Start the session on that target. `--reason` is required (a Jira issue or a PagerDuty incident such as `#123456`).
+
+```bash
+zoa session start <deployment> mc01 --reason ROSAENG-1234
+```
+
+You land in the boundary shell. Laptop variables such as `CLUSTER_ID` are not set there; paste the id and name from the create section. Confirm the action is in the catalog, then read the kubeconfig. The output is an admin credential: write it to a file in this session, and do not paste it into chat or git.
+
+```bash
+zoa describe get_hosted_kubeconfig
+
+zoa run get_hosted_kubeconfig \
+  --namespace "cluster-<cluster-id>" \
+  --reason ROSAENG-1234 \
+  -o json \
+  | jq -r '.output.kubeconfig' > "$HOME/<cluster-name>.kubeconfig"
+
+kubectl --kubeconfig "$HOME/<cluster-name>.kubeconfig" get --raw='/readyz'
+kubectl --kubeconfig "$HOME/<cluster-name>.kubeconfig" get nodes
+```
+
+`readyz` returning `ok` means this shell reached the hosted kube-apiserver.
+
+If `zoa describe get_hosted_kubeconfig` says the action is unknown, the management cluster has not applied the ZOA image that contains it yet. Ask in [Where to get help](#where-to-get-help). If the summary says there is no admin kubeconfig, the control plane secret is not ready; wait until the cluster is `Ready` and run the action again.
+
+Leave the shell with `exit`. That does not end the session. From the laptop:
+
+```bash
+zoa session terminate <deployment>/<session-id>
+```
+
+The session id is on the first line of the boundary prompt. Further session commands: [ZOA operator workflow](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/guides/operator-workflow.md).
+
+## Cleanup
+
+Clusters are deleted after **24 hours** by a platform cleanup job. To delete one sooner, from the ROSA checkout, still using the worker-node account:
+
+```bash
+./bin/rosa delete cluster -c "$CLUSTER_NAME"
+```
+
+The CloudFormation stacks in your account (`cluster-iam`, `cluster-vpc`, `cluster-oidc` for this flow, named from the cluster) are not deleted by the cleanup job or by `rosa delete cluster`. Reuse them for the next cluster with the same name, or delete the network stack yourself. Operator roles and the OIDC provider are removed with:
+
+```bash
+./bin/rosa delete operator-roles --prefix "$CLUSTER_NAME"
+./bin/rosa delete oidc-provider --oidc-config-id "$OIDC_ID"
+```
+
+Wait until the cluster is gone before those two commands. Admin force-cleanup is [Hosted Cluster Teardown](hostedcluster-teardown.md), and it is not part of this flow.
+
+## Where to get help
+
+`#team-rosa-seaplane`, mentioning `@rrp-team-ic`.
+
+Include the environment (`stage`), region, AWS account ID, cluster name, cluster ID, the command, and the error text. Do not include kubeconfig contents, tokens, or cloud credentials.
+
+## Integration
+
+Same flow, with these substitutions:
+
+|                     | Staging                                                                                         | Integration                                                                                 |
+| ------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Platform API        | `https://api.us-east-1.stg0.rosa.devshift.org`                                                  | `https://api.us-east-1.int0.rosa.devshift.net`                                              |
+| Self-service shell  | `make stage-shell`                                                                              | `make int-shell`                                                                            |
+| ZOA login           | `rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage` | `rh-aws-saml-login rosa-hyperfleet-int-control/527947548562-rosa-seaplane-zoa-operator-int` |
+| ZOA role to request | `rosa-seaplane-zoa-operator-stage`                                                              | `rosa-seaplane-zoa-operator-int`                                                            |
+
+On a request, set environment to `integration`. Grant seeding still uses table prefix `us-east-1`.
 
 ## Notes
 
-- If you create more than 5 hosted clusters, ensure your AWS account has sufficient NAT gateway quota (default limit is 5).
-- For ephemeral (dev) environments, see [Development Environment](development-environment.md). The cluster creation flow is the same — only the `API_URL` differs.
-- For admin teardown procedures, see [Hosted Cluster Teardown](hostedcluster-teardown.md).
-- For assistance, reach out to @rrp-team-ic in #team-rosa-seaplane.
+- Ephemeral environments: [Development Environment](development-environment.md). Allowlist with `make ephemeral-post-account-shell ACCOUNT_ID=<account-id>`, then `make ephemeral-seed-authz-shell ACCOUNT_ID=<account-id>`. The cluster commands are the same; only `API_URL` changes.
+- ZOA discovery flags, if central SSM is failing: [deployment discovery](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/guides/deployments-discovery.md).
