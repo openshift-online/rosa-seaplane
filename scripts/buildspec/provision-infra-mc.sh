@@ -53,7 +53,7 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     zoa_lambda_image_tag zoa_runner_image_tag zoa_runner_source_image \
     zoa_boundary_session_idle_timeout_seconds zoa_boundary_session_stale_creating_seconds \
     zoa_lambda_api_concurrency zoa_lambda_worker_concurrency zoa_deployment_name \
-    worker_node_ami_id worker_node_root_volume_size hcp_slot_count
+    worker_node_ami_id worker_node_root_volume_size hcp_slot_count vpc_cni_network_policy
 _zoa_boundary_image_tag=$(jq -r '.zoa_boundary_image_tag // ""' "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_source_image=$(jq -r '.zoa_boundary_source_image // ""' "$DEPLOY_CONFIG_FILE")
 export TF_VAR_zoa_boundary_image="${_zoa_boundary_source_image}:${_zoa_boundary_image_tag}"

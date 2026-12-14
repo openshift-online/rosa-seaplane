@@ -1303,6 +1303,56 @@ cmd_bastion_port_forward() {
     done
 }
 
+check_e2e_kubeconfig_mounts() {
+    # The normal E2E container reads the checkout and, with preset profiles,
+    # the AWS config directory. Keep the original credentials outside those mounts.
+    local config parent
+    for config in "${E2E_RC_KUBECONFIG:-}" "${E2E_MC_KUBECONFIG:-}"; do
+        [[ -f "$config" ]] || continue
+        parent=$(realpath "$config")
+        while [[ -n "$parent" ]]; do
+            if [[ "$parent" -ef "$REPO_ROOT" ||
+                  ( -n "${RRP_AWS_PROFILES_PRESET:-}" && "$parent" -ef "$HOME/.aws" ) ]]; then
+                die "Isolation E2E kubeconfigs must be outside directories mounted by the regular E2E container."
+            fi
+            parent=${parent%/*}
+        done
+    done
+}
+
+run_network_isolation() (
+    local region="$1" rhobs_api_url="$2"
+    local rc_config="${E2E_RC_KUBECONFIG:-}" mc_config="${E2E_MC_KUBECONFIG:-}"
+    [[ "$rc_config" == /* && -f "$rc_config" && "$mc_config" == /* && -f "$mc_config" ]] \
+        || die "Isolation E2E requires absolute RC and MC kubeconfig paths."
+
+    # Relabel only private copies and remove them before running other suites.
+    local config_dir cleanup_configs
+    config_dir=$(mktemp -d)
+    printf -v cleanup_configs 'rm -rf -- %q' "$config_dir"
+    trap "$cleanup_configs" EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    [[ "$config_dir" != *:* ]] || die "Isolation E2E temporary directory path cannot contain a colon."
+    install -m 600 "$rc_config" "$config_dir/rc.yaml"
+    install -m 600 "$mc_config" "$config_dir/mc.yaml"
+
+    "$CONTAINER_ENGINE" run --rm \
+        $_CONTAINER_AWS_FLAGS \
+        -v "${REPO_ROOT}/ci/e2e/network-isolation:/network-isolation:ro,z" \
+        -v "$config_dir/rc.yaml:/tmp/network-isolation-rc.yaml:ro,Z" \
+        -v "$config_dir/mc.yaml:/tmp/network-isolation-mc.yaml:ro,Z" \
+        -e "CLUSTER_PREFIX=eph-${BUILD_ID}-" \
+        -e "AWS_REGION=$region" \
+        -e "RHOBS_API_URL=$rhobs_api_url" \
+        -e "E2E_RC_NETWORK_POLICY_MODE=${E2E_RC_NETWORK_POLICY_MODE:-off}" \
+        -e "E2E_MC_NETWORK_POLICY_MODE=${E2E_MC_NETWORK_POLICY_MODE:-off}" \
+        -e E2E_RC_KUBECONFIG=/tmp/network-isolation-rc.yaml \
+        -e E2E_MC_KUBECONFIG=/tmp/network-isolation-mc.yaml \
+        "$CI_IMAGE" bash /network-isolation/run
+)
+
 cmd_e2e() {
     local e2e_ref="${E2E_REF:-main}"
     local e2e_repo="${E2E_REPO:-https://github.com/openshift-online/rosa-seaplane-api.git}"
@@ -1325,6 +1375,8 @@ cmd_e2e() {
     [[ -n "$zoa_mc_api_url" ]] \
         || die "No ZOA_MC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
 
+    check_e2e_kubeconfig_mounts
+
     # Fetch credentials and write container config
     setup_aws_config
     write_eph_container_config
@@ -1336,32 +1388,8 @@ cmd_e2e() {
     [[ -n "$zoa_deployment_name" ]] \
         || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
 
-    local isolation_flags=(-e E2E_NETWORK_ISOLATION=false)
     if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
-        local rc_config="${E2E_RC_KUBECONFIG:-}" mc_config="${E2E_MC_KUBECONFIG:-}"
-        [[ "$rc_config" == /* && -f "$rc_config" && "$mc_config" == /* && -f "$mc_config" ]] \
-            || die "Isolation E2E requires absolute RC and MC kubeconfig paths."
-        # Relabel only private copies. The original kubeconfigs keep their
-        # permissions and SELinux labels, and their paths are never used in -v.
-        local config_dir cleanup_configs
-        config_dir=$(mktemp -d)
-        printf -v cleanup_configs 'rm -rf -- %q' "$config_dir"
-        chain_exit_trap "$cleanup_configs"
-        trap 'exit 129' HUP
-        trap 'exit 130' INT
-        trap 'exit 143' TERM
-        [[ "$config_dir" != *:* ]] || die "Isolation E2E temporary directory path cannot contain a colon."
-        install -m 600 "$rc_config" "$config_dir/rc.yaml"
-        install -m 600 "$mc_config" "$config_dir/mc.yaml"
-        isolation_flags=(
-            -e E2E_NETWORK_ISOLATION=true
-            -e "E2E_RC_NETWORK_POLICY_MODE=${E2E_RC_NETWORK_POLICY_MODE:-off}"
-            -e "E2E_MC_NETWORK_POLICY_MODE=${E2E_MC_NETWORK_POLICY_MODE:-off}"
-            -e E2E_RC_KUBECONFIG=/tmp/network-isolation-rc.yaml
-            -e E2E_MC_KUBECONFIG=/tmp/network-isolation-mc.yaml
-            -v "$config_dir/rc.yaml:/tmp/network-isolation-rc.yaml:ro,Z"
-            -v "$config_dir/mc.yaml:/tmp/network-isolation-mc.yaml:ro,Z"
-        )
+        run_network_isolation "$region" "$rhobs_api_url"
     fi
 
     # Run tests
@@ -1403,7 +1431,6 @@ cmd_e2e() {
         -e "E2E_SKIP_MONITORING=${E2E_SKIP_MONITORING:-}" \
         -e "E2E_SKIP_ROSA_CLI=${E2E_SKIP_ROSA_CLI:-}" \
         -e "E2E_SKIP_ZOA=${E2E_SKIP_ZOA:-}" \
-        "${isolation_flags[@]}" \
         "$CI_IMAGE" \
         bash ci/e2e-tests.sh
 }

@@ -13,6 +13,37 @@ CREDS_DIR="${CREDS_DIR:-/var/run/rosa-credentials}"
 
 source "${SCRIPT_DIR}/setup-aws-profiles.sh"
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export REPO_ROOT
+export PATH="/usr/local/sessionmanagerplugin/bin:/usr/bin:/usr/local/bin:${PATH}"
+
+# Compute CLUSTER_PREFIX early so it's available for pre-cleanup hooks (log
+# collection while HCPs still exist), not just in the post-test failure handler.
+# Callers (e.g. ephemeral-env.sh) may set CLUSTER_PREFIX directly; honour it.
+if [[ -n "${CLUSTER_PREFIX+set}" ]]; then
+    echo "Using caller-provided CLUSTER_PREFIX=${CLUSTER_PREFIX}"
+elif [[ -r "${CREDS_DIR}/api_url" ]]; then
+    export CLUSTER_PREFIX=""
+elif [[ -n "${BUILD_ID:-}" ]]; then
+    _hash="$(echo -n "${BUILD_ID}" | sha256sum | cut -c1-6)" \
+        || { echo "WARNING: sha256sum failed — CLUSTER_PREFIX not set"; _hash=""; }
+    if [[ -n "$_hash" ]]; then
+        export CLUSTER_PREFIX="eph-${_hash}-"
+    fi
+else
+    echo "WARNING: no ${CREDS_DIR}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
+fi
+
+# When this is invoked by a dedicated isolation job, keep kubeconfigs
+# out of any suite that clones and executes external test repositories.
+if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" || -n "${E2E_RC_KUBECONFIG:-}" || -n "${E2E_MC_KUBECONFIG:-}" ]]; then
+    if [[ -z "${RHOBS_API_URL:-}" && -n "${SHARED_DIR:-}" && -r "${SHARED_DIR}/regional-terraform-outputs.json" ]]; then
+        RHOBS_API_URL=$(jq -r '.rhobs_api_url.value // empty' "${SHARED_DIR}/regional-terraform-outputs.json")
+        export RHOBS_API_URL
+    fi
+    exec "${REPO_ROOT}/ci/e2e/network-isolation/run"
+fi
+
 if [[ -n "${BASE_URL:-}" ]]; then
   echo "Using BASE_URL from environment: ${BASE_URL}"
 else
@@ -102,31 +133,6 @@ export AWS_DEFAULT_REGION="${AWS_REGION:-us-east-1}"
 # Print the real signing principal, not credentials, to diagnose grant mismatches.
 echo "Regional API caller (rrp-rc):"
 aws sts get-caller-identity --profile rrp-rc --query '{Account:Account,Arn:Arn}' --output json
-
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-export REPO_ROOT
-export PATH="/usr/local/sessionmanagerplugin/bin:/usr/bin:/usr/local/bin:${PATH}"
-
-# Compute CLUSTER_PREFIX early so it's available for pre-cleanup hooks (log
-# collection while HCPs still exist), not just in the post-test failure handler.
-# Callers (e.g. ephemeral-env.sh) may set CLUSTER_PREFIX directly; honour it.
-if [[ -n "${CLUSTER_PREFIX+set}" ]]; then
-    echo "Using caller-provided CLUSTER_PREFIX=${CLUSTER_PREFIX}"
-elif [[ -r "${CREDS_DIR}/api_url" ]]; then
-    export CLUSTER_PREFIX=""
-elif [[ -n "${BUILD_ID:-}" ]]; then
-    _hash="$(echo -n "${BUILD_ID}" | sha256sum | cut -c1-6)" \
-        || { echo "WARNING: sha256sum failed — CLUSTER_PREFIX not set"; _hash=""; }
-    if [[ -n "$_hash" ]]; then
-        export CLUSTER_PREFIX="eph-${_hash}-"
-    fi
-else
-    echo "WARNING: no ${CREDS_DIR}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
-fi
-
-if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
-    "${REPO_ROOT}/ci/e2e/network-isolation/run"
-fi
 
 E2E_REF="${E2E_REF:-main}"
 E2E_REPO="${E2E_REPO:-https://github.com/openshift-online/rosa-seaplane-api.git}"

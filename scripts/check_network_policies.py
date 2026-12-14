@@ -17,6 +17,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "ci/network-policy-gaps.txt"
 WORKLOADS = {"Deployment", "DaemonSet", "StatefulSet", "Pod", "ReplicaSet", "Job", "CronJob"}
+# Keep in sync with the Kustomize source in argocd-bootstrap/applicationset.yaml.j2.
+KUSTOMIZE_OPERANDS = {"argocd", "cert-manager", "loki", "monitoring"}
 DESTINATION_NAMESPACES = {
     "seaplane-operator": "seaplane",
     "seaplane-api": "platform-api",
@@ -49,13 +51,14 @@ def render(application, cluster_type, overlay):
             if path.exists():
                 args.extend(["-f", str(path)])
         manifests = run(*args)
-    if (application / "kustomization.yaml").exists():
+    if name in KUSTOMIZE_OPERANDS and (application / "kustomization.yaml").exists():
         manifests += "\n---\n" + run("kubectl", "kustomize", "--enable-helm", str(application))
     if not manifests:
         # Argo CD also permits an application directory of plain manifests.
         manifests = "\n---\n".join(
             path.read_text() for path in sorted(application.iterdir()) if path.suffix in {".yaml", ".yml", ".json"}
         )
+    effective = {}
     for document in yaml.safe_load_all(manifests):
         if not document:
             continue
@@ -63,7 +66,17 @@ def render(application, cluster_type, overlay):
         items = document.get("items")
         resources = items if isinstance(items, list) else [document]
         for item in resources:
-            yield namespace, item
+            metadata = item.get("metadata", {})
+            resource_name = metadata.get("name")
+            if not resource_name:
+                yield namespace, item
+                continue
+            # The later Kustomize source takes precedence over Helm for the
+            # same resource identity within this Application.
+            group = item["apiVersion"].rpartition("/")[0]
+            key = (group, item["kind"], metadata.get("namespace") or namespace, resource_name)
+            effective[key] = item
+    yield from ((namespace, item) for item in effective.values())
 
 
 def matches(selector, labels):

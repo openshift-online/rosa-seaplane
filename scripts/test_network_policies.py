@@ -1,5 +1,6 @@
 """Rendered coverage and management API installer regression tests."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -57,6 +58,59 @@ spec:
                     f"regional-cluster application Deployment/fixture {direction} missing"
                     for direction in expected
                 })
+
+    def test_kustomize_policy_overrides_same_helm_resource(self):
+        with tempfile.TemporaryDirectory() as work:
+            chart = Path(work) / "monitoring"
+            templates = chart / "templates"
+            templates.mkdir(parents=True)
+            (chart / "Chart.yaml").write_text("apiVersion: v2\nname: monitoring\nversion: 0.1.0\n")
+            (templates / "workload.yaml").write_text("""
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fixture
+spec:
+  selector:
+    matchLabels: {app: fixture}
+  template:
+    metadata:
+      labels: {app: fixture}
+    spec:
+      containers:
+      - name: fixture
+        image: fixture
+""")
+            policy = {
+                "apiVersion": "networking.k8s.io/v1",
+                "kind": "NetworkPolicy",
+                "metadata": {"name": "fixture"},
+                "spec": {
+                    "podSelector": {"matchLabels": {"app": "fixture"}},
+                    "policyTypes": ["Ingress", "Egress"],
+                },
+            }
+            (templates / "policy.yaml").write_text(yaml.safe_dump(policy))
+            overlay = Path(work) / "ephemeral" / "test-region" / "values.yaml"
+            self.assertEqual(gaps("regional-cluster", render(chart, "regional-cluster", overlay)), set())
+
+            policy["metadata"]["namespace"] = "monitoring"
+            policy["spec"]["podSelector"]["matchLabels"]["app"] = "unrelated"
+            (chart / "override.yaml").write_text(yaml.safe_dump(policy))
+            (chart / "kustomization.yaml").write_text("resources: [override.yaml]\n")
+            self.assertEqual(gaps("regional-cluster", render(chart, "regional-cluster", overlay)), {
+                "regional-cluster monitoring Deployment/fixture Ingress missing",
+                "regional-cluster monitoring Deployment/fixture Egress missing",
+            })
+
+            # A local Kustomization in another chart does not create an
+            # operand in the root ApplicationSet.
+            ordinary = chart.with_name("ordinary")
+            chart.rename(ordinary)
+            policy["metadata"]["namespace"] = "ordinary"
+            (ordinary / "override.yaml").write_text(yaml.safe_dump(policy))
+            self.assertEqual(gaps("regional-cluster", render(ordinary, "regional-cluster", overlay)), set())
+
 
     def test_resource_list_cannot_hide_workloads(self):
         with tempfile.TemporaryDirectory() as work:
@@ -135,6 +189,194 @@ spec:
         issues = gaps("management-cluster", [("application", policy)])
         self.assertEqual(len(issues), 1)
         self.assertRegex(next(iter(issues)), r"NetworkPolicy/broad Egress broad-")
+
+
+class ProvisioningTest(unittest.TestCase):
+    def test_buildspec_passes_policy_settings_to_terraform_apply(self):
+        policy = {
+            "enabled": True,
+            "mode": "standard",
+            "decision_logs": True,
+            "addon_version": "v1.23.3-eksbuild.3",
+        }
+        deploy = ROOT / "deploy/ephemeral/us-east-1"
+        rc_config = deploy / "pipeline-regional-cluster-inputs/terraform.json"
+        for script, cluster_type, config in [
+            ("rc", "regional", rc_config),
+            ("mc", "management", deploy / "pipeline-management-cluster-mc01-inputs/terraform.json"),
+        ]:
+            with self.subTest(script=script), tempfile.TemporaryDirectory() as work:
+                directory = Path(work)
+                tf_dir = f"terraform/config/{cluster_type}-cluster"
+                (directory / tf_dir).mkdir(parents=True)
+                payload = json.loads(config.read_text())
+                payload["vpc_cni_network_policy"] = policy
+                config_path = directory / "terraform.json"
+                config_path.write_text(json.dumps(payload))
+                result_path = directory / "applied-policy.json"
+
+                # Keep the actual buildspec and Terraform JSON exporter. Stub
+                # AWS, Terraform and unrelated provisioning lookups.
+                lib = directory / "scripts/pipeline-common"
+                lib.mkdir(parents=True)
+                (lib / "lib.sh").write_text("""
+preflight_check() { :; }
+config_load() { :; }
+require_nonempty_vars() { :; }
+validate_aws_account_id() { :; }
+validate_arn_account() { :; }
+print_provision_param_summary() { :; }
+use_mc_account() { :; }
+build_management_clusters_tf_var() { echo '{}'; }
+parseBool() { echo false; }
+_resolve_rc_account() { _RESOLVED_RC_ACCOUNT_ID="$REGIONAL_AWS_ACCOUNT_ID"; }
+config_path_for_mode() { echo "$FIXTURE_RC_CONFIG"; }
+aws() {
+    case "$1" in
+        configure) ;;
+        sts) echo 'fixture fixture fixture' ;;
+        *) return 1 ;;
+    esac
+}
+terraform() {
+    case "$2" in
+        init) ;;
+        apply)
+            [[ "$1" == "-chdir=$FIXTURE_TF_DIR" ]]
+            printf '%s\n' "${TF_VAR_vpc_cni_network_policy:-null}" > "$FIXTURE_APPLIED_POLICY"
+            ;;
+        *) return 1 ;;
+    esac
+}
+""")
+                (lib / "terraform-lib.sh").write_text("""
+source "$REAL_TERRAFORM_LIB"
+ssm_get_param_with_fallback() {
+    case "$2" in
+        */dns00/account_id) echo 111111111111 ;;
+        *) echo /fixture ;;
+    esac
+}
+tf_wait_for_outputs() { :; }
+tf_read_output() { echo fixture; }
+tf_validate_outputs() { :; }
+""")
+                completed = subprocess.run(
+                    ["bash", str(ROOT / f"scripts/buildspec/provision-infra-{script}.sh")],
+                    cwd=directory,
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **os.environ,
+                        "DEPLOY_CONFIG_FILE": str(config_path),
+                        "FIXTURE_RC_CONFIG": str(rc_config),
+                        "FIXTURE_TF_DIR": tf_dir,
+                        "FIXTURE_APPLIED_POLICY": str(result_path),
+                        "TF_VAR_vpc_cni_network_policy": "{}",
+                        "REAL_TERRAFORM_LIB": str(ROOT / "scripts/pipeline-common/terraform-lib.sh"),
+                        "IS_DESTROY": "false",
+                        "ENVIRONMENT": payload["environment"],
+                        "REGIONAL_ID": payload.get("regional_id", "fixture"),
+                        "MANAGEMENT_ID": payload.get("management_id", "fixture"),
+                        "TARGET_ACCOUNT_ID": "111111111111",
+                        "REGIONAL_AWS_ACCOUNT_ID": "111111111111",
+                        "TARGET_REGION": "us-east-1",
+                        "REPOSITORY_URL": "https://example.com/fixture",
+                        "PLATFORM_IMAGE": "fixture",
+                        "CHILD_ADMIN_ROLE_NAME": "fixture",
+                        "_CENTRAL_AWS_ACCESS_KEY_ID": "fixture",
+                        "_CENTRAL_AWS_SECRET_ACCESS_KEY": "fixture",
+                        "_CENTRAL_AWS_SESSION_TOKEN": "fixture",
+                    },
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                self.assertEqual(json.loads(result_path.read_text()), policy)
+
+
+class IsolationContainerTest(unittest.TestCase):
+    def test_only_dedicated_container_receives_kubeconfigs(self):
+        wrapper = (ROOT / "scripts/dev/ephemeral-env.sh").read_text()
+        start = wrapper.index("check_e2e_kubeconfig_mounts() {")
+        end = wrapper.index("cmd_zoa_e2e() {", start)
+        harness = """
+set -euo pipefail
+select_env() { ENV_LINE=fixture; BUILD_ID=abc123; }
+get_field() { echo fixture; }
+setup_aws_config() { :; }
+write_eph_container_config() { _CONTAINER_AWS_FLAGS=; }
+die() { echo "$*" >&2; exit 1; }
+""" + wrapper[start:end] + "\ncmd_e2e\n"
+        for isolation, overlap, engine_status, expected in [
+            ("true", False, "0", ["isolation", "regular"]),
+            ("true", False, "17", ["isolation"]),
+            ("false", False, "0", ["regular"]),
+            ("false", True, "0", []),
+        ]:
+            with self.subTest(isolation=isolation, overlap=overlap, engine_status=engine_status), tempfile.TemporaryDirectory() as work:
+                directory = Path(work)
+                checkout = directory / "checkout"
+                checkout.mkdir()
+                for role in ["rc", "mc"]:
+                    (directory / f"{role}:fixture.yaml").write_text(f"fixture {role}")
+                if overlap:
+                    (checkout / "inside.yaml").write_text("fixture rc")
+                    (directory / "rc:fixture.yaml").unlink()
+                    (directory / "rc:fixture.yaml").symlink_to(checkout / "inside.yaml")
+                engine = directory / "container"
+                engine.write_text(r"""#!/usr/bin/env python3
+import os, stat, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+work = Path(os.environ["FIXTURE_DIR"])
+if args[-1] == "/network-isolation/run":
+    role_mounts = [value for value in args if value.endswith(":ro,Z")]
+    assert len(role_mounts) == 2
+    for role, mount in zip(("rc", "mc"), role_mounts):
+        source, target, _ = mount.split(":")
+        assert target == f"/tmp/network-isolation-{role}.yaml"
+        file = Path(source)
+        assert stat.S_IMODE(file.stat().st_mode) == 0o600
+        assert file.read_text() == f"fixture {role}"
+    (work / "staging").write_text(str(file.parent))
+    with (work / "calls").open("a") as calls:
+        calls.write("isolation\n")
+    sys.exit(int(os.environ["FIXTURE_ENGINE_STATUS"]))
+
+assert args[-1] == "ci/e2e-tests.sh"
+assert not any("KUBECONFIG" in value or "network-isolation" in value for value in args)
+staging = work / "staging"
+assert not staging.exists() or not Path(staging.read_text()).exists()
+with (work / "calls").open("a") as calls:
+    calls.write("regular\n")
+""")
+                engine.chmod(0o700)
+                p = subprocess.run(
+                    ["bash", "-c", harness],
+                    capture_output=True,
+                    text=True,
+                    env={
+                        **os.environ,
+                        "CONTAINER_ENGINE": str(engine),
+                        "FIXTURE_DIR": str(directory),
+                        "FIXTURE_ENGINE_STATUS": engine_status,
+                        "REPO_ROOT": str(checkout),
+                        "RRP_AWS_PROFILES_PRESET": "",
+                        "CI_IMAGE": "fixture",
+                        "E2E_NETWORK_ISOLATION": isolation,
+                        "E2E_RC_KUBECONFIG": str(directory / "rc:fixture.yaml"),
+                        "E2E_MC_KUBECONFIG": str(directory / "mc:fixture.yaml"),
+                    },
+                )
+                if overlap:
+                    self.assertEqual(p.returncode, 1)
+                    self.assertIn("outside directories mounted by the regular E2E container", p.stderr)
+                    self.assertFalse((directory / "calls").exists())
+                    continue
+                self.assertEqual(p.returncode, int(engine_status), p.stderr)
+                self.assertEqual((directory / "calls").read_text().splitlines(), expected)
+                if isolation == "true":
+                    self.assertFalse(Path((directory / "staging").read_text()).exists())
 
 
 class HyperShiftInstallTest(unittest.TestCase):

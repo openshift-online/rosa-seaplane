@@ -28,8 +28,9 @@ vector:
         drop_on_error: true
         source: |
           log = parse_json!(.message)
-          flow, err = parse_regex(string!(log.msg), r'^Flow Info: Src IP: (?P<source_ip>\S+) Src Port: (?P<source_port>[0-9]+) Dest IP: (?P<destination_ip>\S+) Dest Port: (?P<destination_port>[0-9]+) Proto:? (?P<protocol>\S+) Verdict:? (?P<verdict>ACCEPT|DENY) Direction:? (?P<direction>ingress|egress)(?:,| |$)')
-          if err != null { abort }
+          message = string!(log.msg)
+          if !starts_with(message, "Flow Info:") { abort }
+          flow = parse_regex!(message, r'^Flow Info: Src IP: (?P<source_ip>\S+) Src Port: (?P<source_port>[0-9]+) Dest IP: (?P<destination_ip>\S+) Dest Port: (?P<destination_port>[0-9]+) Proto:? (?P<protocol>\S+) Verdict:? (?P<verdict>ACCEPT|DENY) Direction:? (?P<direction>ingress|egress)(?:,| |$)')
           # Retain only the decision and fields used to correlate it in the private Loki backend.
           event_time = parse_timestamp!(string!(log.ts), format: "%+")
           node = get_env_var!("VECTOR_SELF_NODE_NAME")

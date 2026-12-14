@@ -60,6 +60,29 @@ ${_e2e_hooks_had_errexit} && set -e || true
 export RC_AWS_PROFILE="${RC_AWS_PROFILE:-rrp-rc}"
 export AWS_DEFAULT_REGION="${AWS_REGION:-us-east-1}"
 
+# --- Cluster prefix (log collection / cluster-id derivation) ------------------
+# Callers may set CLUSTER_PREFIX directly (ephemeral-env.sh, standing envs use
+# ""). Ephemeral CI derives eph-<hash>- from BUILD_ID.
+if [[ -n "${CLUSTER_PREFIX+set}" ]]; then
+  echo "Using caller-provided CLUSTER_PREFIX=${CLUSTER_PREFIX}"
+elif [[ -r "${CREDS_DIR:-/var/run/rosa-credentials}/api_url" ]]; then
+  export CLUSTER_PREFIX=""
+elif [[ -n "${BUILD_ID:-}" ]]; then
+  _hash="$(echo -n "${BUILD_ID}" | sha256sum | cut -c1-6)" || _hash=""
+  if [[ -n "${_hash}" ]]; then
+    export CLUSTER_PREFIX="eph-${_hash}-"
+  fi
+else
+  echo "WARNING: no ${CREDS_DIR:-/var/run/rosa-credentials}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
+fi
+
+# Isolation kubeconfigs are scoped to a dedicated private runner. Suites
+# in the same runner pod share its mounts, so select only the isolation test.
+if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" || -n "${E2E_RC_KUBECONFIG:-}" || -n "${E2E_MC_KUBECONFIG:-}" ]]; then
+    export E2E_SUITES=network-isolation
+    return 0
+fi
+
 # Print the signing principal (not credentials) to diagnose grant mismatches.
 echo "Regional API caller (${RC_AWS_PROFILE}):"
 AWS_PROFILE="${RC_AWS_PROFILE}" aws sts get-caller-identity --query '{Account:Account,Arn:Arn}' --output json \
@@ -122,31 +145,6 @@ if aws configure export-credentials --profile rrp-customer --format process &>/d
   fi
 else
   echo "No rrp-customer profile available — customer-account suites will be skipped"
-fi
-
-# --- Cluster prefix (log collection / cluster-id derivation) ------------------
-# Callers may set CLUSTER_PREFIX directly (ephemeral-env.sh, standing envs use
-# ""). Ephemeral CI derives eph-<hash>- from BUILD_ID.
-if [[ -n "${CLUSTER_PREFIX+set}" ]]; then
-  echo "Using caller-provided CLUSTER_PREFIX=${CLUSTER_PREFIX}"
-elif [[ -r "${CREDS_DIR:-/var/run/rosa-credentials}/api_url" ]]; then
-  export CLUSTER_PREFIX=""
-elif [[ -n "${BUILD_ID:-}" ]]; then
-  _hash="$(echo -n "${BUILD_ID}" | sha256sum | cut -c1-6)" || _hash=""
-  if [[ -n "${_hash}" ]]; then
-    export CLUSTER_PREFIX="eph-${_hash}-"
-  fi
-else
-  echo "WARNING: no ${CREDS_DIR:-/var/run/rosa-credentials}/api_url and BUILD_ID not set — CLUSTER_PREFIX unset, log collection disabled" >&2
-fi
-
-# The runner evaluates suite exits after setup. Explicitly selected isolation
-# runs require both private kubeconfigs and fail in the suite if either is absent.
-if [[ "${E2E_NETWORK_ISOLATION:-false}" == "true" ]]; then
-    case " ${E2E_SUITES:-} " in
-        *" network-isolation "*) ;;
-        *) export E2E_SUITES="${E2E_SUITES:-api zoa rosa-cli monitoring lifecycle} network-isolation" ;;
-    esac
 fi
 
 # --- Alertmanager tunnel (once per runner pod) --------------------------------
