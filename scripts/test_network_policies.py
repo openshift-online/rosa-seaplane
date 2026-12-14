@@ -151,6 +151,63 @@ spec:
                 for direction in ["Ingress", "Egress"]
             })
 
+    def test_omitted_policy_selector_defaults_to_all_pods(self):
+        pod, policy = yaml.safe_load_all("""
+apiVersion: v1
+kind: Pod
+metadata:
+  name: fixture
+  labels:
+    app: fixture
+spec:
+  containers:
+  - name: fixture
+    image: fixture
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: namespace-policy
+spec:
+  policyTypes: [Ingress, Egress]
+""")
+        manifests = [("fixture", pod), ("fixture", policy)]
+        self.assertEqual(gaps("management-cluster", manifests), set())
+
+        policy["spec"]["egress"] = [{"ports": [{"port": 443}]}]
+        implicit_selector = gaps("management-cluster", manifests)
+        self.assertEqual(len(implicit_selector), 1)
+        self.assertRegex(next(iter(implicit_selector)), r"NetworkPolicy/namespace-policy Egress broad-")
+
+        policy["spec"]["podSelector"] = {}
+        self.assertEqual(gaps("management-cluster", manifests), implicit_selector)
+
+    def test_full_port_range_requires_broad_grant_review(self):
+        policy = yaml.safe_load("""
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fixture
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: peer
+""")
+        for port, expected in [
+            ({"protocol": "TCP"}, 1),
+            ({"protocol": "TCP", "port": 1, "endPort": 65535}, 1),
+            ({"protocol": "TCP", "port": 2, "endPort": 65535}, 0),
+            ({"protocol": "TCP", "port": 1, "endPort": 65534}, 0),
+        ]:
+            with self.subTest(port=port):
+                policy["spec"]["egress"][0]["ports"] = [port]
+                issues = gaps("regional-cluster", [("fixture", policy)])
+                self.assertEqual(len(issues), expected)
+
     def test_semantically_empty_namespace_selector_is_a_broad_grant(self):
         policy = yaml.safe_load("""
 apiVersion: networking.k8s.io/v1

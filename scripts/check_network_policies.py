@@ -122,7 +122,10 @@ def broad(rule, direction):
             for peer in peers
         )
         or not ports
-        or any(port.get("port") is None for port in ports)
+        or any(
+            port.get("port") is None or (port.get("port"), port.get("endPort")) == (1, 65535)
+            for port in ports
+        )
     )
 
 
@@ -142,7 +145,7 @@ def gaps(cluster_type, manifests):
                 for rule in spec.get(direction.lower(), []) or []:
                     if broad(rule, direction):
                         # A review applies to the actual grant, including the selector.
-                        grant = [spec["podSelector"], rule]
+                        grant = [spec.get("podSelector", {}), rule]
                         fingerprint = hashlib.sha256(json.dumps(grant, sort_keys=True).encode()).hexdigest()[:16]
                         issues.add(f"{cluster_type} {namespace} {kind}/{name} {direction} broad-{fingerprint}")
         if kind in WORKLOADS:
@@ -161,7 +164,7 @@ def gaps(cluster_type, manifests):
         selected = {
             direction
             for policy in policies[namespace]
-            if matches(policy["podSelector"], labels)
+            if matches(policy.get("podSelector", {}), labels)
             for direction in directions(policy)
         }
         for direction in {"Ingress", "Egress"} - selected:
