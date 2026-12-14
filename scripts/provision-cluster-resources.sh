@@ -281,7 +281,7 @@ generate_pipeline_file_paths() {
                 "scripts/{pipeline-common/**,buildspec/bootstrap-argocd-rc.sh,buildspec/provision-cluster.sh,buildspec/provision-infra-rc.sh,buildspec/wait-for-regional-api.sh}",
                 "terraform/config/{codebuild-regional-cluster/buildspec-combined.yml,regional-cluster/**,account-access-dynamodb-provisioning/**}",
                 "terraform/modules/{vpc,eks-cluster,ecs-bootstrap,bastion,api-gateway,sre-ui-alb,rhobs-api-gateway,dns-zone-operator,authz,zoa,zoa-lambda}/**",
-                "terraform/modules/{zoa-access,seaplane-db,elasticache-valkey,cloudwatch-exporter,aws-load-balancer-controller,regional-oidc,grafana-cloudwatch-logs,cloudtrail}/**",
+                "terraform/modules/{zoa-access,seaplane-db,elasticache-valkey,cloudwatch-exporter,aws-load-balancer-controller,regional-oidc,regional-login-oidc,grafana-cloudwatch-logs,cloudtrail}/**",
                 "terraform/modules/{pagerduty-service,sns-alerting,thanos-infrastructure,loki-infrastructure,account-access-dynamodb}/**"
             ]'
     elif [ "$cluster_type" = "management" ]; then
