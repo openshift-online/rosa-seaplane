@@ -82,6 +82,25 @@
           "value": "$__all"
         },
         "sort": 1
+      },
+      {
+        "name": "profile",
+        "type": "query",
+        "label": "Profile",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": "label_values(aws_zoa_grant_count_sum{cluster=~\"$cluster\"}, dimension_Profile)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "sort": 1
       }
     ]
   },
@@ -90,7 +109,7 @@
       "id": 1,
       "type": "row",
       "title": "ZOA SLO Overview",
-      "description": "Ratio SLIs (%, error rate) and TA execution count: traffic-weighted aggregate over the dashboard time range — aligned with Activity Overview bars. DLQ depth and P99 stats: point-in-time at the end of the selected range (operational gauges). Thanos alerts use separate rolling windows on recording rules.",
+      "description": "Ratio SLIs (availability, TA success rate, Lambda error rate) and window totals (executions, GrantCount, max boundary ECS sessions): aggregated over the dashboard time range and aligned with Activity Overview bars. Break-glass create/activate use route-scoped HTTP availability (non-5xx), same family as API availability. P99 latency and DLQ depth: last sample at the end of the selected range (operational gauges). Thanos alerts use separate rolling windows on recording rules.",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -100,131 +119,15 @@
       }
     },
     {
-      "id": 2,
+      "id": 71,
       "type": "stat",
-      "title": "TA Success Rate",
-      "description": "Window SLI: succeeded / all terminal TA executions aggregated over the dashboard time range (same basis as Executions by Status). Traffic-weighted across clusters and actions in the dropdown. SLO target 95%. Not the same window as Thanos alert ZOATASuccessRateBelowSLO.",
+      "title": "Access Availability",
+      "description": "Window SLI: non-5xx / total Access HTTP over the dashboard time range. Fleet-wide (not filtered by Cluster dropdown \u2014 Access is regional). SLO target 99%.",
       "gridPos": {
         "x": 0,
         "y": 1,
         "w": 3,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "(sum(sum_over_time(aws_zoa_execution_count_sum{dimension_Status=\"succeeded\", cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range])) / sum(sum_over_time(aws_zoa_execution_count_sum{cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_execution_count_sum{cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range])) > 0)",
-          "instant": true
-        }
-      ],
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "No executions",
-          "unit": "percentunit",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "red"
-              },
-              {
-                "value": 0.9,
-                "color": "yellow"
-              },
-              {
-                "value": 0.95,
-                "color": "green"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "id": 3,
-      "type": "stat",
-      "title": "API Availability",
-      "description": "Window SLI: non-5xx / total HTTP to the API Lambda (HandlerMode=api) over the dashboard time range. Respects Cluster dropdown. Excludes 4xx. SLO target 99%.",
-      "gridPos": {
-        "x": 3,
-        "y": 1,
-        "w": 3,
-        "h": 5
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${datasource}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "((sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range])) - (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_StatusClass=\"5xx\", cluster=~\"$cluster\"}[$__range])) or vector(0))) / sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range])) > 0)",
-          "instant": true
-        }
-      ],
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        }
-      },
-      "fieldConfig": {
-        "defaults": {
-          "noValue": "No traffic",
-          "unit": "percentunit",
-          "color": {
-            "mode": "thresholds"
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "value": null,
-                "color": "red"
-              },
-              {
-                "value": 0.95,
-                "color": "yellow"
-              },
-              {
-                "value": 0.99,
-                "color": "green"
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "id": 71,
-      "type": "stat",
-      "title": "Access Availability",
-      "description": "Window SLI: non-5xx / total Access HTTP over the dashboard time range. Fleet-wide (not filtered by Cluster dropdown — Access is regional). SLO target 99%.",
-      "gridPos": {
-        "x": 6,
-        "y": 1,
-        "w": 3,
-        "h": 5
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -274,15 +177,73 @@
       }
     },
     {
+      "id": 3,
+      "type": "stat",
+      "title": "API Availability",
+      "description": "Window SLI: non-5xx / total HTTP to the API Lambda (HandlerMode=api) over the dashboard time range. Respects Cluster dropdown. Excludes 4xx. SLO target 99%.",
+      "gridPos": {
+        "x": 3,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range])) - (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_StatusClass=\"5xx\", cluster=~\"$cluster\"}[$__range])) or vector(0))) / sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", cluster=~\"$cluster\"}[$__range])) > 0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No traffic",
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.95,
+                "color": "yellow"
+              },
+              {
+                "value": 0.99,
+                "color": "green"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": 72,
       "type": "stat",
       "title": "Identity Bridge Hit Rate",
       "description": "Window SLI: identity-bridge hit / (hit + miss + error) over the dashboard time range. Outcome=skipped excluded. Respects Cluster dropdown. SLO target 95%.",
       "gridPos": {
-        "x": 9,
+        "x": 6,
         "y": 1,
         "w": 3,
-        "h": 5
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -332,15 +293,189 @@
       }
     },
     {
-      "id": 4,
+      "id": 2,
       "type": "stat",
-      "title": "Lambda Error Rate",
-      "description": "Window SLI: Lambda errors / invocations over the dashboard time range for api/worker in selected cluster(s) plus regional Access. Respects Cluster dropdown for VPC Lambdas only.",
+      "title": "TA Success Rate",
+      "description": "Window SLI: succeeded / all terminal TA executions aggregated over the dashboard time range (same basis as Executions by Status). Traffic-weighted across clusters and actions in the dropdown. SLO target 95%. Not the same window as Thanos alert ZOATASuccessRateBelowSLO.",
+      "gridPos": {
+        "x": 9,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(sum_over_time(aws_zoa_execution_count_sum{dimension_Status=\"succeeded\", cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range])) / sum(sum_over_time(aws_zoa_execution_count_sum{cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_execution_count_sum{cluster=~\"$cluster\", dimension_Action=~\"$action\"}[$__range])) > 0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No executions",
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.9,
+                "color": "yellow"
+              },
+              {
+                "value": 0.95,
+                "color": "green"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 81,
+      "type": "stat",
+      "title": "BG Request Availability",
       "gridPos": {
         "x": 12,
         "y": 1,
         "w": 3,
-        "h": 5
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/{profile}/requests\", cluster=~\"$cluster\"}[$__range])) - (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/{profile}/requests\", dimension_StatusClass=\"5xx\", cluster=~\"$cluster\"}[$__range])) or vector(0))) / sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/{profile}/requests\", cluster=~\"$cluster\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/{profile}/requests\", cluster=~\"$cluster\"}[$__range])) > 0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No requests",
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.95,
+                "color": "yellow"
+              },
+              {
+                "value": 0.99,
+                "color": "green"
+              }
+            ]
+          }
+        }
+      },
+      "description": "Window SLI: non-5xx / total on POST .../breakglass/{profile}/requests over $__range (same basis as zoa:bg_request_availability). 4xx do not burn the SLI. SLO target 99%. Alert: ZOABreakglassRequestAvailabilityBelowSLO."
+    },
+    {
+      "id": 82,
+      "type": "stat",
+      "title": "BG Activate Availability",
+      "description": "Window SLI: non-5xx / total on POST .../requests/{id}/activate over $__range (same basis as zoa:bg_activate_availability). SLO target 99%. Alert: ZOABreakglassActivateAvailabilityBelowSLO.",
+      "gridPos": {
+        "x": 15,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "((sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/requests/{id}/activate\", cluster=~\"$cluster\"}[$__range])) - (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/requests/{id}/activate\", dimension_StatusClass=\"5xx\", cluster=~\"$cluster\"}[$__range])) or vector(0))) / sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/requests/{id}/activate\", cluster=~\"$cluster\"}[$__range]))) and on() (sum(sum_over_time(aws_zoa_http_request_count_sum{dimension_HandlerMode=\"api\", dimension_RouteTemplate=\"POST /api/v0/breakglass/requests/{id}/activate\", cluster=~\"$cluster\"}[$__range])) > 0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "background",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No activates",
+          "unit": "percentunit",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "value": null,
+                "color": "red"
+              },
+              {
+                "value": 0.95,
+                "color": "yellow"
+              },
+              {
+                "value": 0.99,
+                "color": "green"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Lambda Error Rate",
+      "description": "Window SLI: Lambda errors / invocations over the dashboard time range for api/worker in selected cluster(s) plus regional Access. Respects Cluster dropdown for VPC Lambdas only. Alert: ZOALambdaErrorRateHigh.",
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 3,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -390,10 +525,10 @@
       "title": "TA Executions",
       "description": "Total terminal TA executions summed over the dashboard time range (matches Activity Overview). Respects cluster and action filters.",
       "gridPos": {
-        "x": 15,
-        "y": 1,
-        "w": 2,
-        "h": 5
+        "x": 3,
+        "y": 5,
+        "w": 3,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -422,15 +557,89 @@
       }
     },
     {
+      "id": 83,
+      "type": "stat",
+      "title": "BG Requests",
+      "description": "Total GrantCount emits with Step=request in the dashboard time range (successful creates only). Respects cluster and profile filters. With Cluster=All, sums RC+MC.",
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time(aws_zoa_grant_count_sum{dimension_Step=\"request\", cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "none",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      }
+    },
+    {
+      "id": 84,
+      "type": "stat",
+      "title": "BG Activates",
+      "description": "Total GrantCount emits with Step=activate in the dashboard time range (every activate attempt). Respects cluster and profile filters. Often higher than BG Requests.",
+      "gridPos": {
+        "x": 9,
+        "y": 5,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(sum_over_time(aws_zoa_grant_count_sum{dimension_Step=\"activate\", cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range])) or vector(0)",
+          "instant": true
+        }
+      ],
+      "options": {
+        "colorMode": "none",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      }
+    },
+    {
       "id": 6,
       "type": "stat",
       "title": "P99 Sync TA",
       "description": "Operational gauge: CloudWatch P99 sync TA latency at the end of the dashboard time range (last sample in range). For trend and spikes, use Duration by Action below. Async TAs: see P99 Async TA.",
       "gridPos": {
-        "x": 17,
-        "y": 1,
-        "w": 2,
-        "h": 5
+        "x": 12,
+        "y": 5,
+        "w": 3,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -485,10 +694,10 @@
       "title": "P99 Async TA",
       "description": "Operational gauge: CloudWatch P99 async TA latency at the end of the dashboard time range (last sample in range). Long durations are normal (Jobs). See charts below for trend.",
       "gridPos": {
-        "x": 19,
-        "y": 1,
-        "w": 2,
-        "h": 5
+        "x": 15,
+        "y": 5,
+        "w": 3,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -541,12 +750,12 @@
       "id": 7,
       "type": "stat",
       "title": "DLQ Depth",
-      "description": "Operational gauge: visible ZOA DLQ messages at the end of the dashboard time range (last sample in range), summed across matching queues. Non-zero at range end means failed async work is still queued. For backlog over time, use Infrastructure charts.",
+      "description": "Operational gauge: visible ZOA DLQ messages at the end of the dashboard time range (last sample in range), summed across matching queues. Non-zero at range end means failed async work is still queued. Alert: ZOADLQGrowing. For backlog over time, use Infrastructure charts.",
       "gridPos": {
-        "x": 21,
-        "y": 1,
+        "x": 18,
+        "y": 5,
         "w": 3,
-        "h": 5
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
@@ -591,16 +800,56 @@
       }
     },
     {
+      "id": 99,
+      "type": "stat",
+      "title": "Max boundary sessions",
+      "description": "Peak concurrent boundary ECS tasks per {cluster}-zoa-boundary in the dashboard time range, summed when Cluster=All (same basis as Activity boundary bar). Respects Cluster dropdown. HTTP 2xx on Access session start does not guarantee boundaries stay running on ECS.",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 3,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(max by (dimension_ClusterName) (max_over_time(aws_ecs_containerinsights_task_count_maximum{dimension_ClusterName=~\"$cluster-zoa-boundary\"}[$__range]))) or vector(0)",
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0
+        }
+      },
+      "options": {
+        "colorMode": "none",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      }
+    },
+    {
       "id": 10,
       "type": "row",
       "title": "ZOA Activity Overview",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 6,
+        "y": 9,
         "w": 24,
         "h": 1
-      }
+      },
+      "description": "Window totals over the dashboard time range: Trusted Action execution breakdown, boundary ECS sessions, and break-glass GrantCount emits. Respects cluster, action, and profile filters."
     },
     {
       "id": 49,
@@ -609,9 +858,9 @@
       "description": "Total TA executions per cluster in the dashboard time range. Shows which RC/MC is busiest. Respects action filter.",
       "gridPos": {
         "x": 0,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -651,9 +900,9 @@
       "description": "Total TA executions in the dashboard time range grouped by outcome. Respects cluster and action filters.",
       "gridPos": {
         "x": 4,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -693,9 +942,9 @@
       "description": "kube-api (K8s operations) vs aws-api (AWS operations) in the dashboard time range. Respects cluster and action filters.",
       "gridPos": {
         "x": 8,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -735,9 +984,9 @@
       "description": "read (diagnostic) vs write (mutating) TAs in the dashboard time range. Respects cluster and action filters.",
       "gridPos": {
         "x": 12,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -777,9 +1026,9 @@
       "description": "sync (in-Lambda) vs async (K8s Job) TAs in the dashboard time range. Respects cluster and action filters.",
       "gridPos": {
         "x": 16,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -819,9 +1068,9 @@
       "description": "Max concurrent boundary ECS tasks per {cluster}-zoa-boundary cluster in the dashboard time range. Respects cluster filters.",
       "gridPos": {
         "x": 20,
-        "y": 7,
+        "y": 10,
         "w": 4,
-        "h": 4
+        "h": 5
       },
       "datasource": {
         "type": "prometheus",
@@ -855,13 +1104,265 @@
       ]
     },
     {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 85,
+      "title": "Grant emits by cluster",
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (cluster) (sum_over_time(aws_zoa_grant_count_sum{dimension_Step=\"request\", cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range])) + sum by (cluster) (sum_over_time(aws_zoa_grant_count_sum{dimension_Step=\"activate\", cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ cluster }}",
+          "instant": true
+        }
+      ],
+      "description": "Total GrantCount emits (Step=request plus Step=activate) per cluster in the dashboard time range. Shows which RC/MC is busiest for break-glass. Respects cluster and profile filters."
+    },
+    {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 86,
+      "title": "Grants by status",
+      "gridPos": {
+        "x": 4,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (dimension_Status) (sum_over_time(aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ dimension_Status }}",
+          "instant": true
+        }
+      ],
+      "description": "Total GrantCount emits in the dashboard time range grouped by Dynamo grant status at emit time (pending, active, expired, ...). Respects cluster and profile filters."
+    },
+    {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 87,
+      "title": "Grants by approval",
+      "gridPos": {
+        "x": 8,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (dimension_Approval) (sum_over_time(aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ dimension_Approval }}",
+          "instant": true
+        }
+      ],
+      "description": "Total GrantCount emits in the dashboard time range grouped by approval column (pending, approved, rejected). Respects cluster and profile filters."
+    },
+    {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 88,
+      "title": "Grants by step",
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (dimension_Step) (sum_over_time(aws_zoa_grant_count_sum{dimension_Step=~\"request|activate\", cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ dimension_Step }}",
+          "instant": true
+        }
+      ],
+      "description": "Total GrantCount emits in the dashboard time range grouped by API step (request create vs activate). Worker expire omits Step. Respects cluster and profile filters."
+    },
+    {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 89,
+      "title": "Grants by profile",
+      "gridPos": {
+        "x": 16,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (dimension_Profile) (sum_over_time(aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ dimension_Profile }}",
+          "instant": true
+        }
+      ],
+      "description": "Total GrantCount emits per catalog profile in the dashboard time range. Respects cluster and profile filters."
+    },
+    {
+      "type": "barchart",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "xTickLabelRotation": 0,
+        "stacking": "none",
+        "barWidth": 0.7
+      },
+      "id": 98,
+      "title": "Grants by scope",
+      "description": "kube vs aws scope from the profile catalog in the dashboard time range. Respects cluster and profile filters.",
+      "gridPos": {
+        "x": 20,
+        "y": 15,
+        "w": 4,
+        "h": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum by (dimension_Scope) (sum_over_time(aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"}[$__range]))",
+          "legendFormat": "{{ dimension_Scope }}",
+          "instant": true
+        }
+      ]
+    },
+    {
       "id": 9,
       "type": "row",
       "title": "ZOA Trusted Action Executions",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 11,
+        "y": 20,
         "w": 24,
         "h": 1
       }
@@ -873,7 +1374,7 @@
       "description": "Breakdown of terminal TA executions by action name and outcome (succeeded/failed). Use to spot failing actions or unusual traffic patterns.",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -907,7 +1408,7 @@
       "description": "Per-action P99 execution latency over time. Sync TAs should stay in seconds; async TAs (must_gather) in minutes. Spikes indicate degradation for that specific action.",
       "gridPos": {
         "x": 12,
-        "y": 12,
+        "y": 21,
         "w": 12,
         "h": 8
       },
@@ -941,7 +1442,7 @@
       "description": "Cooldown, max concurrent, validation, action-not-found, circuit breaker. Expected traffic \u2014 do not page.",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 29,
         "w": 24,
         "h": 8
       },
@@ -969,13 +1470,129 @@
       }
     },
     {
-      "id": 20,
+      "id": 90,
       "type": "row",
-      "title": "ZOA HTTP API",
+      "title": "ZOA Break-glass Grant Operations",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 28,
+        "y": 37,
+        "w": 24,
+        "h": 1
+      },
+      "description": "GrantCount over time by lifecycle status, API step, and approval state. Profile and scope breakdowns stay in Activity Overview bars above."
+    },
+    {
+      "id": 95,
+      "type": "timeseries",
+      "title": "Grants by Profile & Status",
+      "description": "GrantCount by catalog profile and DynamoDB status at emit time. Use to spot failing profiles or unusual lifecycle patterns.",
+      "gridPos": {
+        "x": 0,
+        "y": 38,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (dimension_Profile, dimension_Status) (aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"})",
+          "legendFormat": "{{ dimension_Profile }} {{ dimension_Status }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 96,
+      "type": "timeseries",
+      "title": "Grants by Profile & Step",
+      "description": "GrantCount by catalog profile and API step (request vs activate). Respects cluster and profile filters. Activate can exceed request when retries or negative tests run.",
+      "gridPos": {
+        "x": 8,
+        "y": 38,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (dimension_Profile, dimension_Step) (aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\", dimension_Step=~\"request|activate\"})",
+          "legendFormat": "{{ dimension_Profile }} {{ dimension_Step }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 101,
+      "type": "timeseries",
+      "title": "Grants by Profile & Approval",
+      "description": "GrantCount by catalog profile and approval column (pending, approved, rejected) at emit time.",
+      "gridPos": {
+        "x": 16,
+        "y": 38,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (dimension_Profile, dimension_Approval) (aws_zoa_grant_count_sum{cluster=~\"$cluster\", dimension_Profile=~\"$profile\"})",
+          "legendFormat": "{{ dimension_Profile }} {{ dimension_Approval }}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none"
+        }
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "ZOA HTTP API (Trusted Actions & Break-glass)",
+      "description": "API Lambda (HandlerMode=api) Function URL: TA routes under /api/v0/actions\u2026 and break-glass under /api/v0/breakglass\u2026 Same Lambda and HttpRequestCount metric; filter by dimension_RouteTemplate.",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 46,
         "w": 24,
         "h": 1
       }
@@ -987,7 +1604,7 @@
       "description": "API Lambda (HandlerMode=api). Function URL \u2014 route \u00d7 status class.",
       "gridPos": {
         "x": 0,
-        "y": 29,
+        "y": 47,
         "w": 12,
         "h": 8
       },
@@ -1021,7 +1638,7 @@
       "description": "4xx includes cooldown and validation rejections (expected). 5xx means API unavailability.",
       "gridPos": {
         "x": 12,
-        "y": 29,
+        "y": 47,
         "w": 12,
         "h": 8
       },
@@ -1092,7 +1709,7 @@
       "description": "P99 latency of HTTP requests to the ZOA API Lambda Function URL. Includes dispatch overhead, not full execution time for async TAs.",
       "gridPos": {
         "x": 0,
-        "y": 37,
+        "y": 55,
         "w": 24,
         "h": 8
       },
@@ -1126,7 +1743,7 @@
       "description": "ResolveIdentity outcomes on the API Lambda (HandlerMode=api). hit / miss / error reflect boundary task role attribution; skipped reflects calls that bypass the bridge (e.g. laptop or e2e hitting the API URL directly). The Identity Bridge Hit Rate SLO stat uses only hit|miss|error. Respects Cluster dropdown.",
       "gridPos": {
         "x": 0,
-        "y": 45,
+        "y": 63,
         "w": 12,
         "h": 8
       },
@@ -1160,7 +1777,7 @@
       "description": "Per-cluster recording rule zoa:identity_bridge_hit_rate (hit / (hit + miss + error)). Alert ZOAIdentityBridgeHitRateBelowSLO when below 95% with sufficient volume. Respects Cluster dropdown.",
       "gridPos": {
         "x": 12,
-        "y": 45,
+        "y": 63,
         "w": 12,
         "h": 8
       },
@@ -1196,7 +1813,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 71,
         "w": 24,
         "h": 1
       }
@@ -1208,7 +1825,7 @@
       "description": "Query A: session/boundary (start, join, exec-attached, terminate) \u2014 dimension_Cluster = target id, $cluster filter. Query B: laptop plane \u2014 health, version, targets, sessions (list + history) \u2014 dimension_Cluster = DEPLOYMENT_NAME.",
       "gridPos": {
         "x": 0,
-        "y": 54,
+        "y": 72,
         "w": 12,
         "h": 8
       },
@@ -1247,7 +1864,7 @@
       "description": "A/B session routes ($cluster). C/D deployment routes: health, version, targets, sessions (list and history share GET /api/v0/sessions).",
       "gridPos": {
         "x": 12,
-        "y": 54,
+        "y": 72,
         "w": 12,
         "h": 8
       },
@@ -1328,7 +1945,7 @@
       "description": "A session routes ($cluster). B deployment routes: health, version, targets, sessions (list + history).",
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 80,
         "w": 24,
         "h": 8
       },
@@ -1367,7 +1984,7 @@
       "description": "Container Insights TaskCount (Maximum) on {cluster}-zoa-boundary \u2014 peak concurrent RunTask sessions in each 120s window; quick proxy for active boundaries without checking in DynamoDB sessions table.",
       "gridPos": {
         "x": 0,
-        "y": 70,
+        "y": 88,
         "w": 24,
         "h": 8
       },
@@ -1402,7 +2019,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 78,
+        "y": 96,
         "w": 24,
         "h": 1
       }
@@ -1414,7 +2031,7 @@
       "description": "Reconciler (60s), GC (5m), and reaper (5m) tick duration from EMF.",
       "gridPos": {
         "x": 0,
-        "y": 79,
+        "y": 97,
         "w": 6,
         "h": 8
       },
@@ -1458,7 +2075,7 @@
       "description": "Phase errors per tick: reconciler, GC, reaper (session enforcement).",
       "gridPos": {
         "x": 6,
-        "y": 79,
+        "y": 97,
         "w": 6,
         "h": 8
       },
@@ -1502,7 +2119,7 @@
       "description": "Distinct ReconcilerLastRun values in the last 10 minutes (changes()). Reconciler fires every 60s. Expected: 3\u20134 (YACE scrapes every 120s \u2192 ~5 samples, ~4 transitions). 0 = stalled.",
       "gridPos": {
         "x": 12,
-        "y": 79,
+        "y": 97,
         "w": 4,
         "h": 8
       },
@@ -1556,7 +2173,7 @@
       "description": "Distinct GCLastRun values in the last 30 minutes (changes()). GC fires every 5min. Expected: 4\u20136 (YACE scrapes every 120s \u2192 ~15 samples, ~6 GC ticks in window). 0 = stalled.",
       "gridPos": {
         "x": 16,
-        "y": 79,
+        "y": 97,
         "w": 4,
         "h": 8
       },
@@ -1610,7 +2227,7 @@
       "description": "Distinct ReaperLastRun values in the last 30 minutes (changes()). Reaper fires every 5min. Expected: 4\u20136 (YACE scrapes every 120s \u2192 ~15 samples, ~6 reaper ticks in window). 0 = stalled.",
       "gridPos": {
         "x": 20,
-        "y": 79,
+        "y": 97,
         "w": 4,
         "h": 8
       },
@@ -1664,7 +2281,7 @@
       "description": "Ephemeral Kubernetes resources (ServiceAccounts, RBAC) cleaned up by the garbage collector. Empty is normal when no stale resources exist. Steady flow during activity means GC is healthy.",
       "gridPos": {
         "x": 0,
-        "y": 87,
+        "y": 105,
         "w": 12,
         "h": 4
       },
@@ -1698,7 +2315,7 @@
       "description": "Circuit breaker is per Lambda container, not global. Empty means healthy (no trips). A state=open event means at least one container cannot reach EKS.",
       "gridPos": {
         "x": 12,
-        "y": 87,
+        "y": 105,
         "w": 12,
         "h": 4
       },
@@ -1732,7 +2349,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 91,
+        "y": 109,
         "w": 24,
         "h": 1
       }
@@ -1744,7 +2361,7 @@
       "description": "Raw Lambda invocations across ZOA functions (api + worker + access). Includes retries and scheduled events.",
       "gridPos": {
         "x": 0,
-        "y": 92,
+        "y": 110,
         "w": 6,
         "h": 8
       },
@@ -1783,7 +2400,7 @@
       "description": "Lambda-level errors (unhandled exceptions, timeouts, OOM). Any non-zero value means requests were completely lost.",
       "gridPos": {
         "x": 6,
-        "y": 92,
+        "y": 110,
         "w": 6,
         "h": 8
       },
@@ -1838,7 +2455,7 @@
       "description": "P99 Lambda execution time (wall clock). Approaching the Lambda timeout (300s) means code deadline or cold starts need investigation.",
       "gridPos": {
         "x": 12,
-        "y": 92,
+        "y": 110,
         "w": 6,
         "h": 8
       },
@@ -1874,10 +2491,10 @@
       "id": 44,
       "type": "timeseries",
       "title": "Lambda Throttles",
-      "description": "Lambda throttles (api + worker + access). Should normally be zero — non-zero means reserved concurrency is exhausted.",
+      "description": "Lambda throttles (api + worker + access). Should normally be zero \u2014 non-zero means reserved concurrency is exhausted.",
       "gridPos": {
         "x": 18,
-        "y": 92,
+        "y": 110,
         "w": 6,
         "h": 8
       },
@@ -1932,7 +2549,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 100,
+        "y": 118,
         "w": 24,
         "h": 1
       }
@@ -1944,7 +2561,7 @@
       "description": "Number of messages in the ZOA dead-letter queue over time. Each message represents a failed worker/reconciler Lambda invocation that exhausted retries.",
       "gridPos": {
         "x": 0,
-        "y": 101,
+        "y": 119,
         "w": 12,
         "h": 8
       },
@@ -1994,7 +2611,7 @@
       "description": "Age of the oldest DLQ message in seconds. Growing age means DLQ messages are not being investigated or replayed.",
       "gridPos": {
         "x": 12,
-        "y": 101,
+        "y": 119,
         "w": 12,
         "h": 8
       },
@@ -2028,7 +2645,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 109,
+        "y": 127,
         "w": 24,
         "h": 1
       }
@@ -2040,7 +2657,7 @@
       "description": "Should always be 0 with on-demand billing. Non-zero means DynamoDB is rejecting ZOA requests.",
       "gridPos": {
         "x": 0,
-        "y": 110,
+        "y": 128,
         "w": 8,
         "h": 8
       },
@@ -2090,7 +2707,7 @@
       "description": "Tail latency of successful DynamoDB requests. Healthy is single-digit ms.",
       "gridPos": {
         "x": 8,
-        "y": 110,
+        "y": 128,
         "w": 8,
         "h": 8
       },
@@ -2124,7 +2741,7 @@
       "description": "Read and write capacity consumption. Sudden spikes can indicate unexpected load or table scans.",
       "gridPos": {
         "x": 16,
-        "y": 110,
+        "y": 128,
         "w": 8,
         "h": 8
       },

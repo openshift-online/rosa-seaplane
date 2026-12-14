@@ -25,3 +25,8 @@ sla:
       target: 0.95
     taSuccessRate:
       target: 0.95
+    bgActivateAvailability:
+      # Same starting target as API — non-5xx on activate route only
+      target: 0.99
+    bgRequestAvailability:
+      target: 0.99
