@@ -73,9 +73,20 @@ def test_exception_does_not_match_a_different_repository():
     ).kind == cic.KIND_NONCOMPLIANT
 
 
-def test_foreign_ecr_account_is_not_first_party():
+def test_image_registry_ecr_rosa_seaplane_is_first_party():
     result = cic.classify_image(
-        "999999999999.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        "999999999999.dkr.ecr.us-east-1.amazonaws.com/"
+        "rosa-seaplane-operator@sha256:76077b1de4626aaa66835bc2e6629bc06166dc5df4f641b8f5b37742821034f2",
+        POLICY,
+        account_ids=["111111111111"],
+    )
+    assert result.kind == cic.KIND_FIRST_PARTY
+    assert result.matched == "rosa-seaplane-ecr"
+
+
+def test_foreign_ecr_account_without_rosa_seaplane_repo_is_not_first_party():
+    result = cic.classify_image(
+        "999999999999.dkr.ecr.us-east-1.amazonaws.com/random-tool:deadbeef",
         POLICY,
     )
     assert result.kind == cic.KIND_NONCOMPLIANT
@@ -92,7 +103,7 @@ def test_live_account_id_is_first_party_ecr():
 
 def test_lint_stub_ecr_is_not_first_party_when_live_accounts_are_set():
     result = cic.classify_image(
-        "123456789012.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        "123456789012.dkr.ecr.us-east-1.amazonaws.com/random-tool:deadbeef",
         POLICY,
         account_ids=["111111111111"],
     )
@@ -275,6 +286,25 @@ def test_extract_images_from_pod_spec_and_install_flags():
     assert "registry.redhat.io/rhel9/valkey-8:9.9" in images
     assert "registry.redhat.io/edo/external-dns-rhel9:abc" in images
     assert "quay.io/acm-d/rhtap-hypershift-operator@sha256:ff" in images
+
+
+def test_extract_images_from_config_reloader_env():
+    manifest = """
+        spec:
+          containers:
+            - name: manager
+              env:
+                - name: CONFIG_RELOADER_IMAGE
+                  value: registry.redhat.io/openshift4/ose-prometheus-config-reloader-rhel9:v4.20.0@sha256:abc
+                - name: LOG_LEVEL
+                  value: debug
+    """
+    images = cic.extract_images(manifest)
+    assert (
+        "registry.redhat.io/openshift4/ose-prometheus-config-reloader-rhel9:v4.20.0@sha256:abc"
+        in images
+    )
+    assert "debug" not in images
 
 
 def test_extract_images_from_list_style_and_thanos_operand():

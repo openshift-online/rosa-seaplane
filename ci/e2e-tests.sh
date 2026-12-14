@@ -189,11 +189,18 @@ run_cluster_image_compliance() {
     for f in "${jsons[@]}"; do
         args+=(--from-pods-json "$f")
     done
-    local rc_acct="" mc_acct=""
+    local rc_acct="" mc_acct="" registry_acct=""
     rc_acct="$(aws sts get-caller-identity --profile rrp-rc --query Account --output text 2>/dev/null || true)"
     mc_acct="$(aws sts get-caller-identity --profile rrp-mc --query Account --output text 2>/dev/null || true)"
+    registry_acct="$(aws ssm get-parameter --profile rrp-rc --region "${AWS_DEFAULT_REGION:-us-east-1}" \
+        --name /infra/image-registry/account_id --query 'Parameter.Value' --output text 2>/dev/null || true)"
     [[ "${rc_acct}" =~ ^[0-9]{12}$ ]] && args+=(--account-id "${rc_acct}")
     [[ "${mc_acct}" =~ ^[0-9]{12}$ ]] && args+=(--account-id "${mc_acct}")
+    if [[ "${registry_acct}" =~ ^[0-9]{12}$ ]]; then
+        args+=(--account-id "${registry_acct}")
+    else
+        echo "WARNING: /infra/image-registry/account_id unread — rosa-seaplane-* ECR is still first-party by repository name"
+    fi
     uv run --no-cache "${REPO_ROOT}/scripts/check_image_compliance.py" "${args[@]}"
 }
 

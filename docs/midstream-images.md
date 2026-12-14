@@ -46,5 +46,10 @@ first-party registry and is not listed in
 [`ci/image-exceptions.yaml`](../ci/image-exceptions.yaml). E2e dumps RC/MC
 pod images after the suites and classifies that dump with the same file, so
 an operator-pulled image that GitOps never rendered still fails the job.
+First-party includes `rosa-seaplane-*` on any 12-digit account ECR (the
+image-registry account, not only RC/MC). ThanosReceive does not enable
+`kube-resource-sync` (no catalog image for that sidecar). ThanosRuler's
+config-reloader is `CONFIG_RELOADER_IMAGE` on the operator, pinned to the
+same `ose-prometheus-config-reloader-rhel9` as kube-prometheus-stack.
 Re-enabling an unused helper, or adding any other non-compliant image, fails
 the unit-test check.

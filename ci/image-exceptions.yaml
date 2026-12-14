@@ -3,7 +3,8 @@
 # Unit-tests: helm-template wrapper charts. E2e: dump RC/MC pod images after
 # the suites and classify with the same file. An image is allowed if it is:
 #   - a compliant registry prefix, or
-#   - first-party account ECR / rosa-seaplane-*, or
+#   - first-party account ECR / rosa-seaplane-* (including the image-registry
+#     account, not only RC/MC), or
 #   - an exceptions[] prefix (written AWS exceptions), or
 #   - an eks_addons[] prefix (EKS-managed node images, live dumps only), or
 #   - a pending_pins[] prefix (still on main, awaiting a catalog pin).

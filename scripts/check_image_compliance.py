@@ -14,7 +14,9 @@ operands) so unit-tests catch a bad pin without a cluster. Helm test hooks
 are skipped so unused chart test images do not count as deployed.
 
 `--from-pods-json` classifies images actually present on RC/MC nodes after
-e2e (pod spec + status). First-party ECR matching then uses `--account-id`.
+e2e (pod spec + status). First-party ECR matching then uses `--account-id`
+plus any 12-digit ECR repository named `rosa-seaplane-*` (image-registry
+account, not only RC/MC).
 """
 
 from __future__ import annotations
@@ -70,6 +72,11 @@ HELM_TEMPLATE_SET: list[str] = [
 
 IMAGE_FLAG_RE = re.compile(r"--[A-Za-z0-9-]*image[= ](\S+)")
 FIRST_PARTY_UNQUALIFIED_RE = re.compile(r"^rosa-seaplane-[a-z0-9-]+([:@]|$)")
+# Product images live in the image-registry account, which is not RC/MC.
+FIRST_PARTY_ECR_REPO_RE = re.compile(
+    r"^[0-9]{12}\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/"
+    r"rosa-seaplane-[a-z0-9-]+([:@]|$)"
+)
 PULL_PREFIXES = ("docker-pullable://", "docker://", "containerd://")
 
 
@@ -266,6 +273,11 @@ def classify_image(
     if ecr_pattern(ids).match(image):
         return Classification(image=image, kind=KIND_FIRST_PARTY, matched="account-ecr")
 
+    if FIRST_PARTY_ECR_REPO_RE.match(image):
+        return Classification(
+            image=image, kind=KIND_FIRST_PARTY, matched="rosa-seaplane-ecr"
+        )
+
     if FIRST_PARTY_UNQUALIFIED_RE.match(image):
         return Classification(
             image=image, kind=KIND_FIRST_PARTY, matched="rosa-seaplane"
@@ -314,6 +326,15 @@ def _images_from_obj(obj: Any) -> set[str]:
             composed = _compose_named_image(image)
             if composed:
                 found.add(normalize_image(composed))
+        env_name = obj.get("name")
+        env_value = obj.get("value")
+        if (
+            isinstance(env_name, str)
+            and env_name.endswith("_IMAGE")
+            and isinstance(env_value, str)
+            and env_value.strip()
+        ):
+            found.add(normalize_image(env_value))
         base = obj.get("baseImage")
         version = obj.get("version")
         if isinstance(base, str) and base.strip():
