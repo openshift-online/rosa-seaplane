@@ -1,14 +1,16 @@
 # GitOps image-compliance allowlist (ROSAENG-67996).
 #
-# `scripts/check_image_compliance.py` helm-templates every wrapper chart under
-# argocd/config and fails if a rendered container image is not:
+# Unit-tests: helm-template wrapper charts. E2e: dump RC/MC pod images after
+# the suites and classify with the same file. An image is allowed if it is:
 #   - a compliant registry prefix, or
 #   - first-party account ECR / rosa-seaplane-*, or
 #   - an exceptions[] prefix (written AWS exceptions), or
+#   - an eks_addons[] prefix (EKS-managed node images, live dumps only), or
 #   - a pending_pins[] prefix (still on main, awaiting a catalog pin).
 #
 # Grow exceptions[] only with a ROSAENG written exception. Shrink
 # pending_pins[] when the catalog pin lands; do not add to it without one.
+# eks_addons[] is not the ALB/Karpenter/sigv4 written-exception list.
 #
 # Unused chart defaults (busybox, kube-webhook-certgen, k8s-sidecar,
 # startupapicheck) must not render. Helm test hooks are skipped.
@@ -34,6 +36,23 @@ exceptions:
     jira: ROSAENG-67996
     reason: AWS-built sigv4 proxy (MC metrics + Vector logs); no RH catalog image.
     review_by: "2027-03-03"
+
+# EKS-managed images that land on nodes but are not GitOps chart pins.
+eks_addons:
+  - prefix: 602401143452.dkr.ecr.
+    reason: AWS account that publishes EKS addons (CNI, pause, CoreDNS, kube-proxy, CSI, pod-identity).
+  - prefix: public.ecr.aws/eks-distro/
+    reason: EKS Distro pause / CoreDNS / kube-proxy on public.ecr.aws.
+  - prefix: public.ecr.aws/eks/eks-pod-identity-agent
+    reason: EKS Pod Identity agent addon.
+  - prefix: public.ecr.aws/eks/coredns
+    reason: EKS CoreDNS addon.
+  - prefix: public.ecr.aws/eks/kube-proxy
+    reason: EKS kube-proxy addon.
+  - prefix: public.ecr.aws/ebs-csi-driver/aws-ebs-csi-driver
+    reason: EBS CSI driver addon.
+  - prefix: registry.k8s.io/pause
+    reason: kubelet pause image.
 
 pending_pins:
   - prefix: ghcr.io/external-secrets/external-secrets

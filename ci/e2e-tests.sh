@@ -160,22 +160,44 @@ print_suite_result() {
         printf '  %-20s FAIL (exit %s)\n' "$label" "$rc"
     fi
 }
-# GitOps image compliance: helm-template wrapper charts and fail if anything
-# rendered is non-compliant and not on ci/image-exceptions.yaml. Runs before
-# cluster suites so a new docker.io / ghcr.io pin fails this job without
-# waiting on API/HCP specs. Helm test hooks are skipped.
-echo ""
-echo "=== Image compliance ==="
+# After the suites: dump images that actually ran on RC/MC nodes and fail if
+# anything is outside ci/image-exceptions.yaml. Helm-template stays in
+# unit-tests (make check-image-compliance). Always dump, even if a suite failed.
+run_cluster_image_compliance() {
+    local dump_dir dump_rc=0
+    local -a jsons args
+    echo ""
+    echo "=== Cluster image compliance ==="
+    if [[ -z "${CLUSTER_PREFIX+set}" ]]; then
+        echo "ERROR: CLUSTER_PREFIX unset — cannot dump RC/MC pod images" >&2
+        return 1
+    fi
+    dump_dir="$(mktemp -d)"
+    if ! LOG_OUTPUT_DIR="${dump_dir}" "${REPO_ROOT}/scripts/dev/dump-cluster-images.sh"; then
+        dump_rc=$?
+        echo "ERROR: cluster image dump failed" >&2
+        return "${dump_rc}"
+    fi
+    while IFS= read -r -d '' f; do
+        jsons+=("$f")
+    done < <(find "${dump_dir}" -name pods.json -print0)
+    if [[ ${#jsons[@]} -eq 0 ]]; then
+        echo "ERROR: dump produced no pods.json" >&2
+        return 1
+    fi
+    args=()
+    for f in "${jsons[@]}"; do
+        args+=(--from-pods-json "$f")
+    done
+    local rc_acct="" mc_acct=""
+    rc_acct="$(aws sts get-caller-identity --profile rrp-rc --query Account --output text 2>/dev/null || true)"
+    mc_acct="$(aws sts get-caller-identity --profile rrp-mc --query Account --output text 2>/dev/null || true)"
+    [[ "${rc_acct}" =~ ^[0-9]{12}$ ]] && args+=(--account-id "${rc_acct}")
+    [[ "${mc_acct}" =~ ^[0-9]{12}$ ]] && args+=(--account-id "${mc_acct}")
+    uv run --no-cache "${REPO_ROOT}/scripts/check_image_compliance.py" "${args[@]}"
+}
+
 image_compliance_rc=0
-make -C "${REPO_ROOT}" check-image-compliance || image_compliance_rc=$?
-if [[ "${image_compliance_rc}" -ne 0 ]]; then
-  echo ""
-  echo "=== E2E Test Summary ==="
-  print_suite_result "Image compliance" "$image_compliance_rc" ""
-  echo ""
-  echo "Result: FAILED"
-  exit "${image_compliance_rc}"
-fi
 
 # ---------------------------------------------------------------------------
 # When triggered by a rosa-seaplane-zoa PR, only run ZOA's full e2e suite —
@@ -197,17 +219,18 @@ if [[ "${REPO_NAME:-}" == "rosa-seaplane-zoa" ]]; then
     echo "ERROR: neither ZOA_RC_API_URL nor ZOA_MC_API_URL resolved — ZOA e2e tests cannot run" >&2
     zoa_exit=1
   fi
+  run_cluster_image_compliance || image_compliance_rc=$?
   echo ""
   echo "=== E2E Test Summary ==="
   print_suite_result "Image compliance" "$image_compliance_rc" ""
   print_suite_result "ZOA" "$zoa_exit" ""
   echo ""
-  if [[ $zoa_exit -ne 0 ]]; then
+  if [[ $zoa_exit -ne 0 ]] || [[ $image_compliance_rc -ne 0 ]]; then
     echo "Result: FAILED"
-  else
-    echo "Result: PASSED"
+    exit 1
   fi
-  exit $zoa_exit
+  echo "Result: PASSED"
+  exit 0
 fi
 
 # ---------------------------------------------------------------------------
@@ -432,6 +455,8 @@ if [[ $platform_rc -ne 0 ]] || [[ $monitoring_rc -ne 0 ]] || [[ $rosa_cli_rc -ne
     fi
 fi
 
+run_cluster_image_compliance || image_compliance_rc=$?
+
 echo ""
 echo "=== E2E Test Summary ==="
 print_suite_result "Image compliance"   "$image_compliance_rc" ""
@@ -441,7 +466,7 @@ print_suite_result "ROSA CLI"           "$rosa_cli_rc"  "$([[ "${E2E_SKIP_ROSA_C
 print_suite_result "Platform Monitoring" "$monitoring_rc" "$([[ "${E2E_SKIP_MONITORING}" == "true" ]] && echo true)"
 print_suite_result "ZOA"                "$zoa_exit"     "$([[ "${E2E_SKIP_ZOA}" == "true" ]] && echo true)"
 
-if [[ $platform_rc -ne 0 ]] || [[ $hcp_rc -ne 0 ]] || [[ $monitoring_rc -ne 0 ]] || [[ $rosa_cli_rc -ne 0 ]] || [[ $zoa_exit -ne 0 ]]; then
+if [[ $platform_rc -ne 0 ]] || [[ $hcp_rc -ne 0 ]] || [[ $monitoring_rc -ne 0 ]] || [[ $rosa_cli_rc -ne 0 ]] || [[ $zoa_exit -ne 0 ]] || [[ $image_compliance_rc -ne 0 ]]; then
     echo ""
     echo "Result: FAILED"
     exit 1

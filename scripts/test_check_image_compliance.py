@@ -81,6 +81,93 @@ def test_foreign_ecr_account_is_not_first_party():
     assert result.kind == cic.KIND_NONCOMPLIANT
 
 
+def test_live_account_id_is_first_party_ecr():
+    result = cic.classify_image(
+        "111111111111.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        POLICY,
+        account_ids=["111111111111"],
+    )
+    assert result.kind == cic.KIND_FIRST_PARTY
+
+
+def test_lint_stub_ecr_is_not_first_party_when_live_accounts_are_set():
+    result = cic.classify_image(
+        "123456789012.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-api:deadbeef",
+        POLICY,
+        account_ids=["111111111111"],
+    )
+    assert result.kind == cic.KIND_NONCOMPLIANT
+
+
+def test_eks_addon_prefix_is_allowed():
+    policy = cic.Policy(
+        compliant_registries=list(POLICY.compliant_registries),
+        exceptions=list(POLICY.exceptions),
+        eks_addons=[
+            cic.AllowPrefix(prefix="602401143452.dkr.ecr."),
+            cic.AllowPrefix(prefix="registry.k8s.io/pause"),
+        ],
+    )
+    assert (
+        cic.classify_image(
+            "602401143452.dkr.ecr.us-east-1.amazonaws.com/amazon-k8s-cni:v1.19.0",
+            policy,
+        ).kind
+        == cic.KIND_ADDON
+    )
+    assert (
+        cic.classify_image("registry.k8s.io/pause:3.10", policy).kind == cic.KIND_ADDON
+    )
+
+
+def test_docker_pullable_prefix_is_stripped():
+    result = cic.classify_image(
+        "docker-pullable://registry.redhat.io/rhel10/grafana:10.3", POLICY
+    )
+    assert result.kind == cic.KIND_COMPLIANT
+
+
+def test_images_from_pod_list_reads_spec_and_status():
+    doc = {
+        "items": [
+            {
+                "metadata": {"namespace": "kube-system", "name": "coredns-a"},
+                "spec": {
+                    "nodeName": "ip-10-0-1-2",
+                    "containers": [
+                        {"image": "602401143452.dkr.ecr.us-east-1.amazonaws.com/eks/coredns:v1"}
+                    ],
+                },
+                "status": {
+                    "containerStatuses": [
+                        {
+                            "image": "602401143452.dkr.ecr.us-east-1.amazonaws.com/eks/coredns:v1",
+                            "imageID": "docker-pullable://602401143452.dkr.ecr.us-east-1.amazonaws.com/eks/coredns@sha256:abc",
+                        }
+                    ]
+                },
+            },
+            {
+                "metadata": {"namespace": "vector", "name": "vector-b"},
+                "spec": {
+                    "nodeName": "ip-10-0-1-3",
+                    "containers": [
+                        {"image": "docker.io/library/nginx:1.27"}
+                    ],
+                },
+            },
+        ]
+    }
+    hits = cic.images_from_pod_list(doc, "rc")
+    images = {hit.image for hit in hits}
+    assert "602401143452.dkr.ecr.us-east-1.amazonaws.com/eks/coredns:v1" in images
+    assert "602401143452.dkr.ecr.us-east-1.amazonaws.com/eks/coredns@sha256:abc" in images
+    assert "docker.io/library/nginx:1.27" in images
+    nginx = next(hit for hit in hits if hit.image.endswith("nginx:1.27"))
+    assert "vector/vector-b" in nginx.source
+    assert "node=ip-10-0-1-3" in nginx.source
+
+
 def test_scalar_registry_list_is_rejected(tmp_path):
     policy = tmp_path / "policy.yaml"
     policy.write_text(
@@ -263,11 +350,13 @@ def test_committed_policy_is_valid_yaml_with_required_keys():
     policy = cic.load_policy(cic.DEFAULT_POLICY)
     assert policy.compliant_registries
     assert policy.exceptions
+    assert policy.eks_addons
     for item in policy.exceptions:
         assert item.prefix
         assert item.jira
     for item in policy.pending_pins:
         assert item.prefix
+    assert any(item.prefix == "602401143452.dkr.ecr." for item in policy.eks_addons)
 
 
 def test_kustomize_patches_are_scanned_for_images():

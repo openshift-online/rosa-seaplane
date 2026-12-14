@@ -222,7 +222,7 @@ check-default-tags: ## Check all AWS resources have required tags (function, mod
 check-e2e-pins: ## Validate the e2e suite pin registry (ROSAENG-75286)
 	@uv run --no-cache scripts/check_e2e_pins.py $(E2E_PIN_ARGS)
 
-check-image-compliance: ## Fail if GitOps charts render a non-compliant image outside ci/image-exceptions.yaml
+check-image-compliance: ## Fail if GitOps charts render a non-compliant image outside ci/image-exceptions.yaml (unit-tests)
 	@uv run --no-cache scripts/check_image_compliance.py
 
 pre-push: ## Run all CI validation checks (parallel)

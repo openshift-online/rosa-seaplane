@@ -5,17 +5,22 @@
 #     "PyYAML>=6.0",
 #     ]
 # ///
-"""Fail if GitOps charts render a non-compliant image outside the exception list.
+"""Fail if a container image is not a Red Hat / first-party pin or allowlisted.
 
-See ci/image-exceptions.yaml. Helm-templates wrapper charts under
-argocd/config (plus Kustomize helmCharts operands) and classifies every
-container image. Helm test hooks are skipped so unused chart test images
-do not count as deployed.
+See ci/image-exceptions.yaml.
+
+Default mode helm-templates GitOps wrapper charts (plus Kustomize helmCharts
+operands) so unit-tests catch a bad pin without a cluster. Helm test hooks
+are skipped so unused chart test images do not count as deployed.
+
+`--from-pods-json` classifies images actually present on RC/MC nodes after
+e2e (pod spec + status). First-party ECR matching then uses `--account-id`.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -64,10 +69,8 @@ HELM_TEMPLATE_SET: list[str] = [
 ]
 
 IMAGE_FLAG_RE = re.compile(r"--[A-Za-z0-9-]*image[= ](\S+)")
-ECR_RE = re.compile(
-    rf"^({LINT_AWS_ACCOUNT_ID})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/"
-)
 FIRST_PARTY_UNQUALIFIED_RE = re.compile(r"^rosa-seaplane-[a-z0-9-]+([:@]|$)")
+PULL_PREFIXES = ("docker-pullable://", "docker://", "containerd://")
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -95,6 +98,7 @@ _UniqueKeyLoader.add_constructor(
 
 KIND_COMPLIANT = "compliant"
 KIND_EXCEPTION = "exception"
+KIND_ADDON = "addon"
 KIND_PENDING = "pending"
 KIND_FIRST_PARTY = "first-party"
 KIND_NONCOMPLIANT = "noncompliant"
@@ -111,6 +115,7 @@ class AllowPrefix:
 class Policy:
     compliant_registries: list[str] = field(default_factory=list)
     exceptions: list[AllowPrefix] = field(default_factory=list)
+    eks_addons: list[AllowPrefix] = field(default_factory=list)
     pending_pins: list[AllowPrefix] = field(default_factory=list)
 
 
@@ -154,9 +159,14 @@ def load_policy(path: Path) -> Policy:
         _allow_prefix(item, "pending_pins")
         for item in _require_list(data, "pending_pins")
     ]
+    addons = [
+        _allow_prefix(item, "eks_addons")
+        for item in _require_list(data, "eks_addons")
+    ]
     return Policy(
         compliant_registries=registries,
         exceptions=exceptions,
+        eks_addons=addons,
         pending_pins=pending,
     )
 
@@ -211,12 +221,39 @@ def repo_prefix_matches(image: str, prefix: str) -> bool:
 
 def normalize_image(raw: str) -> str:
     image = raw.strip().strip("\"'")
-    if image.startswith("docker://"):
-        image = image[len("docker://") :]
-    return image.rstrip("\\").rstrip(",").strip()
+    for prefix in PULL_PREFIXES:
+        if image.startswith(prefix):
+            image = image[len(prefix) :]
+            break
+    image = image.rstrip("\\").rstrip(",").strip()
+    if image.startswith("sha256:"):
+        return ""
+    return image
 
 
-def classify_image(image: str, policy: Policy) -> Classification:
+def addon_prefix_matches(image: str, prefix: str) -> bool:
+    """Registry-style prefixes (trailing / or .) use startswith; else repo boundary."""
+    if not prefix:
+        return False
+    if prefix.endswith("/") or prefix.endswith("."):
+        return image.startswith(prefix)
+    return repo_prefix_matches(image, prefix)
+
+
+def ecr_pattern(account_ids: list[str]) -> re.Pattern[str]:
+    valid = [aid for aid in account_ids if re.fullmatch(r"[0-9]{12}", aid)]
+    if not valid:
+        return re.compile(r"(?!x)x")
+    joined = "|".join(re.escape(aid) for aid in valid)
+    return re.compile(rf"^({joined})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com/")
+
+
+def classify_image(
+    image: str,
+    policy: Policy,
+    *,
+    account_ids: list[str] | None = None,
+) -> Classification:
     image = normalize_image(image)
     if not image or image in ("-", "null"):
         return Classification(image=image, kind=KIND_COMPLIANT, matched="empty")
@@ -225,7 +262,8 @@ def classify_image(image: str, policy: Policy) -> Classification:
         if image.startswith(registry):
             return Classification(image=image, kind=KIND_COMPLIANT, matched=registry)
 
-    if ECR_RE.match(image):
+    ids = account_ids if account_ids is not None else [LINT_AWS_ACCOUNT_ID]
+    if ecr_pattern(ids).match(image):
         return Classification(image=image, kind=KIND_FIRST_PARTY, matched="account-ecr")
 
     if FIRST_PARTY_UNQUALIFIED_RE.match(image):
@@ -236,6 +274,10 @@ def classify_image(image: str, policy: Policy) -> Classification:
     for item in policy.exceptions:
         if repo_prefix_matches(image, item.prefix):
             return Classification(image=image, kind=KIND_EXCEPTION, matched=item.prefix)
+
+    for item in policy.eks_addons:
+        if addon_prefix_matches(image, item.prefix):
+            return Classification(image=image, kind=KIND_ADDON, matched=item.prefix)
 
     for item in policy.pending_pins:
         if repo_prefix_matches(image, item.prefix):
@@ -437,10 +479,68 @@ def collect_rendered_images(helm_bin: str) -> list[ImageHit]:
     return sorted(hits.values(), key=lambda hit: hit.image)
 
 
-def check_hits(hits: list[ImageHit], policy: Policy) -> list[tuple[ImageHit, Classification]]:
+def images_from_pod_list(doc: Any, source: str) -> list[ImageHit]:
+    """Unique images from a kubectl get pods -A JSON list (spec + status)."""
+    hits: dict[str, ImageHit] = {}
+    items = doc.get("items") if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return []
+
+    def add(image: str, label: str) -> None:
+        image = normalize_image(image)
+        if not image:
+            return
+        existing = hits.get(image)
+        if existing is None:
+            hits[image] = ImageHit(image=image, source=label)
+            return
+        if label not in existing.source:
+            hits[image] = ImageHit(image=image, source=f"{existing.source}; {label}")
+
+    for pod in items:
+        if not isinstance(pod, dict):
+            continue
+        meta = pod.get("metadata") if isinstance(pod.get("metadata"), dict) else {}
+        spec = pod.get("spec") if isinstance(pod.get("spec"), dict) else {}
+        status = pod.get("status") if isinstance(pod.get("status"), dict) else {}
+        ns = meta.get("namespace") or ""
+        name = meta.get("name") or ""
+        node = spec.get("nodeName") or ""
+        label = f"{source} {ns}/{name}".strip()
+        if node:
+            label += f" node={node}"
+        containers: list[Any] = []
+        for key in ("initContainers", "containers", "ephemeralContainers"):
+            val = spec.get(key)
+            if isinstance(val, list):
+                containers.extend(val)
+        for key in (
+            "initContainerStatuses",
+            "containerStatuses",
+            "ephemeralContainerStatuses",
+        ):
+            val = status.get(key)
+            if isinstance(val, list):
+                containers.extend(val)
+        for container in containers:
+            if not isinstance(container, dict):
+                continue
+            for key in ("image", "imageID"):
+                raw = container.get(key)
+                if isinstance(raw, str):
+                    add(raw, label)
+    return sorted(hits.values(), key=lambda hit: hit.image)
+
+
+def check_hits(
+    hits: list[ImageHit],
+    policy: Policy,
+    *,
+    account_ids: list[str] | None = None,
+) -> list[tuple[ImageHit, Classification]]:
     violations: list[tuple[ImageHit, Classification]] = []
     for hit in hits:
-        classification = classify_image(hit.image, policy)
+        classification = classify_image(hit.image, policy, account_ids=account_ids)
         if classification.kind == KIND_NONCOMPLIANT:
             violations.append((hit, classification))
     return violations
@@ -455,6 +555,77 @@ def require_helm() -> str:
     return helm_bin
 
 
+KIND_MARK = {
+    KIND_COMPLIANT: "OK ",
+    KIND_FIRST_PARTY: "OK ",
+    KIND_EXCEPTION: "EXC",
+    KIND_ADDON: "ADD",
+    KIND_PENDING: "PEN",
+    KIND_NONCOMPLIANT: "BAD",
+}
+
+
+def report_hits(
+    hits: list[ImageHit],
+    policy: Policy,
+    *,
+    account_ids: list[str] | None = None,
+    empty_message: str,
+) -> int:
+    if not hits:
+        fail(empty_message)
+        return 1
+
+    by_kind: dict[str, list[ImageHit]] = {}
+    for hit in hits:
+        kind = classify_image(hit.image, policy, account_ids=account_ids).kind
+        by_kind.setdefault(kind, []).append(hit)
+
+    for hit in hits:
+        classification = classify_image(hit.image, policy, account_ids=account_ids)
+        mark = KIND_MARK[classification.kind]
+        extra = f" ({classification.matched})" if classification.matched else ""
+        print(f"  [{mark}] {hit.image}{extra}")
+        print(f"         {hit.source}")
+
+    violations = check_hits(hits, policy, account_ids=account_ids)
+    pending = by_kind.get(KIND_PENDING, [])
+    excepted = by_kind.get(KIND_EXCEPTION, [])
+    addons = by_kind.get(KIND_ADDON, [])
+
+    print("")
+    ok(
+        f"{len(hits)} unique images "
+        f"({len(by_kind.get(KIND_COMPLIANT, [])) + len(by_kind.get(KIND_FIRST_PARTY, []))} compliant, "
+        f"{len(excepted)} exception, {len(addons)} eks-addon, {len(pending)} pending)"
+    )
+
+    unused_pending = [
+        item.prefix
+        for item in policy.pending_pins
+        if not any(repo_prefix_matches(hit.image, item.prefix) for hit in pending)
+    ]
+    for prefix in unused_pending:
+        warn(
+            f"pending_pins prefix {prefix} did not match any image — "
+            "remove it from ci/image-exceptions.yaml"
+        )
+
+    if violations:
+        print("")
+        fail(
+            "non-compliant image(s) are not on the exception list "
+            "(ci/image-exceptions.yaml). Pin a Red Hat / first-party image, "
+            "or add a ROSAENG written exception."
+        )
+        for hit, _classification in violations:
+            print(f"   {hit.image}")
+            print(f"      from {hit.source}")
+        return 1
+
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -462,6 +633,19 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=DEFAULT_POLICY,
         help="Allowlist YAML (default: ci/image-exceptions.yaml)",
+    )
+    parser.add_argument(
+        "--from-pods-json",
+        action="append",
+        type=Path,
+        default=[],
+        help="kubectl get pods -A JSON dump (repeatable). Skips helm template.",
+    )
+    parser.add_argument(
+        "--account-id",
+        action="append",
+        default=[],
+        help="12-digit AWS account whose ECR is first-party (repeatable; live dumps).",
     )
     args = parser.parse_args(argv)
 
@@ -479,73 +663,55 @@ def main(argv: list[str] | None = None) -> int:
         fail(f"{policy_path} has no exceptions[]; AWS written exceptions are required")
         return 1
 
-    helm_bin = require_helm()
-    print("=== GitOps image compliance ===")
-    print(f"policy: {policy_path.relative_to(REPO_ROOT) if policy_path.is_relative_to(REPO_ROOT) else policy_path}")
+    account_ids = [aid.strip() for aid in args.account_id if aid and aid.strip()]
+    live = bool(args.from_pods_json)
+    title = "Cluster image compliance" if live else "GitOps image compliance"
+    print(f"=== {title} ===")
+    print(
+        f"policy: {policy_path.relative_to(REPO_ROOT) if policy_path.is_relative_to(REPO_ROOT) else policy_path}"
+    )
 
+    if live:
+        hits: list[ImageHit] = []
+        merged: dict[str, ImageHit] = {}
+        for path in args.from_pods_json:
+            if not path.is_file():
+                fail(f"missing pods JSON {path}")
+                return 1
+            try:
+                doc = json.loads(path.read_text())
+            except json.JSONDecodeError as err:
+                fail(f"invalid pods JSON {path}: {err}")
+                return 1
+            for hit in images_from_pod_list(doc, str(path)):
+                existing = merged.get(hit.image)
+                if existing is None:
+                    merged[hit.image] = hit
+                elif hit.source not in existing.source:
+                    merged[hit.image] = ImageHit(
+                        image=hit.image,
+                        source=f"{existing.source}; {hit.source}",
+                    )
+        hits = sorted(merged.values(), key=lambda hit: hit.image)
+        return report_hits(
+            hits,
+            policy,
+            account_ids=account_ids,
+            empty_message="pod dump produced no container images — check cluster access",
+        )
+
+    helm_bin = require_helm()
     try:
         hits = collect_rendered_images(helm_bin)
     except RuntimeError as err:
         fail(str(err))
         return 1
 
-    if not hits:
-        fail("helm template produced no container images — check chart discovery")
-        return 1
-
-    by_kind: dict[str, list[ImageHit]] = {}
-    for hit in hits:
-        kind = classify_image(hit.image, policy).kind
-        by_kind.setdefault(kind, []).append(hit)
-
-    for hit in hits:
-        classification = classify_image(hit.image, policy)
-        mark = {
-            KIND_COMPLIANT: "OK ",
-            KIND_FIRST_PARTY: "OK ",
-            KIND_EXCEPTION: "EXC",
-            KIND_PENDING: "PEN",
-            KIND_NONCOMPLIANT: "BAD",
-        }[classification.kind]
-        extra = f" ({classification.matched})" if classification.matched else ""
-        print(f"  [{mark}] {hit.image}{extra}")
-        print(f"         {hit.source}")
-
-    violations = check_hits(hits, policy)
-    pending = by_kind.get(KIND_PENDING, [])
-    excepted = by_kind.get(KIND_EXCEPTION, [])
-
-    print("")
-    ok(
-        f"{len(hits)} unique images "
-        f"({len(by_kind.get(KIND_COMPLIANT, [])) + len(by_kind.get(KIND_FIRST_PARTY, []))} compliant, "
-        f"{len(excepted)} exception, {len(pending)} pending)"
+    return report_hits(
+        hits,
+        policy,
+        empty_message="helm template produced no container images — check chart discovery",
     )
-
-    unused_pending = [
-        item.prefix
-        for item in policy.pending_pins
-        if not any(repo_prefix_matches(hit.image, item.prefix) for hit in pending)
-    ]
-    for prefix in unused_pending:
-        warn(
-            f"pending_pins prefix {prefix} did not match any rendered image — "
-            "remove it from ci/image-exceptions.yaml"
-        )
-
-    if violations:
-        print("")
-        fail(
-            "non-compliant image(s) are not on the exception list "
-            "(ci/image-exceptions.yaml). Pin a Red Hat / first-party image, "
-            "or add a ROSAENG written exception."
-        )
-        for hit, _classification in violations:
-            print(f"   {hit.image}")
-            print(f"      from {hit.source}")
-        return 1
-
-    return 0
 
 
 if __name__ == "__main__":
