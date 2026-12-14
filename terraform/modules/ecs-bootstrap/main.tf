@@ -123,9 +123,9 @@ resource "aws_ecs_task_definition" "bootstrap" {
           # keeps oci/*.tgz as bootstrap input; Argo CD pulls Helm OCI and
           # does not inflate the tarball. Skip if the immutable tag exists.
           AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
-          ECR_HOST="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          ECR_HOST="$AWS_ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
           VECTOR_CHART_VERSION="0.52.0"
-          VECTOR_CHART_TGZ="$REPO_DIR/argocd/config/shared/vector/oci/vector-${VECTOR_CHART_VERSION}.tgz"
+          VECTOR_CHART_TGZ="$REPO_DIR/argocd/config/shared/vector/oci/vector-$VECTOR_CHART_VERSION.tgz"
           if [[ ! -f "$VECTOR_CHART_TGZ" ]]; then
             echo "ERROR: missing $VECTOR_CHART_TGZ" >&2
             exit 1
@@ -134,7 +134,7 @@ resource "aws_ecs_task_definition" "bootstrap" {
           if aws ecr describe-images --repository-name vector --image-ids imageTag="$VECTOR_CHART_VERSION" --region "$AWS_REGION" >/dev/null 2>&1; then
             echo "Vector chart $VECTOR_CHART_VERSION already in ECR; skip helm push"
           else
-            helm push "$VECTOR_CHART_TGZ" "oci://${ECR_HOST}"
+            helm push "$VECTOR_CHART_TGZ" "oci://$ECR_HOST"
             echo "✓ Pushed Vector chart $VECTOR_CHART_VERSION to $ECR_HOST"
           fi
 
