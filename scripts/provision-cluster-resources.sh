@@ -308,6 +308,7 @@ generate_pipeline_spec() {
     local cluster_id="$4"
     local region_deployment="$5"
     local push_triggers_enabled="${ENABLE_CODEPIPELINE_PUSH_TRIGGERS:-true}"
+    local service_name="rosa-seaplane"
     local file_paths
 
     if [[ "$push_triggers_enabled" != "true" && "$push_triggers_enabled" != "false" ]]; then
@@ -325,6 +326,7 @@ generate_pipeline_spec() {
         --arg repository "$GITHUB_REPOSITORY" \
         --arg branch "$GITHUB_BRANCH" \
         --arg project "$project_name" \
+        --arg service_name "$service_name" \
         --argjson file_paths "$file_paths" \
         --argjson push_triggers_enabled "$push_triggers_enabled" \
         --arg cluster_type "$cluster_type" \
@@ -387,7 +389,8 @@ generate_pipeline_spec() {
           + {
               variables: [{name: "IS_DESTROY", defaultValue: "false"}]
             }
-        )}'
+        ),
+        tags: [{key: "service-name", value: $service_name}]}'
 }
 
 # AWS returns optional empty collections that are absent from create requests.
@@ -399,6 +402,30 @@ normalize_pipeline_spec() {
     )'
 }
 
+# Apply the common service tag to an existing pipeline without changing any
+# unrelated tags or its execution configuration. TagResource is idempotent, so
+# it also repairs a missing or stale service-name value on every upsert.
+reconcile_pipeline_service_tag() {
+    local pipeline_arn="$1"
+    local service_name="rosa-seaplane"
+    local service_tags
+
+    if [[ -z "$pipeline_arn" || "$pipeline_arn" == "None" ]]; then
+        echo "ERROR: Could not resolve CodePipeline ARN for service tag reconciliation" >&2
+        return 1
+    fi
+
+    service_tags=$(jq -cn --arg service_name "$service_name" '[{key: "service-name", value: $service_name}]') || return 1
+    if ! aws_cluster_pipeline codepipeline tag-resource \
+        --resource-arn "$pipeline_arn" \
+        --tags "$service_tags" \
+        --no-cli-pager >/dev/null; then
+        echo "ERROR: Failed to apply service-name tag to CodePipeline $pipeline_arn" >&2
+        return 1
+    fi
+    echo "✓ CodePipeline service-name tag reconciled: $pipeline_arn"
+}
+
 upsert_pipeline() {
     local cluster_type="$1"
     local project_name="$2"
@@ -406,12 +433,16 @@ upsert_pipeline() {
     local region_deployment="$4"
     local pipeline_name
     pipeline_name=$(pipeline_name_for_project "$project_name")
-    local spec
+    local spec pipeline_spec
     spec=$(generate_pipeline_spec "$cluster_type" "$pipeline_name" "$project_name" "$cluster_id" "$region_deployment") || return 1
+    pipeline_spec=$(jq '{pipeline}' <<< "$spec") || return 1
 
     if aws_cluster_pipeline codepipeline get-pipeline --name "$pipeline_name" --query 'pipeline.name' --output text --no-cli-pager 2>/dev/null | grep -qx "$pipeline_name"; then
-        local current_spec current_normalized desired_normalized active_count
-        current_spec=$(aws_cluster_pipeline codepipeline get-pipeline --name "$pipeline_name" --query 'pipeline' --output json --no-cli-pager)
+        local current_response current_spec current_normalized desired_normalized active_count pipeline_arn
+        current_response=$(aws_cluster_pipeline codepipeline get-pipeline --name "$pipeline_name" --output json --no-cli-pager) || return 1
+        current_spec=$(jq -c '.pipeline' <<< "$current_response") || return 1
+        pipeline_arn=$(jq -r '.metadata.pipelineArn // empty' <<< "$current_response") || return 1
+        reconcile_pipeline_service_tag "$pipeline_arn" || return 1
         current_normalized=$(normalize_pipeline_spec <<< "$current_spec") || return 1
         desired_normalized=$(jq '.pipeline' <<< "$spec" | normalize_pipeline_spec) || return 1
 
@@ -440,7 +471,7 @@ upsert_pipeline() {
             return 1
         fi
 
-        if ! aws_cluster_pipeline codepipeline update-pipeline --cli-input-json "$spec" --no-cli-pager >/dev/null; then
+        if ! aws_cluster_pipeline codepipeline update-pipeline --cli-input-json "$pipeline_spec" --no-cli-pager >/dev/null; then
             echo "ERROR: Failed to update CodePipeline $pipeline_name" >&2
             return 1
         fi
@@ -479,6 +510,7 @@ upsert_project() {
     local cluster_id="$6"
     local region_deployment="${REGION_DEPLOYMENT:?REGION_DEPLOYMENT not set}"
     local scope="${CODEPIPELINE_ROLE_ARN:?CODEPIPELINE_ROLE_ARN not set}"
+    local service_name="rosa-seaplane"
 
     echo "Upserting CodeBuild project: $project_name ($cluster_type)"
     local spec desired_hash existing_project existing_scope tags desired_normalized current_normalized
@@ -500,10 +532,14 @@ upsert_project() {
         echo "ERROR: Refusing to adopt untagged CodeBuild project $project_name with a different service role" >&2
         return 1
     fi
-    # Preserve unrelated tags while repairing our ownership tag and hash.
-    tags=$(jq --arg scope "$scope" --arg hash "$desired_hash" '
-        [(.tags // [])[] | select(.key != "ProvisioningScope" and .key != "DefinitionHash")]
-        + [{key: "ProvisioningScope", value: $scope}, {key: "DefinitionHash", value: $hash}]
+    # Preserve unrelated tags while repairing owned tags and applying the common service tag.
+    tags=$(jq --arg scope "$scope" --arg hash "$desired_hash" --arg service_name "$service_name" '
+        [(.tags // [])[] | select(.key != "ProvisioningScope" and .key != "DefinitionHash" and .key != "service-name")]
+        + [
+            {key: "ProvisioningScope", value: $scope},
+            {key: "DefinitionHash", value: $hash},
+            {key: "service-name", value: $service_name}
+          ]
         | sort_by(.key)
     ' <<< "$existing_project") || return 1
     spec=$(jq --argjson tags "$tags" '.tags = $tags' <<< "$spec") || return 1

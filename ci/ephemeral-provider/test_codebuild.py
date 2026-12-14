@@ -146,14 +146,39 @@ elif operation == "codepipeline get-pipeline":
     if state["pipeline"] is None:
         print("An error occurred (PipelineNotFoundException)", file=sys.stderr)
         sys.exit(254)
-    print(state["pipeline"]["name"] if option("--query") == "pipeline.name"
-          else json.dumps(state["pipeline"]))
+    if option("--query") == "pipeline.name":
+        print(state["pipeline"]["name"])
+    elif option("--query") == "pipeline":
+        print(json.dumps(state["pipeline"]))
+    else:
+        pipeline_arn = (
+            f"arn:aws:codepipeline:{os.environ['AWS_REGION']}:123456789012:"
+            f"{state['pipeline']['name']}"
+        )
+        print(json.dumps({
+            "pipeline": state["pipeline"],
+            "metadata": {"pipelineArn": pipeline_arn},
+        }))
+elif operation == "codepipeline tag-resource":
+    current = {
+        tag["key"]: tag["value"]
+        for tag in state.get("pipeline_tags", [])
+    }
+    current.update({tag["key"]: tag["value"] for tag in json.loads(option("--tags"))})
+    state["pipeline_tags"] = [
+        {"key": key, "value": value}
+        for key, value in sorted(current.items())
+    ]
 elif operation in ("codepipeline create-pipeline", "codepipeline update-pipeline"):
-    state["pipeline"] = json.loads(option("--cli-input-json"))["pipeline"]
+    pipeline_input = json.loads(option("--cli-input-json"))
+    state["pipeline"] = pipeline_input["pipeline"]
+    if operation == "codepipeline create-pipeline":
+        state["pipeline_tags"] = pipeline_input.get("tags", [])
 elif operation == "codepipeline list-pipeline-executions":
     print(json.dumps({"pipelineExecutionSummaries": state.get("executions", [])}))
 elif operation == "codepipeline delete-pipeline":
     state["pipeline"] = None
+    state["pipeline_tags"] = []
 elif operation == "codebuild delete-project":
     state["project"] = None
 elif operation == "ssm get-parameter":
@@ -196,6 +221,7 @@ state_path.write_text(json.dumps(state))
         desired["spec"]["tags"] = [
             {"key": "DefinitionHash", "value": desired["hash"]},
             {"key": "ProvisioningScope", "value": self.scope},
+            {"key": "service-name", "value": "rosa-seaplane"},
             {"key": "Owner", "value": "custom-owner"},
         ]
         return desired["spec"]
@@ -234,12 +260,16 @@ state_path.write_text(json.dumps(state))
                 project = state["project"]
                 tags = {tag["key"]: tag["value"] for tag in project["tags"]}
                 self.assertEqual(tags["ProvisioningScope"], self.scope)
+                self.assertEqual(tags["service-name"], "rosa-seaplane")
                 self.assertRegex(tags["DefinitionHash"], r"^[0-9a-f]{64}$")
                 self.assertEqual(project["logsConfig"]["cloudWatchLogs"], {
                     "status": "ENABLED",
                     "groupName": f"/aws/codebuild/test-cluster-pipeline-role/{cluster_type}",
                 })
                 pipeline = state["pipeline"]
+                self.assertEqual(state["pipeline_tags"], [
+                    {"key": "service-name", "value": "rosa-seaplane"},
+                ])
                 self.assertEqual(pipeline["variables"], [
                     {"name": "IS_DESTROY", "defaultValue": "false"},
                 ])
@@ -254,9 +284,13 @@ state_path.write_text(json.dumps(state))
                     operations.index(["codepipeline", "create-pipeline"]),
                 )
 
-    def test_missing_scope_with_matching_hash_is_repaired_before_pipeline(self):
+    def test_missing_scope_and_service_name_are_repaired_before_pipeline(self):
         project = self._desired_project()
-        project["tags"] = [tag for tag in project["tags"] if tag["key"] != "ProvisioningScope"]
+        project["tags"] = [
+            tag
+            for tag in project["tags"]
+            if tag["key"] not in ("ProvisioningScope", "service-name")
+        ]
         project["arn"] = "arn:aws:codebuild:us-east-1:123456789012:project/custom-cluster"
         project["environment"]["environmentVariables"].reverse()
 
@@ -274,7 +308,34 @@ state_path.write_text(json.dumps(state))
         self.assertNotIn("--cli-input-json", calls[1])
         tags = json.loads(calls[1][calls[1].index("--tags") + 1])
         self.assertIn({"key": "ProvisioningScope", "value": self.scope}, tags)
+        self.assertIn({"key": "service-name", "value": "rosa-seaplane"}, tags)
         self.assertIn({"key": "Owner", "value": "custom-owner"}, tags)
+
+    def test_stale_service_name_is_repaired_and_custom_tags_retained(self):
+        project = self._desired_project()
+        project["tags"] = [
+            {**tag, "value": "old-service"} if tag["key"] == "service-name" else tag
+            for tag in project["tags"]
+        ]
+        project["arn"] = "arn:aws:codebuild:us-east-1:123456789012:project/custom-cluster"
+
+        result = self._upsert({"project": project, "pipeline": None})
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        update = next(
+            call for call in self._calls()
+            if call[:2] == ["codebuild", "update-project"]
+        )
+        self.assertIn("--tags", update)
+        tags = json.loads(update[update.index("--tags") + 1])
+        tags_by_key = {tag["key"]: tag["value"] for tag in tags}
+        self.assertEqual(tags_by_key["service-name"], "rosa-seaplane")
+        self.assertEqual(tags_by_key["Owner"], "custom-owner")
+        self.assertEqual(tags_by_key["ProvisioningScope"], self.scope)
+        self.assertEqual(
+            sum(tag["key"] == "service-name" for tag in tags),
+            1,
+        )
 
     def test_foreign_scope_is_rejected_without_modifying_project_or_pipeline(self):
         project = self._desired_project()
@@ -363,7 +424,76 @@ state_path.write_text(json.dumps(state))
         self.assertEqual([call[:2] for call in self._calls()], [
             ["codepipeline", "get-pipeline"],
             ["codepipeline", "get-pipeline"],
+            ["codepipeline", "tag-resource"],
         ])
+        self.assertEqual(json.loads(self.state_path.read_text())["pipeline_tags"], [
+            {"key": "service-name", "value": "rosa-seaplane"},
+        ])
+
+    def test_stale_pipeline_service_name_is_repaired_and_custom_tags_retained(self):
+        result = self._run(
+            "upsert_pipeline regional custom-cluster custom-cluster us-east-1",
+            {
+                "project": None,
+                "pipeline": self._pipeline_with_api_defaults(),
+                "pipeline_tags": [
+                    {"key": "Owner", "value": "custom-owner"},
+                    {"key": "service-name", "value": "old-service"},
+                ],
+                "executions": [{"status": "InProgress"}],
+            },
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self._calls()
+        tag_call = next(call for call in calls if call[:2] == ["codepipeline", "tag-resource"])
+        self.assertEqual(json.loads(tag_call[tag_call.index("--tags") + 1]), [
+            {"key": "service-name", "value": "rosa-seaplane"},
+        ])
+        state = json.loads(self.state_path.read_text())
+        tags = {tag["key"]: tag["value"] for tag in state["pipeline_tags"]}
+        self.assertEqual(tags["service-name"], "rosa-seaplane")
+        self.assertEqual(tags["Owner"], "custom-owner")
+        self.assertNotIn(["codepipeline", "update-pipeline"], [call[:2] for call in calls])
+        self.assertNotIn(["codepipeline", "list-pipeline-executions"], [call[:2] for call in calls])
+
+    def test_pipeline_tag_failure_stops_configuration_reconciliation(self):
+        result = self._run(
+            "upsert_pipeline regional custom-cluster custom-cluster us-east-1",
+            {
+                "project": None,
+                "pipeline": self._pipeline_with_api_defaults(),
+                "pipeline_tags": [],
+                "errors": {"codepipeline tag-resource": "AccessDeniedException"},
+            },
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Failed to apply service-name tag", result.stderr)
+        calls = [call[:2] for call in self._calls()]
+        self.assertEqual(calls, [
+            ["codepipeline", "get-pipeline"],
+            ["codepipeline", "get-pipeline"],
+            ["codepipeline", "tag-resource"],
+        ])
+
+    def test_pipeline_configuration_update_excludes_create_only_tags(self):
+        pipeline = self._pipeline_with_api_defaults()
+        pipeline["executionMode"] = "QUEUED"
+
+        result = self._run(
+            "upsert_pipeline regional custom-cluster custom-cluster us-east-1",
+            {"project": None, "pipeline": pipeline, "pipeline_tags": []},
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        update = next(
+            call for call in self._calls()
+            if call[:2] == ["codepipeline", "update-pipeline"]
+        )
+        update_spec = json.loads(update[update.index("--cli-input-json") + 1])
+        self.assertEqual(set(update_spec), {"pipeline"})
+        self.assertNotIn("tags", update_spec)
 
     def test_real_pipeline_drift_is_still_rejected_while_active(self):
         desired = self._pipeline_with_api_defaults()
@@ -392,6 +522,7 @@ state_path.write_text(json.dumps(state))
                 self.assertEqual([call[:2] for call in self._calls()], [
                     ["codepipeline", "get-pipeline"],
                     ["codepipeline", "get-pipeline"],
+                    ["codepipeline", "tag-resource"],
                     ["codepipeline", "list-pipeline-executions"],
                 ])
 

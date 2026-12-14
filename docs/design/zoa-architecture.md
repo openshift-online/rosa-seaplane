@@ -325,7 +325,7 @@ The Access Lambda execution role (`aws_iam_role.access_lambda`) is **created** i
 
 ### AWS cost allocation tags (ZOA)
 
-All ZOA Terraform modules set **`Component=zoa`** and **`function=zoa`** on taggable resources (in addition to provider **`default_tags`**: `app-code`, `service-phase`, `cost-center`, `environment`). Modules: `zoa`, `zoa-lambda`, `zoa-access`. Central-account deployment SSM uses providers **`aws.central_deployments`** and **`aws.central_deployments_replica`** with the same org **`default_tags`**.
+All ZOA Terraform modules set **`Component=zoa`** and **`function=zoa`** on taggable resources (in addition to provider **`default_tags`**: `app-code`, `service-name`, `service-phase`, `cost-center`, `environment`). Modules: `zoa`, `zoa-lambda`, `zoa-access`. Central-account deployment SSM uses providers **`aws.central_deployments`** and **`aws.central_deployments_replica`** with the same org **`default_tags`**.
 
 Access Lambda sets **`Component`** and **`function`** on boundary **ECS tasks** at `RunTask` (with session attribution tags). Activate these keys as cost allocation tags in AWS Billing for per-component reports.
 
