@@ -53,8 +53,8 @@ seaplane-api:
     secretName: seaplane-db-dsn
     secretKey: dsn
 
-  # Storage schema sync Job (runs storage-schema-ctl sync in ArgoCD wave -1,
-  # after seaplane-db-dsn ExternalSecret and platform-api-sa in wave -2)
+  # Storage schema sync Job (runs storage-schema-ctl sync as a PostSync hook
+  # without sync waves; requires the chart revision from rosa-seaplane-api#750)
   storageSchemaSync:
     enabled: true
 
