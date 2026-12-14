@@ -77,3 +77,28 @@ def test_custom_registry_selector_changes_are_detected():
         {"ci/e2e-hooks/custom-registry.yaml"},
         "ci/e2e-hooks/custom-registry.yaml",
     )
+
+
+def test_env_dir_added_by_the_change_is_not_compared(tmp_path, monkeypatch):
+    """A deploy/<env>/<region> dir missing at base (new environment) is skipped
+    by the P2 comparison instead of being reported as a new pin."""
+    import subprocess
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    old = tmp_path / "deploy" / "ephemeral" / "us-east-1"
+    old.mkdir(parents=True)
+    (old / "_merged_config.yaml").write_text("x: 1\n")
+    git("add", "-A")
+    git("commit", "-qm", "base")
+    new = tmp_path / "deploy" / "mc-only" / "us-east-1"
+    new.mkdir(parents=True)
+    (new / "_merged_config.yaml").write_text("x: 1\n")
+
+    monkeypatch.setattr(pins, "REPO_ROOT", tmp_path)
+    assert pins.env_dir_at("HEAD", old) is True
+    assert pins.env_dir_at("HEAD", new) is False

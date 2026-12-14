@@ -248,6 +248,21 @@ def git_merge_base_with_default() -> str | None:
     return None
 
 
+def env_dir_at(base: str, env_dir: Path) -> bool:
+    """Whether a rendered deploy/<env>/<region> dir already exists at base.
+
+    A dir added by the change (a new environment or region) carries values it
+    inherits from config; it neither adds nor bumps a pin, so P2 skips it.
+    Its values are still format-checked per env (P1).
+    """
+    rel = env_dir.relative_to(REPO_ROOT).as_posix() + "/_merged_config.yaml"
+    probe = subprocess.run(
+        ["git", "cat-file", "-e", f"{base}:{rel}"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    return probe.returncode == 0
+
+
 def changed_files(base: str) -> set[str]:
     out = run(["git", "diff", "--name-only", base, "HEAD"])
     return {line for line in out.splitlines() if line}
@@ -402,6 +417,8 @@ def main() -> int:
                 continue
             if p["source"]["file"].startswith("config/"):
                 for env_dir in env_dirs:
+                    if old_pin and not env_dir_at(base, env_dir):
+                        continue  # env/region added by this change: nothing to compare
                     old_val = previous_pin_value(old_pin, base, env_dir) if old_pin else None
                     try:
                         new_val = resolve_config_pin(p, env_dir)

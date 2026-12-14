@@ -1,4 +1,4 @@
-.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env int-shell int-post-account-shell int-seed-authz-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-post-account-shell stage-seed-authz-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render sso-authorizer-package sso-authorizer-test
+.PHONY: help terraform-fmt terraform-init terraform-validate terraform-upgrade terraform-output-management terraform-output-regional helm-lint helm-deps check-rendered-files check-e2e-pins promtool-test check-session-manager-plugin ephemeral-provision ephemeral-provision-resume ephemeral-teardown ephemeral-resync ephemeral-list ephemeral-shell ephemeral-post-account-shell ephemeral-delete-account-shell ephemeral-seed-authz-shell ephemeral-seed-platform-feature-gate-shell ephemeral-bastion-rc ephemeral-bastion-mc ephemeral-port-forward-rc ephemeral-port-forward-mc ephemeral-port-forward-rc-all ephemeral-port-forward-mc-all ephemeral-sre-ui ephemeral-e2e ephemeral-dump-env ephemeral-hc-create ephemeral-hc-conformance ephemeral-hc-delete int-shell int-post-account-shell int-seed-authz-shell int-bastion-rc int-bastion-mc int-port-forward-rc int-port-forward-mc int-port-forward-rc-all int-port-forward-mc-all int-e2e int-dump-env stage-shell stage-post-account-shell stage-seed-authz-shell stage-bastion-rc stage-bastion-mc stage-port-forward-rc stage-port-forward-mc stage-port-forward-rc-all stage-port-forward-mc-all stage-e2e stage-dump-env check-docs check-default-tags check-helm-locks pre-push render sso-authorizer-package sso-authorizer-test
 
 # =============================================================================
 # Local tool management
@@ -242,8 +242,12 @@ pre-push: ## Run all CI validation checks (parallel)
 REPO   ?= openshift-online/rosa-seaplane
 BRANCH ?= $(shell git rev-parse --abbrev-ref HEAD)
 
-ephemeral-provision: ## Provision an ephemeral environment
-	@ID="$(ID)" REPO="$(REPO)" BRANCH="$(if $(filter command line,$(origin BRANCH)),$(BRANCH),)" \
+# CONFIG=MC_ONLY provisions the config/mc-only/ profile (RC: DNS + OIDC only; MC: public
+# endpoint, HyperShift only) for the ephemeral-hc-* targets below. Recorded per ID at
+# provision; later commands reuse it. See ci/hypershift-conformance/README.md.
+
+ephemeral-provision: ## Provision an ephemeral environment (CONFIG=MC_ONLY for HyperShift conformance)
+	@ID="$(ID)" CONFIG="$(CONFIG)" REPO="$(REPO)" BRANCH="$(if $(filter command line,$(origin BRANCH)),$(BRANCH),)" \
 		./scripts/dev/ephemeral-env.sh provision
 
 ephemeral-provision-resume: ## Resync and resume a failed ephemeral provisioning run (RESYNC=false to skip resync)
@@ -310,6 +314,21 @@ ephemeral-zoa-e2e-smoke: ## Run zoa's smoke e2e suite (fast ~2min) against an ep
 
 ephemeral-dump-env: ## Dump EKS must-gather and DB state from an ephemeral env (CLUSTER=rc|mc)
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh dump-env $(CLUSTER)
+
+# =============================================================================
+# HyperShift conformance on EKS (ephemeral env provisioned with CONFIG=MC_ONLY)
+# =============================================================================
+# HostedCluster eph-<ID>-hc01 on the env's MC; runs in the CI image.
+# See ci/hypershift-conformance/README.md.
+
+ephemeral-hc-create: ## Create the HostedCluster on a CONFIG=MC_ONLY env (ID, RELEASE_IMAGE required; CPO_IMAGE optional)
+	@ID="$(ID)" RELEASE_IMAGE="$(RELEASE_IMAGE)" CPO_IMAGE="$(CPO_IMAGE)" ./scripts/dev/ephemeral-env.sh hc create
+
+ephemeral-hc-conformance: ## Run OCP conformance against the HostedCluster, then gather diagnostics (ID required; TEST_SUITE/TEST_SKIPS/TEST_ARGS optional)
+	@ID="$(ID)" TEST_SUITE="$(TEST_SUITE)" TEST_ARGS="$(TEST_ARGS)" ./scripts/dev/ephemeral-env.sh hc conformance
+
+ephemeral-hc-delete: ## Delete the HostedCluster, its guest infra, OIDC provider and base-domain zone (ID required)
+	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh hc delete
 
 # =============================================================================
 # Integration Environment

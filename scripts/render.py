@@ -362,16 +362,36 @@ def validate_cluster_topology(
                 "aws.management_cluster_account_id default"
             )
 
+    # ZOA on the MC consumes the regional platform's ZOA outputs.
+    if (merged.get("regional_cluster", {}).get("enable_regional_platform", True) is False
+            and merged.get("management_cluster_defaults", {}).get("enable_zoa", True) is not False):
+        errors.append(
+            "management_cluster_defaults.enable_zoa must be false when "
+            "regional_cluster.enable_regional_platform is false"
+        )
+
     if errors:
         raise ValueError(
             f"Invalid RC/MC topology for {env_name}/{region}: " + "; ".join(errors)
         )
 
 
+def is_ephemeral_env(env_name: str, base_env: str | None = None) -> bool:
+    """The ephemeral template, or an environment that inherits it (e.g. mc-only)."""
+    return env_name == "ephemeral" or base_env == "ephemeral"
+
+
 def build_context(
     merged: dict[str, Any], env_name: str, region: str, eph_prefix: str,
+    ephemeral: bool | None = None,
 ) -> dict[str, Any]:
-    """Build the template context from merged config values."""
+    """Build the template context from merged config values.
+
+    ephemeral: whether env_name is an ephemeral environment (default: env_name ==
+    "ephemeral"; main() also counts environments that inherit it).
+    """
+    if ephemeral is None:
+        ephemeral = is_ephemeral_env(env_name)
     ctx = dict(merged)
     # ci: true when rendering an ephemeral environment during CI provisioning
     # (both EPH_PREFIX and BUILD_ID set). Ephemeral environments are templates
@@ -379,7 +399,7 @@ def build_context(
     # domain (ci00) than developer pools (dev0). Requires both flags so that
     # CI lint/render checks (BUILD_ID set, no EPH_PREFIX) produce the same
     # output as local renders, avoiding spurious diffs.
-    ci = env_name == "ephemeral" and bool(eph_prefix) and bool(os.environ.get("BUILD_ID"))
+    ci = ephemeral and bool(eph_prefix) and bool(os.environ.get("BUILD_ID"))
     ctx.update(environment=env_name, aws_region=region, eph_prefix=eph_prefix, ci=ci)
 
     # deployment_name is an explicit config field (default: "{{ aws_region }}").
@@ -410,7 +430,7 @@ def build_context(
     rc_pattern = cluster_naming.get("rc_pattern", "{prefix}-regional")
     ctx["regional_id"] = _format_cluster_id(rc_pattern, eph_prefix)
 
-    if ctx["regional_cluster"].get("enable_write_sre_tools") and env_name != "ephemeral":
+    if ctx["regional_cluster"].get("enable_write_sre_tools") and not ephemeral:
         raise ValueError(
             f"regional_cluster.enable_write_sre_tools can only be true for ephemeral "
             f"environments, got environment '{env_name}'"
@@ -778,6 +798,15 @@ def main() -> int:
         env_dir = config_dir / env_name
         env_defaults = load_yaml(env_dir / "defaults.yaml")
         env_defaults_ruamel = load_yaml_ruamel(env_dir / "defaults.yaml")
+        # `inherits: <env>` layers this environment's defaults on top of another
+        # environment's (e.g. mc-only on ephemeral) instead of repeating them.
+        base_env = env_defaults.pop("inherits", None)
+        env_defaults_ruamel.pop("inherits", None)
+        if base_env:
+            env_defaults = deep_merge(load_yaml(config_dir / base_env / "defaults.yaml"), env_defaults)
+            env_defaults_ruamel = deep_merge_ruamel(
+                load_yaml_ruamel(config_dir / base_env / "defaults.yaml"), env_defaults_ruamel
+            )
         regions = discover_regions(env_dir)
         if not regions:
             continue
@@ -815,7 +844,8 @@ def main() -> int:
         # -- Stage 2: Feed merged config to templates → output files ----
         for region in regions:
             merged = region_configs[region]
-            ctx = build_context(merged, env_name, region, eph_prefix)
+            ctx = build_context(merged, env_name, region, eph_prefix,
+                                ephemeral=is_ephemeral_env(env_name, base_env))
             mc_list = build_mc_list(ctx, merged, eph_prefix)
             validate_cluster_topology(merged, ctx, mc_list, env_name, region)
             ctx["management_clusters"] = mc_list

@@ -1,0 +1,23 @@
+# mc-only: an ephemeral environment with a management cluster but no regional
+# platform, for HyperShift conformance on EKS. Selected with
+# `make ephemeral-provision CONFIG=MC_ONLY`. Everything not set here comes from
+# config/ephemeral/defaults.yaml. See ci/hypershift-conformance/README.md.
+inherits: ephemeral
+
+regional_cluster:
+  # The RC provides only the DNS and OIDC the MC depends on.
+  enable_regional_platform: false
+
+management_cluster_defaults:
+  # ZOA needs the regional platform.
+  enable_zoa: false
+  # One HostedCluster per environment.
+  hcp_slot_count: 1
+  # The HostedCluster and conformance steps run outside the VPC (Prow, laptops), so
+  # the MC API is public. OpenShift CI has no stable egress IPs to allowlist: a
+  # stable outbound IP needs an IT Networking arrangement, "only possible in
+  # exceptional cases" (ci-docs architecture/ci-operator.md). Access stays
+  # IAM-authenticated (EKS access entries) and the MC lives for one run in the
+  # disposable eph accounts.
+  endpoint_public_access: true
+  public_access_cidrs: ["0.0.0.0/0"]

@@ -52,6 +52,7 @@ usage() {
     echo "  e2e             Run e2e tests against an ephemeral env"
     echo "  zoa-e2e         Run rosa-seaplane-zoa's deep e2e suite against an ephemeral env"
     echo "  dump-env        Dump EKS must-gather and DB state from RC/MC in an ephemeral env"
+    echo "  hc <action>     HostedCluster on a CONFIG=MC_ONLY env (create|delete|conformance)"
 }
 
 usage_bastion_interactive() {
@@ -236,6 +237,27 @@ $(cat "$ssm_err")"
     export SEAPLANE_CI_GITHUB_TOKEN
 }
 
+# Ephemeral environment profile: CONFIG=MC_ONLY -> config/mc-only/ (lowercase, "_" -> "-").
+# For an existing environment the recorded CONFIG= wins and a different explicit CONFIG
+# is rejected. Sets: ENV_CONFIG, PROVIDER_CONFIG_ARGS (main.py flags).
+resolve_env_config() {
+    if [[ -n "${ENV_LINE:-}" ]]; then
+        ENV_CONFIG=$(get_field "$ENV_LINE" CONFIG)
+        [[ -z "${CONFIG:-}" || "$CONFIG" == "$ENV_CONFIG" ]] \
+            || die "CONFIG=${CONFIG} does not match the recorded CONFIG=${ENV_CONFIG:-<default>} for ID ${BUILD_ID}; use a new ID"
+    else
+        ENV_CONFIG="${CONFIG:-}"
+    fi
+    PROVIDER_CONFIG_ARGS=()
+    if [[ -n "$ENV_CONFIG" ]]; then
+        local dir
+        dir=$(tr 'A-Z_' 'a-z-' <<<"$ENV_CONFIG")
+        [[ -f "${REPO_ROOT}/config/${dir}/defaults.yaml" ]] \
+            || die "CONFIG=${ENV_CONFIG}: config/${dir}/defaults.yaml not found"
+        PROVIDER_CONFIG_ARGS=(--config "$ENV_CONFIG")
+    fi
+}
+
 # Create temporary AWS config with ephemeral profiles.
 setup_aws_config() {
     if [[ -n "${RRP_AWS_PROFILES_PRESET:-}" ]]; then
@@ -415,6 +437,20 @@ cmd_provision() {
         ID=$(python3 -c "import uuid; print(uuid.uuid4().hex[:8])")
     fi
 
+    # Refuse an ID that is still recorded as live: resources, pipelines and the
+    # HostedCluster base domain are all named from it.
+    local existing
+    existing=$(grep "^${ID} " "$ENVS_FILE" 2>/dev/null | tail -n 1 || true)
+    if [[ -n "$existing" ]]; then
+        local existing_state
+        existing_state=$(get_field "$existing" STATE)
+        [[ "$existing_state" == "deprovisioned" ]] \
+            || die "ID ${ID} already exists in ${ENVS_FILE} (STATE=${existing_state}). Use another ID, resume it (make ephemeral-provision-resume ID=${ID}) or tear it down first."
+        # Drop the old deprovisioned record so the ID maps to one line again.
+        grep -v "^${ID} " "$ENVS_FILE" > "${ENVS_FILE}.tmp" || true
+        mv "${ENVS_FILE}.tmp" "$ENVS_FILE"
+    fi
+
     # Interactive remote + branch picker (when BRANCH not explicitly set)
     if [[ -z "${BRANCH:-}" ]] && command -v fzf >/dev/null 2>&1; then
         echo "Current branch: $branch"
@@ -430,6 +466,7 @@ cmd_provision() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_config
     fetch_github_token
     write_eph_container_config
 
@@ -438,12 +475,13 @@ cmd_provision() {
     echo "  ID:                $ID"
     echo "  REPO:              $repo"
     echo "  BRANCH:            $branch"
+    echo "  CONFIG:            ${ENV_CONFIG:-<default>}"
     echo "  ENV CONFIG:        $OVERRIDE_INFO"
     echo "  CONTAINER_ENGINE:  $CONTAINER_ENGINE"
     echo "  IMAGE:             $CI_IMAGE"
 
     # Record initial state
-    echo "$ID REPO=$repo BRANCH=$branch STATE=provisioning CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    echo "$ID REPO=$repo BRANCH=$branch STATE=provisioning CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)${ENV_CONFIG:+ CONFIG=$ENV_CONFIG}" \
         >> "$ENVS_FILE"
 
     # Run the ephemeral provider
@@ -472,6 +510,7 @@ cmd_provision() {
         uv run --no-cache ci/ephemeral-provider/main.py \
             --id "$ID" \
             --repo "$repo" --branch "$branch" \
+            ${PROVIDER_CONFIG_ARGS[@]+"${PROVIDER_CONFIG_ARGS[@]}"} \
             --save-regional-state /output/tf-outputs.json \
             --save-management-state /output/tf-outputs-mc.json \
     || rc=$?
@@ -553,6 +592,7 @@ cmd_provision_resume() {
 
     setup_override_mount
     setup_aws_config
+    resolve_env_config
     fetch_github_token
     write_eph_container_config
 
@@ -606,6 +646,7 @@ cmd_provision_resume() {
             --id "$BUILD_ID" \
             --repo "$repo" --branch "$branch" \
             --eph-branch "$eph_branch" \
+            ${PROVIDER_CONFIG_ARGS[@]+"${PROVIDER_CONFIG_ARGS[@]}"} \
             --save-regional-state /output/tf-outputs.json \
             --save-management-state /output/tf-outputs-mc.json \
     || rc=$?
@@ -668,6 +709,7 @@ cmd_teardown() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_config
     fetch_github_token
     write_eph_container_config
 
@@ -700,6 +742,17 @@ cmd_teardown() {
     # Run teardown
     update_state "$BUILD_ID" "deprovisioning"
 
+    # MC_ONLY env: delete HostedClusters (guest infra, zones) first
+    # (best effort; the pipeline destroy runs regardless).
+    local mc_only=false pre_ok=true
+    [[ "$ENV_CONFIG" == "MC_ONLY" ]] && mc_only=true
+    if $mc_only; then
+        run_hc_conformance ./ci/hypershift-conformance/teardown.sh pre || {
+            pre_ok=false
+            echo "Warning: HostedCluster cleanup failed; continuing with the teardown." >&2
+        }
+    fi
+
     local rc=0
     # shellcheck disable=SC2086
     $CONTAINER_ENGINE run --rm \
@@ -715,7 +768,22 @@ cmd_teardown() {
         uv run --no-cache ci/ephemeral-provider/main.py \
             --teardown $with_resync_flag --id "$BUILD_ID" --repo "$repo" --branch "$branch" \
             $eph_branch_flag \
+            ${PROVIDER_CONFIG_ARGS[@]+"${PROVIDER_CONFIG_ARGS[@]}"} \
     || rc=$?
+
+    if [[ $rc -eq 0 ]] && $mc_only; then
+        # run_hc_conformance re-resolves credentials (the pipeline run may outlast them).
+        local post_rc=0
+        run_hc_conformance ./ci/hypershift-conformance/teardown.sh post || post_rc=$?
+        $pre_ok || echo "HostedCluster cleanup before the destroy did not complete (see its output above)." >&2
+        if [[ $post_rc -ne 0 ]] || ! $pre_ok; then
+            echo "Infrastructure is destroyed (pipelines and CI branch removed), so re-running" >&2
+            echo "make ephemeral-teardown will not finish this cleanup. The weekly aws-nuke janitor" >&2
+            echo "in each account removes the leftovers; see the list above and" >&2
+            echo ".hypershift-conformance/.work/${BUILD_ID}/cleanup-incomplete." >&2
+            rc=1
+        fi
+    fi
 
     # Update state
     if [[ $rc -eq 0 ]]; then
@@ -726,6 +794,84 @@ cmd_teardown() {
         echo "Teardown failed. State updated to deprovisioning-failed."
         exit $rc
     fi
+}
+
+# Map a host path inside the checkout to its /workspace path in the container; the
+# container only mounts the checkout, so other paths are rejected.
+container_repo_path() {
+    local name="$1" abs
+    abs="$(realpath -m "$2")"
+    [[ "$abs" == "$REPO_ROOT" || "$abs" == "$REPO_ROOT"/* ]] \
+        || die "${name}=$2 is outside the repository; the CI container only mounts ${REPO_ROOT}"
+    echo "/workspace${abs#"$REPO_ROOT"}"
+}
+
+run_hc_conformance() {
+    local region
+    region=$(get_field "$ENV_LINE" REGION)
+    # Fresh credentials per run; drop the previous temp config (the EXIT trap only
+    # removes the latest one).
+    rm -f "${_CONTAINER_CONFIG:-}"
+    write_eph_container_config
+
+    # Mapped separately: a failure inside "$(...)" in an array assignment would be ignored.
+    local shared work=""
+    shared="$(container_repo_path SHARED_DIR "${SHARED_DIR:-${REPO_ROOT}/.hypershift-conformance/${BUILD_ID}}")" || exit 1
+    if [[ -n "${HCP_CONFORMANCE_WORK_DIR:-}" ]]; then
+        work="$(container_repo_path HCP_CONFORMANCE_WORK_DIR "$HCP_CONFORMANCE_WORK_DIR")" || exit 1
+    fi
+    local env_flags=(-e "ID=${BUILD_ID}" -e "EPH_PREFIX=eph-${BUILD_ID}" -e "REGION=${region:-us-east-1}"
+        -e "SHARED_DIR=${shared}")
+    local v
+    [[ -z "$work" ]] || env_flags+=(-e "HCP_CONFORMANCE_WORK_DIR=${work}")
+    for v in RELEASE_IMAGE CPO_IMAGE HC_NAME HC_NAMESPACE TEST_SUITE TEST_ARGS; do
+        [[ -z "${!v:-}" ]] || env_flags+=(-e "${v}=${!v}")
+    done
+    # TEST_SKIPS='' (set but empty) disables conformance.sh's default skips.
+    [[ ! -v TEST_SKIPS ]] || env_flags+=(-e "TEST_SKIPS=${TEST_SKIPS}")
+    while IFS='=' read -r v _; do
+        env_flags+=(-e "$v")
+    done < <(env | grep -E '^HCP_CONFORMANCE_' | grep -vE '^HCP_CONFORMANCE_(PULL_SECRET|WORK_DIR)=' || true)
+    local mount_flags=()
+    # ARTIFACT_DIR may be anywhere (e.g. shared with other tools): mount it as is.
+    if [[ -n "${ARTIFACT_DIR:-}" ]]; then
+        mkdir -p "$ARTIFACT_DIR"
+        mount_flags+=(-v "$(realpath -m "$ARTIFACT_DIR"):/hc-artifacts:z")
+        env_flags+=(-e "ARTIFACT_DIR=/hc-artifacts")
+    fi
+    if [[ -n "${HCP_CONFORMANCE_PULL_SECRET:-}" ]]; then
+        [[ -r "$HCP_CONFORMANCE_PULL_SECRET" ]] || die "HCP_CONFORMANCE_PULL_SECRET is not readable: ${HCP_CONFORMANCE_PULL_SECRET}"
+        mount_flags+=(-v "$(realpath "$HCP_CONFORMANCE_PULL_SECRET"):/tmp/pull-secret.json:ro,z")
+        env_flags+=(-e "HCP_CONFORMANCE_PULL_SECRET=/tmp/pull-secret.json")
+    fi
+    local tty_flags=()
+    [[ -t 0 && -t 1 ]] && tty_flags=(-t)
+
+    # --init forwards signals (Ctrl-C) to the script.
+    # shellcheck disable=SC2086  # _CONTAINER_AWS_FLAGS is a flag string
+    $CONTAINER_ENGINE run --rm --init "${tty_flags[@]}" \
+        -v "${REPO_ROOT}:/workspace:z" -w /workspace \
+        ${mount_flags[@]+"${mount_flags[@]}"} \
+        $_CONTAINER_AWS_FLAGS \
+        "${env_flags[@]}" \
+        "$CI_IMAGE" "$@"
+}
+
+# HostedCluster lifecycle on a CONFIG=MC_ONLY env. Diagnostics (gather.sh) are collected
+# when create fails and after every conformance run, in the same container.
+cmd_hc() {
+    local action="${1:-}" d=./ci/hypershift-conformance script
+    case "$action" in
+        create)      script=(bash -c "${d}/hc.sh create || { rc=\$?; ${d}/gather.sh; exit \$rc; }") ;;
+        delete)      script=("${d}/hc.sh" delete) ;;
+        conformance) script=(bash -c "${d}/conformance.sh; rc=\$?; ${d}/gather.sh; exit \$rc") ;;
+        *) die "Usage: $0 hc create|delete|conformance" ;;
+    esac
+    select_env "STATE=ready" "Select HyperShift conformance environment:" "No ready environments found." true
+    [[ "$(get_field "$ENV_LINE" CONFIG)" == "MC_ONLY" ]] \
+        || die "ID ${BUILD_ID} is not a CONFIG=MC_ONLY environment (provision with make ephemeral-provision CONFIG=MC_ONLY)"
+    setup_aws_config
+    run_hc_conformance "${script[@]}"
 }
 
 cmd_resync() {
@@ -744,6 +890,7 @@ cmd_resync() {
 
     # Fetch credentials and write container config
     setup_aws_config
+    resolve_env_config
     fetch_github_token
     write_eph_container_config
 
@@ -780,7 +927,8 @@ cmd_resync() {
         "$CI_IMAGE" \
         uv run --no-cache ci/ephemeral-provider/main.py \
             --resync --id "$BUILD_ID" --repo "$repo" --branch "$branch" \
-            $eph_branch_flag
+            $eph_branch_flag \
+            ${PROVIDER_CONFIG_ARGS[@]+"${PROVIDER_CONFIG_ARGS[@]}"}
 }
 
 cmd_swap_branch() {
@@ -842,22 +990,23 @@ cmd_list() {
 
     echo "Ephemeral environments:"
     echo ""
-    printf "%-12s %-45s %-25s %-12s %-22s %-20s %-60s %s\n" \
-        "ID" "REPO" "BRANCH" "REGION" "STATE" "CREATED" "API_URL" "RHOBS_API_URL"
-    echo "------------ --------------------------------------------- ------------------------- ------------ ---------------------- -------------------- ------------------------------------------------------------ ------------------------------------------------------------"
+    printf "%-12s %-45s %-25s %-10s %-12s %-22s %-20s %-60s %s\n" \
+        "ID" "REPO" "BRANCH" "CONFIG" "REGION" "STATE" "CREATED" "API_URL" "RHOBS_API_URL"
+    echo "------------ --------------------------------------------- ------------------------- ---------- --------------------------------------------- ------------------------- ------------ ---------------------- -------------------- ------------------------------------------------------------ ------------------------------------------------------------"
 
     while IFS= read -r line; do
-        local build_id repo branch region state created api_url rhobs_api_url
+        local build_id repo branch config region state created api_url rhobs_api_url
         build_id=$(echo "$line" | awk '{print $1}')
         repo=$(get_field "$line" REPO)
         branch=$(get_field "$line" BRANCH)
+        config=$(get_field "$line" CONFIG)
         region=$(get_field "$line" REGION)
         state=$(get_field "$line" STATE)
         created=$(get_field "$line" CREATED)
         api_url=$(get_field "$line" API_URL)
         rhobs_api_url=$(get_field "$line" RHOBS_API_URL)
-        printf "%-12s %-45s %-25s %-12s %-22s %-20s %-60s %s\n" \
-            "$build_id" "$repo" "$branch" "$region" "$state" "$created" "$api_url" "$rhobs_api_url"
+        printf "%-12s %-45s %-25s %-10s %-12s %-22s %-20s %-60s %s\n" \
+            "$build_id" "$repo" "$branch" "${config:--}" "$region" "$state" "$created" "$api_url" "$rhobs_api_url"
     done < "$ENVS_FILE"
 
     echo ""
@@ -1565,7 +1714,7 @@ case "${1:-help}" in
         preflight
         ensure_image
         ;;
-    shell|e2e|zoa-e2e|post-account|delete-account)
+    shell|e2e|zoa-e2e|post-account|delete-account|hc)
         warn_container_engine_override
         preflight
         ensure_image
@@ -1594,6 +1743,7 @@ case "${1:-help}" in
     e2e)            cmd_e2e ;;
     zoa-e2e)        cmd_zoa_e2e ;;
     dump-env)       shift; cmd_dump_env "$@" ;;
+    hc)             shift; cmd_hc "$@" ;;
     help|*)
         usage
         ;;
