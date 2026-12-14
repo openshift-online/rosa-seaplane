@@ -14,6 +14,8 @@
   "alias": "regional-{{ aws_region }}",
   "enable_bastion": {{ regional_cluster.enable_bastion | default(false) | tojson }},
   "enable_cloudtrail": {{ regional_cluster.enable_cloudtrail | default(true) | tojson }},
+  "enable_sso_api": {{ regional_cluster.enable_sso_api | default(false) | tojson }},
+  "sso_environment": {{ regional_cluster.sso_environment | default("production") | tojson }},
   "enable_pagerduty": {{ observability.pagerduty.enabled | default(false) | tojson }},
   "pagerduty_escalation_policy_id": {{ observability.pagerduty.escalation_policy_id | default('') | tojson }},
   "enable_rate_limit_redis": {{ regional_cluster.enable_rate_limit_redis | default(false) | tojson }},

@@ -97,6 +97,56 @@ variable "api_description" {
   default     = "ROSA Seaplane API"
 }
 
+variable "enable_sso_api" {
+  description = "Create the additive /sso API Gateway routes and Red Hat SSO Lambda authorizer. Enable only after packaging the authorizer and provisioning the SSM organization allowlist."
+  type        = bool
+  default     = false
+}
+
+variable "sso_environment" {
+  description = "Red Hat SSO realm to trust for authorizer validation; controls both the exact JWT issuer and the fixed JWKS endpoint."
+  type        = string
+  default     = "production"
+
+  validation {
+    condition     = contains(["production", "stage"], var.sso_environment)
+    error_message = "sso_environment must be either production or stage."
+  }
+}
+
+variable "sso_allowlist_parameter_name" {
+  description = "SSM String parameter containing a JSON array of allowed Red Hat organization ID strings."
+  type        = string
+  default     = "/infra/allowed_org_ids"
+
+  validation {
+    condition     = can(regex("^/[A-Za-z0-9_./-]+$", var.sso_allowlist_parameter_name))
+    error_message = "sso_allowlist_parameter_name must be an absolute SSM parameter path."
+  }
+}
+
+variable "sso_jwks_cache_ttl_seconds" {
+  description = "Maximum age in seconds for the Lambda execution environment's cached Red Hat JWKS."
+  type        = number
+  default     = 3600
+
+  validation {
+    condition     = var.sso_jwks_cache_ttl_seconds == floor(var.sso_jwks_cache_ttl_seconds) && var.sso_jwks_cache_ttl_seconds >= 60 && var.sso_jwks_cache_ttl_seconds <= 86400
+    error_message = "sso_jwks_cache_ttl_seconds must be between 60 and 86400."
+  }
+}
+
+variable "sso_allowlist_cache_ttl_seconds" {
+  description = "Maximum age in seconds for the Lambda execution environment's cached SSM organization allowlist."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = var.sso_allowlist_cache_ttl_seconds == floor(var.sso_allowlist_cache_ttl_seconds) && var.sso_allowlist_cache_ttl_seconds >= 1 && var.sso_allowlist_cache_ttl_seconds <= 3600
+    error_message = "sso_allowlist_cache_ttl_seconds must be between 1 and 3600."
+  }
+}
+
 # =============================================================================
 # Custom Domain Configuration (Optional)
 # =============================================================================

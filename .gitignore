@@ -8,6 +8,7 @@
 *_override.tf
 override.tf
 *.zip
+terraform/modules/api-gateway/sso_authorizer/package/
 bastion_task*.json
 .venv
 tfplan
