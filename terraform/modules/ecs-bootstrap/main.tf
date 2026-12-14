@@ -237,6 +237,8 @@ resource "aws_ecs_task_definition" "bootstrap" {
               oidc_key_reader_role_arn: "$OIDC_KEY_READER_ROLE_ARN"
               oidc_bucket_name: "$OIDC_BUCKET_NAME"
               oidc_cloudfront_domain: "$OIDC_CLOUDFRONT_DOMAIN"
+              login_oidc_issuer_url: "$LOGIN_OIDC_ISSUER_URL"
+              login_oidc_signing_key_arn: "$LOGIN_OIDC_SIGNING_KEY_ARN"
               sre_grafana_target_group_arn: "$SRE_GRAFANA_TARGET_GROUP_ARN"
               sre_argocd_target_group_arn: "$SRE_ARGOCD_TARGET_GROUP_ARN"
               sre_prometheus_target_group_arn: "$SRE_PROMETHEUS_TARGET_GROUP_ARN"
@@ -370,6 +372,14 @@ resource "aws_ecs_task_definition" "bootstrap" {
         {
           name  = "ACCOUNT_ACCESS_TABLE_REGION"
           value = var.account_access_table_region
+        },
+        {
+          name  = "LOGIN_OIDC_ISSUER_URL"
+          value = var.login_oidc_issuer_url
+        },
+        {
+          name  = "LOGIN_OIDC_SIGNING_KEY_ARN"
+          value = var.login_oidc_signing_key_arn
         },
         {
           name  = "VPC_ID"
