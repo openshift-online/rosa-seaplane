@@ -67,7 +67,7 @@ aws sts get-caller-identity
 
 `Account` must be the worker account, and `Arn` must contain `assumed-role/rosa-seaplane-account-admin`. If assume-role is denied, request the stage control admin role `rosa-hyperfleet-stage-admin` in [Where to get help](#where-to-get-help).
 
-Keep this shell for every `rosa` command. The exported keys override later AWS logins, so open a new shell for the ZOA login.
+Keep this shell for every `rosa` command. The exported keys override later AWS logins. The ZOA section clears them before its own login.
 
 Use the `Account` value from `aws sts get-caller-identity` as `<12-digit-account-id>` below. Enrollment grants no API permissions. The first grants are attached to `arn:aws:iam::<account-id>:role/rosa-seaplane-account-admin` in that account. `rosa` must run as that role.
 
@@ -202,9 +202,11 @@ There is no laptop kubeconfig download yet. Access is the temporary management-c
 
 Run it from a ZOA boundary session on the **management cluster**, which is in the network that can reach the control plane. The laptop `kubectl` against that API server is not this path.
 
-Open a new shell so the worker-node `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` are unset. Log into the **stage central** account with the ZOA operator role:
+Open a shell for the ZOA login. A shell started from the worker-node shell still has those exported keys, so clear them before logging into the **stage central** account with the ZOA operator role:
 
 ```bash
+unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+
 rh-aws-saml-login rosa-hyperfleet-stage-control/875294334413-rosa-seaplane-zoa-operator-stage
 
 zoa deployments
