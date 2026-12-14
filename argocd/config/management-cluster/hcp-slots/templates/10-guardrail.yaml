@@ -4,6 +4,11 @@
 # in that slot's subnets. Every pod must carry the whole of its namespace's
 # HostedControlPlane nodeSelector, which HyperShift copies from the
 # HostedCluster the Seaplane Operator pins to a cluster and slot.
+# TODO(enforce): Switch validationActions back to [Deny] once
+# https://github.com/openshift/hypershift/pull/10076 lands in our tested
+# OCP payloads. Until then, some HCP pods (e.g. the etcd recovery pod) may
+# not carry the HostedControlPlane nodeSelector, which can cause cluster
+# provisioning failures in race conditions.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
