@@ -26,6 +26,13 @@ case "${CLUSTER_TYPE_ARG,,}" in  # ${var,,} = lowercase
         ;;
 esac
 
+# regional_cluster.enable_regional_platform=false (e.g. the mc-only environment):
+# the RC provides only DNS + OIDC (no EKS, ArgoCD or Platform API), so the RC skips
+# its bootstrap/readiness steps and the MC skips its RC-account registrations.
+REGIONAL_PLATFORM=$(jq -r 'if .enable_regional_platform == false then "false" else "true" end' \
+    "deploy/${ENVIRONMENT}/${TARGET_REGION}/pipeline-regional-cluster-inputs/terraform.json")
+echo "provision-cluster: enable_regional_platform=${REGIONAL_PLATFORM}"
+
 # ── Phase 0: Initialize exported variables ───────────────────────────────────
 # Set APPLIED=false first so an early exit/failure reports APPLIED=false.
 # 66718's CI gate reads SUCCEEDED && APPLIED==true && APPLIED_SHA==<desired> to
@@ -59,15 +66,23 @@ case "$CLUSTER_TYPE" in
     regional-cluster)
         echo "provision-cluster: Regional Cluster (RC) pipeline"
         run_timed_step "RC Terraform infrastructure" ./scripts/buildspec/provision-infra-rc.sh
-        run_timed_step "RC ArgoCD bootstrap" ./scripts/buildspec/bootstrap-argocd-rc.sh
-        run_timed_step "RC Platform API live readiness" ./scripts/buildspec/wait-for-regional-api.sh
+        if [[ "$REGIONAL_PLATFORM" == "false" ]]; then
+            echo "provision-cluster: no regional platform, skipping RC ArgoCD bootstrap and Platform API wait"
+        else
+            run_timed_step "RC ArgoCD bootstrap" ./scripts/buildspec/bootstrap-argocd-rc.sh
+            run_timed_step "RC Platform API live readiness" ./scripts/buildspec/wait-for-regional-api.sh
+        fi
         ;;
 
     management-cluster)
         echo "provision-cluster: Management Cluster (MC) pipeline"
         run_timed_step "MC Terraform infrastructure" ./scripts/buildspec/provision-infra-mc.sh
-        run_timed_step "MC ZOA target registration" ./scripts/buildspec/provision-mc-zoa-target-ssm.sh
-        run_timed_step "MC kube-applier DynamoDB" ./scripts/buildspec/provision-kube-applier-dynamodb.sh
+        if [[ "$REGIONAL_PLATFORM" == "false" ]]; then
+            echo "provision-cluster: no regional platform, skipping MC ZOA target and kube-applier DynamoDB (RC account)"
+        else
+            run_timed_step "MC ZOA target registration" ./scripts/buildspec/provision-mc-zoa-target-ssm.sh
+            run_timed_step "MC kube-applier DynamoDB" ./scripts/buildspec/provision-kube-applier-dynamodb.sh
+        fi
         run_timed_step "MC ArgoCD bootstrap" ./scripts/buildspec/bootstrap-argocd-mc.sh
         ;;
 

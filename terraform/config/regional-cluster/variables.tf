@@ -161,6 +161,18 @@ variable "enable_bastion" {
   default     = false
 }
 
+variable "enable_regional_platform" {
+  description = "Build the regional platform (VPC, EKS, API Gateway, seaplane-db, Valkey, ZOA, observability, SRE tooling). When false the root provides only the DNS (regional zone, delegation, zone shards, dns-zone-operator) and OIDC (regional-oidc) the management cluster depends on."
+  type        = bool
+  default     = true
+}
+
+variable "oidc_bucket_force_destroy" {
+  description = "Allow the regional OIDC S3 bucket to be destroyed while it still contains objects. Enable for disposable (ephemeral) environments."
+  type        = bool
+  default     = false
+}
+
 variable "enable_cloudtrail" {
   description = "Enable CloudTrail audit logging (FedRAMP AU-12). Disable for ephemeral/CI to avoid per-account trail limits."
   type        = bool

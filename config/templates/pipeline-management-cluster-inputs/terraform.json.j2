@@ -27,6 +27,16 @@
 {%- if eph_prefix | default('', true) %},
   "eph_prefix": {{ eph_prefix | tojson }}
 {%- endif %}
+{%- if management_cluster_defaults.enable_zoa == false %},
+  "enable_zoa": false
+{%- endif %}
+{%- if management_cluster_defaults.endpoint_public_access %},
+  "endpoint_public_access": true,
+  "public_access_cidrs": {{ management_cluster_defaults.public_access_cidrs | tojson }}
+{%- endif %}
+{%- if management_cluster_defaults.hypershift_oidc_secret_recovery_days | default(30) != 30 %},
+  "hypershift_oidc_secret_recovery_days": {{ management_cluster_defaults.hypershift_oidc_secret_recovery_days | tojson }}
+{%- endif %}
 {%- if mc.enable_bastion is defined %},
   "enable_bastion": {{ mc.enable_bastion | tojson }}{% elif management_cluster_defaults.enable_bastion %},
   "enable_bastion": {{ management_cluster_defaults.enable_bastion | tojson }}{% endif %}{%- if management_cluster_defaults.enable_ecr_creds_sync %},

@@ -57,6 +57,7 @@ regional_cluster:
   account_access_table_region: "{{ aws_region }}"
   account_access_enable_pitr: false
   account_access_deletion_protection: false
+  oidc_bucket_force_destroy: true
   enable_bastion: true
   # Opt in to SSO routes for ephemeral RCs. The allowlist SSM parameter is
   # provisioned separately in the target account; SSO requests fail closed until it exists.
@@ -84,6 +85,10 @@ regional_cluster:
   # and prevent testing rosa-seaplane-zoa PR images in CI.
 
 applications:
+  management-cluster:
+    cloudwatchExporter:
+      # Ephemeral environments share accounts within a pool.
+      sharedAccount: true
   regional-cluster:
     seaplane-operator:
       ecrMirror:
@@ -93,6 +98,9 @@ applications:
 
 management_cluster_defaults:
   enable_bastion: true
+  # Disposable: delete the HyperShift OIDC config secret immediately on teardown so
+  # an environment ID can be reused right away.
+  hypershift_oidc_secret_recovery_days: 0
   node_instance_families: ["m8i-flex", "m7i-flex"]
   # A few HCP slots keep ephemeral provisioning fast and quota-light.
   hcp_slot_count: 4

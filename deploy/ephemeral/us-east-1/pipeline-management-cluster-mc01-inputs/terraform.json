@@ -24,6 +24,7 @@
   "worker_node_ami_id": "ami-021c3e6039b24a779",
   "worker_node_root_volume_size": 50,
   "hcp_slot_count": 4,
+  "hypershift_oidc_secret_recovery_days": 0,
   "enable_bastion": true,
   "enable_ecr_creds_sync": true
 }

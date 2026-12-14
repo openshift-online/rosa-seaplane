@@ -35,3 +35,5 @@ hypershift:
     domain: us-east-1.stg0.rosa.devshift.org
 ecr-creds-sync:
   enabled: false
+cloudwatchExporter:
+  sharedAccount: false

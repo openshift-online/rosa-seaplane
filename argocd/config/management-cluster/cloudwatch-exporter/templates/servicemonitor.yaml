@@ -24,7 +24,7 @@ spec:
       interval: {{ .Values.serviceMonitor.interval }}
       metricRelabelings:
         {{- toYaml .Values.serviceMonitor.metricRelabelings | nindent 8 }}
-        {{- if eq .Values.global.environment "ephemeral" }}
+        {{- if (.Values.cloudwatchExporter).sharedAccount }}
         # Drop aws_zoa_* metrics from other clusters.
         # YACE's customNamespace job scrapes all ZOA EMF metrics account-wide
         # because customNamespace has no tag-based filtering. In shared AWS
