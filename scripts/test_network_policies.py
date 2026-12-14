@@ -58,6 +58,45 @@ spec:
                     for direction in expected
                 })
 
+    def test_resource_list_cannot_hide_workloads(self):
+        with tempfile.TemporaryDirectory() as work:
+            chart = Path(work) / "application"
+            chart.mkdir()
+            (chart / "resources.yaml").write_text("""
+apiVersion: v1
+kind: List
+items:
+- apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: listed
+    namespace: custom
+  spec:
+    template:
+      spec:
+        containers:
+        - name: fixture
+          image: fixture
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: separate
+spec:
+  template:
+    spec:
+      containers:
+      - name: fixture
+        image: fixture
+""")
+            overlay = Path(work) / "ephemeral" / "test-region" / "values.yaml"
+            issues = gaps("regional-cluster", render(chart, "regional-cluster", overlay))
+            self.assertEqual(issues, {
+                f"regional-cluster {namespace} Deployment/{name} {direction} missing"
+                for namespace, name in [("custom", "listed"), ("application", "separate")]
+                for direction in ["Ingress", "Egress"]
+            })
+
     def test_semantically_empty_namespace_selector_is_a_broad_grant(self):
         policy = yaml.safe_load("""
 apiVersion: networking.k8s.io/v1

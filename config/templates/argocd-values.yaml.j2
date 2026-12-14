@@ -37,7 +37,8 @@ vector:
           .timestamp = event_time
           .node = node
           .evidence_source = "vpc-cni-host-file"
-          .kubernetes = {"pod_namespace": "kube-system", "pod_name": "aws-node-" + node, "container_name": "aws-network-policy-agent"}
+          # The Loki pod label carries a host stream identity for file logs.
+          .kubernetes = {"pod_namespace": "kube-system", "pod_name": "host-policy-log/" + node, "container_name": "aws-network-policy-agent"}
       add_cluster_metadata:
         inputs: [parse_json, network_policy_decisions]
 {% endif %}

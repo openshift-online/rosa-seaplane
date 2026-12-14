@@ -37,15 +37,23 @@ tests:
               runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
   - interval: 1m
     input_series:
-      - series: 'vector_component_errors_total{component_id="loki",cluster="canary",cluster_type="regional-cluster"}'
+      - series: 'vector_component_errors_total{component_id="network_policy_events",cluster="file-errors",cluster_type="regional-cluster"}'
         values: "0+1x20"
-      - series: 'vector_component_errors_total{component_id="other",cluster="unrelated",cluster_type="regional-cluster"}'
+      - series: 'vector_component_errors_total{component_id="network_policy_decisions",cluster="parse-errors",cluster_type="regional-cluster"}'
+        values: "0+1x20"
+      - series: 'vector_component_errors_total{component_id="loki",cluster="shared-sink",cluster_type="regional-cluster"}'
+        values: "0+1x20"
+      - series: 'vector_component_discarded_events_total{component_id="network_policy_decisions",intentional="true",cluster="diagnostics",cluster_type="regional-cluster"}'
         values: "0+1x20"
     alert_rule_test:
       - eval_time: 8m
-        alertname: VPCNetworkPolicyDecisionLogDeliveryErrors
+        alertname: VPCNetworkPolicyDecisionLogProcessingErrors
         exp_alerts:
-          - exp_labels: {cluster: canary, cluster_type: regional-cluster, severity: warning}
+          - exp_labels: {cluster: file-errors, cluster_type: regional-cluster, severity: warning}
             exp_annotations:
-              summary: Vector reports errors in the policy decision log delivery path
-              runbook: Check the log file, Vector buffer and Loki ingestion. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+              summary: Vector reports errors reading or parsing VPC CNI policy decision logs
+              runbook: Check the Vector file source and decision transform for the affected cluster. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+          - exp_labels: {cluster: parse-errors, cluster_type: regional-cluster, severity: warning}
+            exp_annotations:
+              summary: Vector reports errors reading or parsing VPC CNI policy decision logs
+              runbook: Check the Vector file source and decision transform for the affected cluster. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.

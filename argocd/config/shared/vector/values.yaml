@@ -154,6 +154,8 @@ vector:
         source: |
           parsed, err = parse_json(.message)
           if err == null && is_object(parsed) {
+            # Keep metadata from the Kubernetes log source for Loki labels.
+            del(parsed.kubernetes)
             . = merge!(., parsed)
           }
           # Only the node policy event input may set this evidence marker.

@@ -53,15 +53,15 @@ spec:
           annotations:
             summary: AWS VPC CNI is missing or has unready agents
             runbook: Check aws-node rollout, node readiness and policy agent health. Pause NetworkPolicy promotion until coverage is restored.
-        - alert: VPCNetworkPolicyDecisionLogDeliveryErrors
+        - alert: VPCNetworkPolicyDecisionLogProcessingErrors
           expr: |
             sum by (cluster, cluster_type) (
-              increase(vector_component_errors_total{component_id=~"network_policy_events|loki",cluster_type=~"{{ $clusterTypes }}"}[10m])
+              increase(vector_component_errors_total{component_id=~"network_policy_events|network_policy_decisions",cluster_type=~"{{ $clusterTypes }}"}[10m])
             ) > 0
           for: 5m
           labels:
             severity: warning
           annotations:
-            summary: Vector reports errors in the policy decision log delivery path
-            runbook: Check the log file, Vector buffer and Loki ingestion. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
+            summary: Vector reports errors reading or parsing VPC CNI policy decision logs
+            runbook: Check the Vector file source and decision transform for the affected cluster. Confirm a fresh fixture ACCEPT and DENY reach the private query endpoint.
 {{- end }}

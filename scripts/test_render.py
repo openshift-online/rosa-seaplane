@@ -3787,29 +3787,44 @@ fi
         assert "AccessDeniedException" in result.stderr
 
 
-def test_policy_log_collection_follows_cluster_type(tmp_path):
+@pytest.mark.parametrize("regional,management", [(False, False), (True, False), (False, True), (True, True)])
+def test_policy_log_collection_follows_cluster_type(tmp_path, regional, management):
     options = {
         "application_values": {"vector": {"resources": {"requests": {"cpu": "100m"}}}},
         "environment": "ephemeral",
         "aws_region": "us-east-1",
-        "regional_cluster": {"vpc_cni_network_policy": {"decision_logs": False}},
-        "management_cluster_defaults": {"vpc_cni_network_policy": {"decision_logs": True}},
+        "regional_cluster": {"vpc_cni_network_policy": {"decision_logs": regional}},
+        "management_cluster_defaults": {"vpc_cni_network_policy": {"decision_logs": management}},
     }
     output = tmp_path / "values.yaml"
-    render_file(REAL_TEMPLATES_DIR, "argocd-values.yaml", {**options, "cluster_type": "management-cluster"}, output)
-    mc = yaml.safe_load(output.read_text())
-    vector = mc["vector"]
-    assert vector["resources"]["requests"]["cpu"] == "100m"
-    assert vector["customConfig"]["sources"]["network_policy_events"]["type"] == "file"
-    assert "networkPolicy" not in mc
+    for cluster_type, collects in [("regional-cluster", regional), ("management-cluster", management)]:
+        context = {**options, "cluster_type": cluster_type}
+        render_file(REAL_TEMPLATES_DIR, "argocd-values.yaml", context, output)
+        values = yaml.safe_load(output.read_text())
+        vector = values["vector"]
+        assert vector["resources"]["requests"]["cpu"] == "100m"
+        if collects:
+            config = vector["customConfig"]
+            assert config["sources"]["network_policy_events"] == {
+                "type": "file",
+                "include": ["/var/log/aws-routed-eni/network-policy-agent.log"],
+                "read_from": "end",
+            }
+            transforms = config["transforms"]
+            assert transforms["add_cluster_metadata"]["inputs"] == ["parse_json", "network_policy_decisions"]
+            decisions = transforms["network_policy_decisions"]
+            assert decisions["inputs"] == ["network_policy_events"]
+            assert '.evidence_source = "vpc-cni-host-file"' in decisions["source"].splitlines()
+        else:
+            assert "customConfig" not in vector
 
-    render_file(REAL_TEMPLATES_DIR, "argocd-values.yaml", {**options, "cluster_type": "regional-cluster"}, output)
-    rc = yaml.safe_load(output.read_text())
-    assert "customConfig" not in rc["vector"]
-    assert rc["networkPolicy"] == {
-        "regionalDecisionLogs": False,
-        "managementDecisionLogs": True,
-    }
+        if cluster_type == "regional-cluster" and (regional or management):
+            assert values["networkPolicy"] == {
+                "regionalDecisionLogs": regional,
+                "managementDecisionLogs": management,
+            }
+        else:
+            assert "networkPolicy" not in values
 
 
 if __name__ == "__main__":

@@ -1341,14 +1341,26 @@ cmd_e2e() {
         local rc_config="${E2E_RC_KUBECONFIG:-}" mc_config="${E2E_MC_KUBECONFIG:-}"
         [[ "$rc_config" == /* && -f "$rc_config" && "$mc_config" == /* && -f "$mc_config" ]] \
             || die "Isolation E2E requires absolute RC and MC kubeconfig paths."
+        # Relabel only private copies. The original kubeconfigs keep their
+        # permissions and SELinux labels, and their paths are never used in -v.
+        local config_dir cleanup_configs
+        config_dir=$(mktemp -d)
+        printf -v cleanup_configs 'rm -rf -- %q' "$config_dir"
+        chain_exit_trap "$cleanup_configs"
+        trap 'exit 129' HUP
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        [[ "$config_dir" != *:* ]] || die "Isolation E2E temporary directory path cannot contain a colon."
+        install -m 600 "$rc_config" "$config_dir/rc.yaml"
+        install -m 600 "$mc_config" "$config_dir/mc.yaml"
         isolation_flags=(
             -e E2E_NETWORK_ISOLATION=true
             -e "E2E_RC_NETWORK_POLICY_MODE=${E2E_RC_NETWORK_POLICY_MODE:-off}"
             -e "E2E_MC_NETWORK_POLICY_MODE=${E2E_MC_NETWORK_POLICY_MODE:-off}"
             -e E2E_RC_KUBECONFIG=/tmp/network-isolation-rc.yaml
             -e E2E_MC_KUBECONFIG=/tmp/network-isolation-mc.yaml
-            -v "$rc_config:/tmp/network-isolation-rc.yaml:ro"
-            -v "$mc_config:/tmp/network-isolation-mc.yaml:ro"
+            -v "$config_dir/rc.yaml:/tmp/network-isolation-rc.yaml:ro,Z"
+            -v "$config_dir/mc.yaml:/tmp/network-isolation-mc.yaml:ro,Z"
         )
     fi
 

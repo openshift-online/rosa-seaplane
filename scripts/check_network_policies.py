@@ -57,8 +57,13 @@ def render(application, cluster_type, overlay):
             path.read_text() for path in sorted(application.iterdir()) if path.suffix in {".yaml", ".yml", ".json"}
         )
     for document in yaml.safe_load_all(manifests):
-        if document:
-            yield namespace, document
+        if not document:
+            continue
+        # Argo CD expands unstructured resources whose items field is a list.
+        items = document.get("items")
+        resources = items if isinstance(items, list) else [document]
+        for item in resources:
+            yield namespace, item
 
 
 def matches(selector, labels):
