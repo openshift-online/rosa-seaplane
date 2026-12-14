@@ -34,7 +34,7 @@ deployment_name: "{{ aws_region }}"
 # @doc platform_image Platform container image, built by Konflux from terraform/modules/platform-image/Dockerfile and shared from ECR. Runs the RC/MC CodeBuild projects and the ECS bootstrap, bastion, and log-collection tasks.
 # @used-by platform_image pipeline-provisioner-inputs/management-cluster.json.j2
 # @used-by platform_image pipeline-provisioner-inputs/regional-cluster.json.j2
-platform_image: "669421954122.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-ci:73edae04747b6a448843db403fc938060aac4bca"
+platform_image: "669421954122.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-ci:abc2eef6a13e2aa2bb86aa07f7cf0f3b778bf118"
 
 aws:
   # @doc aws.account_id Regional AWS account ID.
@@ -187,11 +187,11 @@ regional_cluster:
   # @doc regional_cluster.zoa_lambda_image_tag Immutable tag for the ZOA Lambda image. Defaults to a known-good Konflux on-push build. Override via --provision-override-file for ephemeral e2e with a CI-built tag (e.g. ci-<PR>-<BUILD_ID>).
   # @used-by regional_cluster.zoa_lambda_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_lambda_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_lambda_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
+  zoa_lambda_image_tag: "eb8a1bc0fe3e8da0b3dcd76005d6d0ad717d4103"
   # @doc regional_cluster.zoa_runner_image_tag Immutable tag for the ZOA Runner image (Konflux on-push full git SHA). Override via --provision-override-file for ephemeral e2e with a CI-built tag.
   # @used-by regional_cluster.zoa_runner_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_runner_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_runner_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
+  zoa_runner_image_tag: "eb8a1bc0fe3e8da0b3dcd76005d6d0ad717d4103"
   # @doc regional_cluster.zoa_lambda_source_image Source registry for ZOA Lambda (mirrored to ECR via skopeo). Konflux release path; ephemeral zoa PR e2e overrides to quay.io/rrp-dev-ci via openshift/release.
   # @used-by regional_cluster.zoa_lambda_source_image pipeline-regional-cluster-inputs/terraform.json.j2
   zoa_lambda_source_image: "quay.io/redhat-user-workloads/rosa-tenant/rosa-seaplane-zoa-lambda"
@@ -202,7 +202,7 @@ regional_cluster:
   # @doc regional_cluster.zoa_boundary_image_tag Immutable tag for the ZOA Boundary ECS image (Konflux on-push full git SHA). Bump with runner when moving Konflux pins.
   # @used-by regional_cluster.zoa_boundary_image_tag pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_boundary_image_tag pipeline-regional-cluster-inputs/terraform.json.j2
-  zoa_boundary_image_tag: "74a0c50043569e25695650c28e91ef0ddc65684d"
+  zoa_boundary_image_tag: "eb8a1bc0fe3e8da0b3dcd76005d6d0ad717d4103"
   # @doc regional_cluster.zoa_boundary_source_image Source registry image for ZOA Boundary (pulled directly by ECS). Konflux release path; ephemeral zoa PR e2e overrides to quay.io/rrp-dev-ci via openshift/release.
   # @used-by regional_cluster.zoa_boundary_source_image pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by regional_cluster.zoa_boundary_source_image pipeline-regional-cluster-inputs/terraform.json.j2

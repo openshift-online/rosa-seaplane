@@ -10,7 +10,7 @@ kube-applier:
       # Set a registry to use an external registry. Empty uses the shared private ECR account.
       registry: ""
       repository: "rosa-seaplane-kube-applier"
-      tag: "3cebe09f2b9818df38f17f197e8516597e94e5d3"
+      tag: "524151be1035b5883058f5b57803d953c43ae7ec"
       pullPolicy: IfNotPresent
     # Deployment configuration
     deployment:
