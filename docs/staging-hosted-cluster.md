@@ -35,15 +35,28 @@ Request enrollment below. Self-service enrollment is in [Provision a Hosted Clus
 
 Post in `#team-rosa-seaplane` and mention `@rrp-team-ic`. Include:
 
-| Field          | What to send                                                                           |
-| -------------- | -------------------------------------------------------------------------------------- |
-| Environment    | `stage`                                                                                |
-| Region         | `us-east-1`                                                                            |
-| AWS account ID | 12 digits from `aws sts get-caller-identity`                                           |
-| Caller ARN     | The `Arn` from that command. `rosa` runs as this principal                             |
-| Grants         | Enroll the account and grant this caller ARN. Enrollment alone cannot create a cluster |
+| Field          | What to send                                                                            |
+| -------------- | --------------------------------------------------------------------------------------- |
+| Environment    | `stage`                                                                                 |
+| Region         | `us-east-1`                                                                             |
+| AWS account ID | 12 digits from `aws sts get-caller-identity`                                            |
+| Caller ARN     | The `Arn` from that command. `rosa` runs as this principal                              |
+| Grants         | Enroll the account, then authorize this caller ARN. See [Authorization](#authorization) |
 
-Whoever handles the request grants that caller ARN. The default seed attaches grants only to `role/rosa-seaplane-account-admin`, which a bring-your-own account does not have.
+Whoever handles the request enrolls the account and attaches the policy below. Enrollment alone cannot create a cluster.
+
+## Authorization
+
+Enrollment records the AWS account. It authorizes no action on any resource.
+
+Authorization is a separate policy on the caller ARN. The default seed attaches its policies only to `role/rosa-seaplane-account-admin`, which a bring-your-own account does not have. See [Seed the first grants](platform-api-authorization.md#seed-the-first-grants).
+
+For the commands in this guide, attach:
+
+- Actions: create, list, and delete clusters and machine pools. The seed's resource policy is `AllActions`, which includes those actions and the rest of the resource API, and skips resources tagged `authz-deny-probe`.
+- Resources: the enrolled account, in `us-east-1`.
+
+Leave off `PolicyAdmin`. That action lets the caller create and attach further policies.
 
 Wait until the request is confirmed. `aws sts get-caller-identity` must still show the same account and ARN.
 
