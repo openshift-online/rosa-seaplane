@@ -73,6 +73,8 @@ if [[ "$CLUSTER_TYPE" == "regional-cluster" ]]; then
     LOKI_QUERY_FRONTEND_TARGET_GROUP_ARN=$(echo "$OUTPUTS" | jq -r '.loki_query_frontend_target_group_arn.value // ""')
     OIDC_BUCKET_NAME=$(echo "$OUTPUTS" | jq -r '.oidc_bucket_name.value // ""')
     OIDC_CLOUDFRONT_DOMAIN=$(echo "$OUTPUTS" | jq -r '.oidc_cloudfront_domain.value // ""')
+    LOGIN_OIDC_ISSUER_URL=$(echo "$OUTPUTS" | jq -r '.login_oidc_issuer_url.value // ""')
+    LOGIN_OIDC_SIGNING_KEY_ARN=$(echo "$OUTPUTS" | jq -r '.login_oidc_signing_key_arn.value // ""')
     SRE_GRAFANA_TARGET_GROUP_ARN=$(echo "$OUTPUTS" | jq -r '.sre_grafana_target_group_arn.value // ""')
     SRE_ARGOCD_TARGET_GROUP_ARN=$(echo "$OUTPUTS" | jq -r '.sre_argocd_target_group_arn.value // ""')
     SRE_PROMETHEUS_TARGET_GROUP_ARN=$(echo "$OUTPUTS" | jq -r '.sre_prometheus_target_group_arn.value // ""')
@@ -95,6 +97,8 @@ else
     LOKI_QUERY_FRONTEND_TARGET_GROUP_ARN=""
     OIDC_BUCKET_NAME=""
     OIDC_CLOUDFRONT_DOMAIN=""
+    LOGIN_OIDC_ISSUER_URL=""
+    LOGIN_OIDC_SIGNING_KEY_ARN=""
     SRE_GRAFANA_TARGET_GROUP_ARN=""
     SRE_ARGOCD_TARGET_GROUP_ARN=""
     SRE_PROMETHEUS_TARGET_GROUP_ARN=""
@@ -136,6 +140,8 @@ OVERRIDES_JSON=$(jq -nc \
   --arg sre_alb_dns_name "$SRE_ALB_DNS_NAME" \
   --arg sre_domain "$SRE_DOMAIN" \
   --arg redis_endpoint "$REDIS_ENDPOINT" \
+  --arg login_oidc_issuer_url "$LOGIN_OIDC_ISSUER_URL" \
+  --arg login_oidc_signing_key_arn "$LOGIN_OIDC_SIGNING_KEY_ARN" \
   --arg ecr_mirror_registry_account "${ECR_MIRROR_REGISTRY_ACCOUNT:-}" \
   --arg ecr_mirror_region "${ECR_MIRROR_REGION:-}" \
   --arg ecr_mirror_repository "${ECR_MIRROR_REPOSITORY:-}" \
@@ -173,6 +179,8 @@ OVERRIDES_JSON=$(jq -nc \
         {name: "SRE_ALB_DNS_NAME", value: $sre_alb_dns_name},
         {name: "SRE_DOMAIN", value: $sre_domain},
         {name: "REDIS_ENDPOINT", value: $redis_endpoint},
+        {name: "LOGIN_OIDC_ISSUER_URL", value: $login_oidc_issuer_url},
+        {name: "LOGIN_OIDC_SIGNING_KEY_ARN", value: $login_oidc_signing_key_arn},
         {name: "ECR_MIRROR_REGISTRY_ACCOUNT", value: $ecr_mirror_registry_account},
         {name: "ECR_MIRROR_REGION", value: $ecr_mirror_region},
         {name: "ECR_MIRROR_REPOSITORY", value: $ecr_mirror_repository},

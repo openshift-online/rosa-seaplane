@@ -90,6 +90,9 @@ spec:
               rateLimit:
                 redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
 
+              clusterToken:
+                issuerURL: '{{ index .metadata.annotations "login_oidc_issuer_url" | default "" }}'
+                signingKeyARN: '{{ index .metadata.annotations "login_oidc_signing_key_arn" | default "" }}'
             # Values for the vendored seaplane-operator dependency.
             seaplane-operator:
 

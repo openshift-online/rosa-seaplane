@@ -131,7 +131,24 @@ workers  workers  2         m5.xlarge      <subnet-id>    Provisioning
 ./bin/rosa list machinepool -c $CLUSTER_NAME
 ID       NAME     REPLICAS  INSTANCE TYPE  SUBNET         STATE
 workers  workers  2         m5.xlarge      <subnet-id>    Ready
+```
 
+## Access the Cluster with AWS IAM
+
+Clusters in a region with a login issuer accept AWS IAM identities at the kube-apiserver. Log in with the same AWS identity that created the cluster: the creator is `cluster-admin` with no extra configuration.
+
+```bash
+./bin/rosa create kubeconfig -c $CLUSTER_NAME > kubeconfig
+oc --kubeconfig kubeconfig get nodes
+```
+
+`rosa create kubeconfig` writes a kubeconfig that calls `rosa get-token` as an exec credential plugin, so `oc` and `kubectl` fetch short-lived tokens from your AWS credentials and refresh them as needed.
+
+Obtaining a token also requires the `ClusterAuthenticate` grant on the Platform API. It is part of `AllActions`, so an account seeded with the usual first grants, as pre-production and ephemeral environments are, already has it. Granting access to other identities is covered in the [design](design/aws-iam-hosted-cluster-authentication.md).
+
+## Delete the Cluster (Optional)
+
+```bash
 ./bin/rosa delete cluster -c $CLUSTER_NAME
 ? Are you sure you want to delete cluster my-cluster? Yes
 I: Cluster 'my-cluster' will start deleting now

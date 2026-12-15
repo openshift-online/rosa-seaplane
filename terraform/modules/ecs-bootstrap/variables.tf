@@ -143,3 +143,21 @@ variable "seaplane_db_reader_username" {
   type        = string
   default     = "zoa_ro"
 }
+
+variable "login_oidc_issuer_url" {
+  description = "Issuer used for AWS IAM hosted-cluster login."
+  type        = string
+  default     = ""
+  # Regions without the login issuer pass null; keep the bootstrap script's
+  # variable set (empty) rather than letting ECS omit it under `set -u`.
+  nullable = false
+}
+
+variable "login_oidc_signing_key_arn" {
+  description = "Signing key used for AWS IAM hosted-cluster login."
+  type        = string
+  default     = ""
+  # Regions without the login issuer pass null; keep the bootstrap script's
+  # variable set (empty) rather than letting ECS omit it under `set -u`.
+  nullable = false
+}

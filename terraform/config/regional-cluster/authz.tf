@@ -56,3 +56,23 @@ resource "aws_iam_role_policy" "platform_api_authz" {
     }]
   })
 }
+
+# Signing permission for AWS IAM hosted-cluster login tokens. The key policy on
+# the regional login issuer denies kms:Sign to everyone but this role.
+resource "aws_iam_role_policy" "platform_api_login_signing" {
+  count = var.authz_tables == null ? 0 : 1
+  name  = "cluster-login-signing"
+  role  = aws_iam_role.platform_api.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "kms:Sign"
+      Resource = one(module.regional_login_oidc[*].signing_key_arn)
+      Condition = {
+        StringEquals = { "kms:SigningAlgorithm" = "ECDSA_SHA_256" }
+      }
+    }]
+  })
+}

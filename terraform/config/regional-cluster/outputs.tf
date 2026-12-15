@@ -443,3 +443,18 @@ output "account_access_table_region" {
   description = "Table hosting region, independent of the API/discovery region."
   value       = var.account_access_table_region
 }
+
+output "login_oidc_issuer_url" {
+  description = "Regional issuer URL for AWS IAM hosted-cluster login."
+  value       = one(module.regional_login_oidc[*].issuer_url)
+}
+
+output "login_oidc_signing_key_arn" {
+  description = "Regional KMS key ARN for AWS IAM hosted-cluster login signing."
+  value       = one(module.regional_login_oidc[*].signing_key_arn)
+}
+
+output "login_oidc_signing_key_id" {
+  description = "Regional AWS IAM login signing key ID published as the JWT kid."
+  value       = one(module.regional_login_oidc[*].signing_key_id)
+}
