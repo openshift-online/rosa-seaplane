@@ -49,7 +49,7 @@ For local development and testing, use the ephemeral workflow to provision a sho
 
 ### Staging hosted cluster
 
-To go from a new laptop to a running hosted cluster on staging, and then to its kube-apiserver, follow [Provision a Hosted Cluster](docs/hostedcluster-provisioning.md).
+To create a hosted cluster on staging with your own AWS account, follow [Create a hosted cluster on staging](docs/staging-hosted-cluster.md).
 
 ## CI
 
