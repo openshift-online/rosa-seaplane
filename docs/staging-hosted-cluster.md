@@ -97,7 +97,7 @@ SUBNETS=$(aws cloudformation describe-stacks \
   --hosted-cp \
   --compute-machine-type m5.xlarge \
   --oidc-config-id "$OIDC_ID" \
-  --version quay.io/openshift-release-dev/ocp-release:5.0.0-rc.7-multi
+  --version quay.io/openshift-release-dev/ocp-release:5.0.0-multi
 ```
 
 If create rejects that release image, ask in [Where to get help](#where-to-get-help) for the payload staging accepts. `$SUBNETS` is a comma-separated list. Pass one of those subnet IDs to the machine pool:
