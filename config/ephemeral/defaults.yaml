@@ -86,7 +86,7 @@ regional_cluster:
 
 applications:
   management-cluster:
-    cloudwatchExporter:
+    global:
       # Ephemeral environments share accounts within a pool.
       sharedAccount: true
   regional-cluster:

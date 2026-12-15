@@ -370,9 +370,9 @@ applications:
       # @doc applications.management-cluster.ecr-creds-sync.enabled Enable the ECR credentials sync controller, derived from management_cluster_defaults.enable_ecr_creds_sync.
       # @used-by applications.management-cluster.ecr-creds-sync.enabled _context
       enabled: "{{ management_cluster_defaults.enable_ecr_creds_sync }}"
-    cloudwatchExporter:
-      # @doc applications.management-cluster.cloudwatchExporter.sharedAccount The MC shares its AWS account with other clusters (ephemeral account pools): YACE lists only recently active ZOA metrics and drops aws_zoa_* series from other clusters.
-      # @used-by applications.management-cluster.cloudwatchExporter.sharedAccount _context
+    global:
+      # @doc applications.management-cluster.global.sharedAccount The MC shares its AWS account with other clusters (ephemeral account pools): cloudwatch-exporter (YACE) lists only recently active ZOA metrics and drops aws_zoa_* series from other clusters. Under global so the exporter subchart's templated config can read it.
+      # @used-by applications.management-cluster.global.sharedAccount _context
       sharedAccount: true
   regional-cluster:
     eksNodePool:

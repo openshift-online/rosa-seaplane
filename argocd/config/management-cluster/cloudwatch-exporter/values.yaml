@@ -1,10 +1,9 @@
 global:
   environment: ""
   cluster_name: ""
-
-# Set from config (applications.management-cluster.cloudwatchExporter.sharedAccount):
-# true where several clusters share the AWS account (ephemeral pools).
-cloudwatchExporter:
+  # Set from config (applications.management-cluster.global.sharedAccount): true where
+  # several clusters share the AWS account (ephemeral pools). Under global so the
+  # subchart's tpl'd config below can read it.
   sharedAccount: false
 
 prometheus-yet-another-cloudwatch-exporter:
@@ -147,7 +146,7 @@ prometheus-yet-another-cloudwatch-exporter:
         namespace: ZOA
         regions:
           - {{ .Values.global.aws_region }}
-        {{- if (.Values.cloudwatchExporter).sharedAccount }}
+        {{- if .Values.global.sharedAccount }}
         # In shared AWS accounts (ephemeral), multiple clusters share one
         # account. recentlyActiveOnly limits ListMetrics to metrics active
         # in the last 3 hours, skipping stale series from torn-down clusters.
