@@ -60,7 +60,8 @@ Detailed architecture and rationale for key technical decisions:
 | [Provision a New Environment](environment-provisioning.md)                  | Pipeline-based environment provisioning                                                |
 | [Provisioning a Development Environment](development-environment.md)        | Ephemeral dev environments                                                             |
 | [Environment Promotion](sop/environment-promotion.md)                       | Promote a revision from int to stage (gates, verification, rollback)                   |
-| [Provision a Hosted Cluster](hostedcluster-provisioning.md)                 | Create and access a ROSA HCP cluster                                                   |
+| [Provision a Hosted Cluster](hostedcluster-provisioning.md)                 | Create a ROSA HCP cluster on integration                                               |
+| [Create a hosted cluster on staging](staging-hosted-cluster.md)             | Bring your own AWS account: enrollment request, create, kube-apiserver request         |
 | [Hosted Cluster Teardown](hostedcluster-teardown.md)                        | Admin-only manual teardown and force cleanup                                           |
 | [Adding Alerting Rules](adding-alerting-rules.md)                           | Platform alerting and recording rules                                                  |
 | [Platform API Authorization](platform-api-authorization.md)                 | Configure Cedar authorization for Platform API                                         |

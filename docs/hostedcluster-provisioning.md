@@ -1,6 +1,6 @@
 # Provision a Hosted Cluster
 
-This guide walks through creating a ROSA HCP cluster on the integration environment.
+This guide walks through creating a ROSA HCP cluster on the integration environment. To create a cluster on staging with your own AWS account, see [Create a hosted cluster on staging](staging-hosted-cluster.md).
 
 ## Prerequisites
 
