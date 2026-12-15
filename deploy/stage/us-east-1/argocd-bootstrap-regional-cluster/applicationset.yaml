@@ -4,7 +4,7 @@
 # Cluster Type: regional-cluster
 # Environment: stage
 # Region: us-east-1
-# Config Revision: metadata.annotations.git_revision
+# Config Revision: 66ab50aa
 
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -25,7 +25,7 @@ spec:
           - path: argocd/config/{{ .metadata.labels.cluster_type }}/*
           - path: argocd/config/shared/*
           repoURL: '{{ .metadata.annotations.git_repo }}'
-          revision: '{{ .metadata.annotations.git_revision }}'
+          revision: '66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9'
   # Sync apps independently, as on MCs. Cross-app health gates deadlock fresh
   # bootstrap: cert-manager and monitoring consume each other's CRDs, and
   # external-secrets-config needs the operator's seaplane namespace. Missing
@@ -78,7 +78,7 @@ spec:
               rhobs_api_url: '{{ .metadata.annotations.rhobs_api_url }}'
               dns_zone_operator_role_arn: '{{ .metadata.annotations.dns_zone_operator_role_arn }}'
               oidc_key_reader_role_arn: '{{ .metadata.annotations.oidc_key_reader_role_arn }}'
-              git_revision: '{{ .metadata.annotations.git_revision }}'
+              git_revision: '66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9'
             seaplane-api:
               targetGroup:
                 arn: '{{ .metadata.annotations.api_target_group_arn }}'
@@ -169,12 +169,12 @@ spec:
                 interruptionQueue: '{{ .metadata.labels.cluster_name }}-karpenter'
         path: '{{ .path.path }}'
         repoURL: '{{ .metadata.annotations.git_repo }}'
-        targetRevision: '{{ .metadata.annotations.git_revision }}'
+        targetRevision: '66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9'
       # A ref-only source with an empty path generates no resources.
       # cert-manager, loki, and Argo CD supply paths here to render Kustomize
       # operands. Monitoring patches cert-manager hook metadata in both cluster types.
       - repoURL: '{{ .metadata.annotations.git_repo }}'
-        targetRevision: '{{ .metadata.annotations.git_revision }}'
+        targetRevision: '66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9'
         ref: operand
         path: '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}'
         kustomize: {}
