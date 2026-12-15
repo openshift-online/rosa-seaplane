@@ -2,7 +2,7 @@
 
 This guide describes how to provision a ROSA HCP cluster on staging with your own AWS account, and how to ask for access to its kube-apiserver.
 
-You use your own AWS credentials and the `rosa` CLI. Enrollment is requested in Slack. This guide does not use platform shells, app-interface, or Zero Operator Access.
+You use your own AWS credentials and the `rosa` CLI. Enrollment is requested in Slack.
 
 For the integration and development flow, including self-service enrollment, see [Provision a Hosted Cluster](hostedcluster-provisioning.md).
 
