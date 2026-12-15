@@ -1,5 +1,5 @@
 variable "authz_tables" {
-  description = "Same-account, same-region authz table names, created in this RC state. Null creates no tables and disables API IAM."
+  description = "Same-account, same-region authz table names, created in this RC state. Null creates no tables and omits the authz-table policy from the Platform API role."
   type = object({
     policies = string
     global   = string
@@ -39,27 +39,10 @@ locals {
   ]
 }
 
-resource "aws_iam_role" "platform_api_authz" {
-  count = var.authz_tables == null ? 0 : 1
-  name  = "${var.regional_id}-platform-api-authz"
-  tags = {
-    function = "authorization"
-    module   = "regional-cluster"
-  }
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Principal = { Service = "pods.eks.amazonaws.com" }
-      Action    = ["sts:AssumeRole", "sts:TagSession"]
-    }]
-  })
-}
-
 resource "aws_iam_role_policy" "platform_api_authz" {
   count = var.authz_tables == null ? 0 : 1
   name  = "authz-tables"
-  role  = aws_iam_role.platform_api_authz[0].id
+  role  = aws_iam_role.platform_api.id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -72,16 +55,4 @@ resource "aws_iam_role_policy" "platform_api_authz" {
       Resource = local.authz_table_arns
     }]
   })
-}
-
-resource "aws_eks_pod_identity_association" "platform_api_authz" {
-  count           = var.authz_tables == null ? 0 : 1
-  cluster_name    = module.regional_cluster.cluster_name
-  namespace       = "platform-api"
-  service_account = "platform-api-sa"
-  role_arn        = aws_iam_role.platform_api_authz[0].arn
-  tags = {
-    function = "authorization"
-    module   = "regional-cluster"
-  }
 }

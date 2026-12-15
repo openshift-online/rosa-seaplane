@@ -81,6 +81,18 @@ seaplane-api:
   authz:
     tables: {}
 
+  # The API chart always creates and mounts the installer-role ConfigMap.
+  # ApplicationSet supplies the runtime identity and table values.
+  installerRole:
+    formatVersion: 1
+    environmentId: ""
+    jumpRoleArn: ""
+    installerManagedPolicyArn: arn:aws:iam::aws:policy/service-role/ROSAInstallerPolicy
+    trustTemplateVersion: "1"
+    accountAccess:
+      tableArn: ""
+      tableRegion: ""
+
   # Rate Limiting configuration
   rateLimit:
     enabled: true

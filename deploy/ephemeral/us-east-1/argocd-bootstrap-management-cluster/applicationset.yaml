@@ -89,6 +89,7 @@ spec:
                   oidcIssuerBaseURL: 'https://{{ .metadata.annotations.oidc_cloudfront_domain }}'
               rateLimit:
                 redisEndpoint: '{{ .metadata.annotations.redis_endpoint }}'
+
             # Values for the vendored seaplane-operator dependency.
             seaplane-operator:
 
@@ -100,6 +101,7 @@ spec:
                 repository: '{{ index .metadata.annotations "ecr_mirror_repository" | default "" }}'
                 sources: '{{ index .metadata.annotations "ecr_mirror_sources" | default "" }}'
                 baseSecretName: '{{ index .metadata.annotations "ecr_mirror_base_secret_name" | default "" }}'
+
 
             # ECR repository details come from SSM-sourced cluster annotations.
             ecr-creds-sync:

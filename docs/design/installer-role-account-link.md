@@ -144,6 +144,20 @@ The request supplies neither an installer-role ARN nor an ExternalId. The API re
 
 The following designs remain part of the intended customer-access model, but extend beyond the combined PoC flow above.
 
+### Open issue: configuration revisions for shared associations
+
+The current installer-role/preflight PoC differs from the combined flow above: it provisions a jump role per regional deployment, but stores one installer-role association per AWS account and environment in a shared DynamoDB table. The configuration endpoint (`GET /api/v0/seaplane_config/installer-role-config`) returns a `configurationRevision`, a SHA-256 hash of the deployment configuration that includes the jump-role ARN. Registration checks the supplied revision against the receiving API's config and stores it on the shared association. Re-registering the same prefix and path replaces the stored revision if it changed.
+
+Two deployments with different jump roles therefore expect different revisions for the same association. After registration in region B, region A's next preflight run can reject the association before attempting STS, even if the customer role trusts both jump roles. Registering again in region A reverses the problem. The revision identifies the configuration submitted at registration; it does not prove which IAM settings were applied. The current VPC discovery path does not compare revisions; it attempts to assume the registered role through the local jump role.
+
+**Options for discussion (no decision yet):**
+
+- **Request-only revision:** Keep the GET-to-POST precondition, but do not persist the hash or compare it during preflight. Keep the operator's local configuration fingerprint so a jump-role change triggers a fresh STS check. STS proves assumability, not that every required tag or managed policy is in place.
+- **Per-deployment revisions:** Keep one shared role association but store a revision per stable deployment ID. This preserves registration provenance without one deployment overwriting another's revision.
+- **Environment-wide jump role:** Align the deployment with the shared jump-role design above. A single stored revision works only if the other hashed config inputs also match across deployments.
+
+Until this is resolved, do not rely on a shared association for blocking preflight across deployments with different configuration revisions.
+
 ### Account linking: connect a browser user to an AWS identity
 
 Neither PoC implements this user-linking flow. The account's organization association and installer role do not establish which AWS identity an individual browser user may act as. A separate **identity connection** links a Red Hat user and an AWS caller identity.

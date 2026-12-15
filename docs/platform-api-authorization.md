@@ -91,21 +91,49 @@ account's first grants straight into the authz tables with `rrp-rc`, before reso
 All tables live in the RC account, so one profile seeds the RC and customer
 accounts. Tables are `<deployment_name>-authz-*` (`ZOA_DEPLOYMENT_NAME`, else the
 region). Rows follow the API storage contract. For each account,
-`rosa-seaplane-account-admin` gets:
+`rosa-seaplane-account-admin` gets these grants by default:
 
 - `e2e-policy-admin`: every authz management action.
 - `e2e-all-actions`: every resource action except on `authz-deny-probe` tagged
   resources, so the monitoring suite can test denial.
+
+For a local/pre-production principal, set `ROLE_NAME` or `USER_NAME` to replace
+the default recipient (not both). The seed builds the corresponding IAM ARN from
+`ACCOUNT_ID`. Role sessions with the same account and role name inherit a role
+grant; a user grant matches only that exact IAM user. Explicit-principal IDs are
+deterministic and unique to the principal, so they do not collide with the default
+role's records.
 
 To seed an enrolled account in an ephemeral environment:
 
 ```sh
 make ephemeral-post-account-shell ACCOUNT_ID=<12-digit-id> [ID=<env-id>]
 make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> [ID=<env-id>]
+
+# Seed a specific role instead of rosa-seaplane-account-admin:
+make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> \
+  ROLE_NAME=<role-name> [ID=<env-id>]
+
+# Or seed an exact IAM user:
+make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> \
+  USER_NAME=<user-name> [ID=<env-id>]
 ```
 
 Elsewhere, with `rrp-rc` credentials, run
 `scripts/dev/seed-authz-grants.sh <account-id> <deployment_name>`.
+Set either `ROLE_NAME` or `USER_NAME` in the environment to target that principal
+there as well.
+
+These are broad pre-production grants. `PolicyAdmin` includes `CreatePolicy`,
+`ListPolicies`, `DescribePolicy`, `UpdatePolicy`, `DeletePolicy`,
+`CreateAttachment`, `ListAttachments`, `DeleteAttachment`,
+`CreateAttachmentRegional`, `ListAttachmentsRegional`, and
+`DeleteAttachmentRegional`. It lets the selected principal change authorization
+policies and attach or remove grants for other principals in the account, so it can
+delegate and revoke permissions. `AllActions` is separate and grants resource
+actions, except on deny-probe-tagged resources. A direct IAM user does not inherit
+a grant attached to a role; use `USER_NAME` to grant that user directly, or run
+the CLI with credentials for the named role.
 
 Each policy and each attachment is a separate conditional write with a fixed ID,
 so a rerun skips existing records and recreates deleted ones. Changing a seeded

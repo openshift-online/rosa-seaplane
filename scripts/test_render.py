@@ -796,6 +796,7 @@ class TestBuildContext:
             assert ctx["regional_cluster"]["enable_write_sre_tools"] is False
 
 
+
 # =============================================================================
 # build_mc_list
 # =============================================================================
@@ -1828,6 +1829,46 @@ class TestMainIntegration:
             sources = appset["spec"]["template"]["spec"]["sources"]
             assert sources[0]["targetRevision"] == sha, region
             assert sources[1]["targetRevision"] == sha, region
+    def test_installer_poc_renders_shared_location_and_configured_service_account(self, tmp_path):
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "regional_cluster": {
+                    "account_access_environment_id": "ephemeral-{{ eph_prefix }}",
+                    "account_access_table_region": "us-west-2",
+                    "account_access_table_arn": "arn:aws:dynamodb:us-west-2:111111111111:table/shared-account-access",
+                },
+                "applications": {
+                    "regional-cluster": {
+                        "seaplane-api": {
+                            "namespace": "api-{{ eph_prefix }}",
+                            "serviceAccount": {"name": "{{ eph_prefix }}-api-sa"},
+                        },
+                    },
+                },
+            },
+            environments={
+                "ephemeral": {"defaults": {}, "regions": {"us-east-1": {"provision_mcs": {}}}},
+            },
+            eph_prefix="test1234",
+        )
+        region_dir = deploy_dir / "ephemeral" / "us-east-1"
+        inputs = json.loads((region_dir / "pipeline-regional-cluster-inputs" / "terraform.json").read_text())
+        assert inputs["region"] == "us-east-1"
+        assert inputs["account_access_table_region"] == "us-west-2"
+        assert inputs["account_access_table_arn"] == "arn:aws:dynamodb:us-west-2:111111111111:table/shared-account-access"
+        assert inputs["account_access_environment_id"] == "ephemeral-test1234"
+        values = yaml.safe_load((region_dir / "argocd-values-regional-cluster.yaml").read_text())
+        assert inputs["platform_api_namespace"] == values["seaplane-api"]["namespace"] == "api-test1234"
+        assert inputs["platform_api_service_account"] == values["seaplane-api"]["serviceAccount"]["name"] == "test1234-api-sa"
+        appset = yaml.safe_load((region_dir / "argocd-bootstrap-regional-cluster" / "applicationset.yaml").read_text())
+        assert '{{ else if eq .path.basename "seaplane-api" }}api-test1234' in (
+            appset["spec"]["template"]["spec"]["destination"]["namespace"]
+        )
+        resources, _ = _helm_platform(tmp_path, values)
+        deployment = _resource(resources, "Deployment", "platform-api")
+        assert deployment["metadata"]["namespace"] == inputs["platform_api_namespace"]
+        assert deployment["spec"]["template"]["spec"]["serviceAccountName"] == inputs["platform_api_service_account"]
 
     def test_ephemeral_ci_uses_eph_ci_zoa_trust_in_regional_terraform_json(
         self, tmp_path, monkeypatch
@@ -2160,6 +2201,41 @@ class TestMainIntegration:
             # The sensitive fields must carry annotation references, not bare strings.
             assert "registryAccount: ''" not in content
             assert "registryRegion: ''" not in content
+
+    @pytest.mark.parametrize("environment", ["ephemeral", "integration", "stage"])
+    def test_installer_role_appset_always_uses_bootstrap_identity(self, tmp_path, environment):
+        defaults = load_yaml(PROJECT_ROOT / "config/defaults.yaml")
+        env_defaults = load_yaml(PROJECT_ROOT / "config" / environment / "defaults.yaml")
+        deploy = self._run_main(
+            tmp_path, defaults,
+            {environment: {
+                "defaults": env_defaults,
+                "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+            }},
+            eph_prefix="test1234" if environment == "ephemeral" else "",
+        )
+        region = deploy / environment / "us-east-1"
+        inputs = load_yaml(region / "pipeline-regional-cluster-inputs/terraform.json")
+        expected_id = "ephemeral-test1234" if environment == "ephemeral" else environment
+        assert inputs["account_access_environment_id"] == expected_id
+        assert inputs["account_access_table_region"] == "us-east-1"
+        rc = load_yaml(region / "argocd-bootstrap-regional-cluster/applicationset.yaml")
+        values = rc["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"]
+        installer = values["seaplane-api"]["installerRole"]
+        assert installer == {
+            "environmentId": '{{ index .metadata.annotations "account_access_environment_id" | default "" }}',
+            "jumpRoleArn": '{{ index .metadata.annotations "installer_jump_role_arn" | default "" }}',
+            "accountAccess": {
+                "tableArn": '{{ index .metadata.annotations "account_access_table_arn" | default "" }}',
+                "tableRegion": '{{ index .metadata.annotations "account_access_table_region" | default "" }}',
+            },
+        }
+        operator_installer = values["seaplane-operator"]["installerRole"]
+        assert operator_installer == installer
+        assert values["global"]["aws_region"] == '{{ .metadata.labels.aws_region }}'
+        mc = load_yaml(region / "argocd-bootstrap-management-cluster/applicationset.yaml")
+        assert "installerRole" not in mc["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"].get("seaplane-api", {})
+        assert "installerRole" not in mc["spec"]["template"]["spec"]["sources"][0]["helm"]["valuesObject"].get("seaplane-operator", {})
 
     def test_ecr_mirror_enabled_flag_comes_from_config(self, tmp_path):
         """The enabled flag must come from config (explicit opt-in), not annotations."""
@@ -3452,6 +3528,15 @@ def _helm_platform(tmp_path, overrides):
     tables.setdefault("policies", "test-authz-policies")
     tables.setdefault("global", "test-authz-global")
     tables.setdefault("regional", "test-authz-regional")
+    installer = overrides.setdefault("seaplane-api", {}).setdefault("installerRole", {})
+    installer.setdefault("environmentId", "render-test")
+    installer.setdefault("jumpRoleArn", "arn:aws:iam::111111111111:role/render-test-jump")
+    account_access = installer.setdefault("accountAccess", {})
+    account_access.setdefault(
+        "tableArn",
+        "arn:aws:dynamodb:us-east-1:111111111111:table/render-test-account-access",
+    )
+    account_access.setdefault("tableRegion", "us-east-1")
     # Quote strings explicitly: PyYAML treats 012345678901 as a string while
     # Helm's YAML decoder may coerce an unquoted decimal containing 8 or 9.
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
@@ -3472,6 +3557,15 @@ def _helm_seaplane_operator(tmp_path, overrides=None):
     operator_values = overrides.setdefault("seaplane-operator", {})
     operator_values.setdefault("awsRegion", "us-east-1")
     operator_values.setdefault("baseDomain", "us-east-1.example.com")
+    installer = operator_values.setdefault("installerRole", {})
+    installer.setdefault("environmentId", "render-test")
+    installer.setdefault("jumpRoleArn", "arn:aws:iam::111111111111:role/render-test-jump")
+    account_access = installer.setdefault("accountAccess", {})
+    account_access.setdefault(
+        "tableArn",
+        "arn:aws:dynamodb:us-east-1:111111111111:table/render-test-account-access",
+    )
+    account_access.setdefault("tableRegion", "us-east-1")
     values.write_text(yaml.safe_dump(overrides, default_style='"'))
     rendered = subprocess.run(
         [helm, "template", "seaplane-operator", str(SEAPLANE_OPERATOR_CHART),
@@ -3488,7 +3582,10 @@ def _resource(resources, kind, name):
 
 class TestPlatformAPIChart:
     def test_vendored_dependency_renders_workload_without_child_application(self, tmp_path):
-        resources, _ = _helm_platform(tmp_path, {})
+        # The PoC pins a fully qualified Quay image. Exercise the ECR path separately.
+        resources, _ = _helm_platform(tmp_path, {
+            "seaplane-api": {"app": {"image": {"repository": "rosa-seaplane-api"}}},
+        })
         kinds = {resource["kind"] for resource in resources}
         assert "Application" not in kinds
 
@@ -3514,6 +3611,37 @@ class TestPlatformAPIChart:
         deployment = _resource(resources, "Deployment", "platform-api")
         image = deployment["spec"]["template"]["spec"]["containers"][0]["image"]
         assert image == "quay.io/rrp-dev-ci/platform-api:ci-123"
+
+    def test_installer_role_configuration_renders_in_vendored_chart(self, tmp_path):
+        installer = {
+            "environmentId": "Ephemeral_TEST-123",
+            "jumpRoleArn": "arn:aws:iam::111111111111:role/us-east-1-test1234-installer-jump",
+            "accountAccess": {
+                "tableArn": "arn:aws:dynamodb:us-west-2:222222222222:table/shared-account-access",
+                "tableRegion": "us-west-2",
+            },
+        }
+        resources, _ = _helm_platform(tmp_path, {
+            "global": {"aws_region": "us-east-1"},
+            "seaplane-api": {"installerRole": installer},
+        })
+        config_map = _resource(resources, "ConfigMap", "installer-role-config")
+        config = yaml.safe_load(config_map["data"]["config.yaml"])
+        assert config == {
+            "formatVersion": 1,
+            "environmentId": installer["environmentId"],
+            "jumpRoleArn": installer["jumpRoleArn"],
+            "installerManagedPolicyArn": "arn:aws:iam::aws:policy/service-role/ROSAInstallerPolicy",
+            "trustTemplateVersion": "1",
+            "accountAccess": installer["accountAccess"],
+        }
+        deployment = _resource(resources, "Deployment", "platform-api")
+        env = {
+            entry["name"]: entry
+            for entry in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        assert env["AWS_REGION"]["value"] == "us-east-1"
+        assert env["INSTALLER_ROLE_CONFIG_FILE"]["value"] == "/etc/platform-api/installer-role/config.yaml"
 
     def test_authz_table_names_and_globals_render_in_dependency(self, tmp_path):
         tables = {
@@ -3564,6 +3692,7 @@ class TestSeaplaneOperatorChart:
             "seaplane-operator": {
                 "awsRegion": "us-east-1",
                 "baseDomain": "us-east-1.example.com",
+                "image": {"repository": "rosa-seaplane-operator"},
             },
         })
         kinds = {resource["kind"] for resource in resources}
@@ -3817,6 +3946,133 @@ fi
 
         assert "FAILED" in result.stdout
         assert "AccessDeniedException" in result.stderr
+
+
+class TestAccountAccessProvisioning:
+    """Exercise RC/table provisioning with AWS and Terraform calls replaced."""
+
+    def _prepare(self, tmp_path, config=None, **runtime):
+        inputs = json.loads((PROJECT_ROOT / "deploy/ephemeral/us-east-1/pipeline-regional-cluster-inputs/terraform.json").read_text())
+        inputs.update({
+            "account_access_environment_id": "ephemeral-test1234",
+            "account_access_table_region": "us-west-2",
+            "account_access_table_arn": "",
+            "regional_id": "test1234-regional",
+            "eph_prefix": "test1234",
+            "dns_shard0_account_id": "",
+            "enable_pagerduty": False,
+            "enable_sre_public_access": False,
+            "enable_sre_oidc_auth": False,
+            **(config or {}),
+        })
+        for key, value in runtime.items():
+            if key.startswith("TF_VAR_"):
+                inputs[key.removeprefix("TF_VAR_")] = json.loads(value) if value in ("true", "false") else value
+        config_file = tmp_path / "config.json"
+        config_file.write_text(json.dumps(inputs))
+        event_log = tmp_path / "terraform-events"
+
+        # Run the real provisioning script in a temporary working directory.
+        # Shared parsers stay real; credentials, AWS calls, and Terraform are stubbed.
+        common = tmp_path / "scripts/pipeline-common"
+        common.mkdir(parents=True)
+        (common / "lib.sh").write_text('''
+source "$REPO_ROOT/scripts/pipeline-common/lib.sh"
+preflight_check() { :; }
+config_load() { :; }
+use_mc_account() { :; }
+build_management_clusters_tf_var() { :; }
+aws() { [[ "$1" == "configure" && "$2" == "set" ]]; }
+''')
+        (common / "terraform-lib.sh").write_text('''
+source "$REPO_ROOT/scripts/pipeline-common/terraform-lib.sh"
+ssm_get_param_with_fallback() { printf 'o-test/r-test/ou-test/*\\n'; }
+tf_init_backend() { printf 'init|%s|%s|%s|%s\\n' "$@" >> "$EVENT_LOG"; }
+tf_apply() { printf 'apply|%s|%s|%s|%s\\n' "$1" "$2" "$TF_VAR_region" "${TF_VAR_account_access_enable_pitr:-unset}" >> "$EVENT_LOG"; }
+tf_validate_outputs() { :; }
+''')
+        env = {
+            **os.environ,
+            "REPO_ROOT": str(PROJECT_ROOT),
+            "DEPLOY_CONFIG_FILE": str(config_file),
+            "EVENT_LOG": str(event_log),
+            "TARGET_ACCOUNT_ID": "111111111111",
+            "TARGET_REGION": "us-east-1",
+            "REGIONAL_ID": inputs["regional_id"],
+            "ENVIRONMENT": inputs["environment"],
+            "REPOSITORY_URL": "https://example.invalid/seaplane",
+            "PLATFORM_IMAGE": "example.invalid/platform:test",
+            "IS_DESTROY": "false",
+            **runtime,
+        }
+        result = subprocess.run(
+            ["bash", "-c", '''
+set -euo pipefail
+source "$REPO_ROOT/scripts/buildspec/provision-infra-rc.sh"
+printf 'result|%s|%s\\n' "$TF_VAR_account_access_table_arn" "$TF_VAR_region"
+'''],
+            cwd=tmp_path, env=env, capture_output=True, text=True,
+        )
+        events = event_log.read_text().splitlines() if event_log.exists() else []
+        if result.returncode == 0:
+            action = "destroy" if env["IS_DESTROY"] == "true" else "apply"
+            assert events[-1] == f"apply|terraform/config/regional-cluster|{action}|us-east-1|unset"
+        table_events = [event for event in events if "terraform/config/account-access-dynamodb-provisioning|" in event]
+        return result, table_events
+
+    def test_owner_provisions_separate_state_without_changing_service_region(self, tmp_path):
+        result, events = self._prepare(tmp_path, {
+            "account_access_enable_pitr": False,
+        })
+        assert result.returncode == 0, result.stderr
+        assert events == [
+            "init|terraform/config/account-access-dynamodb-provisioning|terraform-state-111111111111-us-east-1|account-access-dynamodb/ephemeral-test1234.tfstate|us-east-1",
+            "apply|terraform/config/account-access-dynamodb-provisioning|apply|us-west-2|false",
+        ]
+        assert result.stdout.splitlines()[-1] == "result|arn:aws:dynamodb:us-west-2:111111111111:table/ephemeral-test1234-account-access|us-east-1"
+
+    def test_regional_destroy_preserves_shared_table(self, tmp_path):
+        result, events = self._prepare(tmp_path, IS_DESTROY="true")
+        assert result.returncode == 0, result.stderr
+        assert events == []
+
+    def test_consumer_uses_explicit_table_without_provisioning(self, tmp_path):
+        table = "arn:aws:dynamodb:us-west-2:222222222222:table/existing-access"
+        result, events = self._prepare(tmp_path, TF_VAR_account_access_table_arn=table)
+        assert result.returncode == 0, result.stderr
+        assert events == []
+        assert result.stdout.splitlines()[-1] == f"result|{table}|us-east-1"
+
+    @pytest.mark.parametrize("runtime", [
+        {"TF_VAR_account_access_table_region": ""},
+        {"TF_VAR_account_access_environment_id": ""},
+        {"TF_VAR_account_access_environment_id": "a" * 129},
+        {"TF_VAR_account_access_environment_id": "_invalid"},
+    ])
+    def test_invalid_poc_context_fails_before_table_provisioning(self, tmp_path, runtime):
+        result, events = self._prepare(tmp_path, **runtime)
+        assert result.returncode != 0
+        assert events == []
+
+    @pytest.mark.parametrize("environment", ["integration", "stage"])
+    def test_standing_environment_provisions_without_ephemeral_prefix(self, tmp_path, environment):
+        result, events = self._prepare(tmp_path, {
+            "environment": environment,
+            "eph_prefix": "",
+            "account_access_environment_id": environment,
+        })
+        assert result.returncode == 0, result.stderr
+        assert f"account-access-dynamodb/{environment}.tfstate" in events[0]
+        assert result.stdout.splitlines()[-1] == f"result|arn:aws:dynamodb:us-west-2:111111111111:table/{environment}-account-access|us-east-1"
+
+    def test_environment_id_accepts_api_supported_case_and_underscore(self, tmp_path):
+        environment_id = "Env_" + "a" * 124
+        result, events = self._prepare(tmp_path, {
+            "account_access_environment_id": environment_id,
+        })
+        assert result.returncode == 0, result.stderr
+        assert f"account-access-dynamodb/{environment_id}.tfstate" in events[0]
+        assert result.stdout.splitlines()[-1] == f"result|arn:aws:dynamodb:us-west-2:111111111111:table/{environment_id}-account-access|us-east-1"
 
 
 if __name__ == "__main__":
