@@ -16,7 +16,7 @@ aws sts get-caller-identity
 
 `Account` is the 12-digit account ID. `Arn` is the caller this guide uses for `rosa`. Keep those credentials for every `rosa` command below.
 
-Install `jq` and build the `seaplane-v2` ROSA CLI. A system `rosa` binary talks to a different API.
+Install [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), [jq](https://jqlang.org/download/), the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [GNU make](https://www.gnu.org/software/make/), and [Go](https://go.dev/doc/install). On macOS, `xcode-select --install` provides `make`. Then build the `seaplane-v2` ROSA CLI. A system `rosa` binary talks to a different API.
 
 ```bash
 git clone https://github.com/openshift/rosa.git
@@ -25,11 +25,13 @@ git checkout seaplane-v2
 make rosa
 ```
 
-Run the commands in this guide as `./bin/rosa` from that checkout. `make` and [Go](https://go.dev/doc/install) are required to build it. `make install` copies the binary to `$(go env GOPATH)/bin`.
+Run the commands in this guide as `./bin/rosa` from that checkout. `make install` copies the binary to `$(go env GOPATH)/bin`.
 
 ## Allowlisting
 
-You cannot enroll the account or grant API access yourself. Enrollment is once per account. An account enrolled before the Cedar authorization rollout must be enrolled again.
+This path is for Red Hat employees using a Red Hat-controlled AWS account. Enrollment is once per account. An account enrolled before the Cedar authorization rollout must be enrolled again.
+
+Request enrollment below. Self-service enrollment is in [Provision a Hosted Cluster](hostedcluster-provisioning.md), for people who already follow that development flow.
 
 Post in `#team-rosa-seaplane` and mention `@rrp-team-ic`. Include:
 
@@ -131,14 +133,15 @@ Clusters are deleted after **24 hours** by a platform cleanup job. To delete one
 ./bin/rosa delete cluster -c "$CLUSTER_NAME"
 ```
 
-The CloudFormation stacks in your account are not deleted by that job or by `rosa delete cluster`. Reuse them for the next cluster with the same name, or delete the network stack yourself:
+The CloudFormation stacks in your account are not deleted by that job or by `rosa delete cluster`. Wait until the cluster is gone, then remove the operator roles, the OIDC provider, and the network stack. Skip the stack delete to reuse the network for the next cluster with the same name.
 
 ```bash
 ./bin/rosa delete operator-roles --prefix "$CLUSTER_NAME"
 ./bin/rosa delete oidc-provider --oidc-config-id "$OIDC_ID"
+aws cloudformation delete-stack --stack-name "$CLUSTER_NAME-vpc" --region "$REGION"
 ```
 
-Wait until the cluster is gone before those two commands. Admin force-cleanup is [Hosted Cluster Teardown](hostedcluster-teardown.md).
+Admin force-cleanup is [Hosted Cluster Teardown](hostedcluster-teardown.md).
 
 ## Where to get help
 
