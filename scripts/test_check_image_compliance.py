@@ -389,6 +389,21 @@ def test_committed_policy_is_valid_yaml_with_required_keys():
     assert any(item.prefix == "602401143452.dkr.ecr." for item in policy.eks_addons)
 
 
+def test_helm_template_set_includes_installer_role_stubs():
+    joined = " ".join(cic.HELM_TEMPLATE_SET)
+    for key in (
+        "seaplane-api.installerRole.environmentId",
+        "seaplane-api.installerRole.jumpRoleArn",
+        "seaplane-api.installerRole.accountAccess.tableArn",
+        "seaplane-api.installerRole.accountAccess.tableRegion",
+        "seaplane-operator.installerRole.environmentId",
+        "seaplane-operator.installerRole.jumpRoleArn",
+        "seaplane-operator.installerRole.accountAccess.tableArn",
+        "seaplane-operator.installerRole.accountAccess.tableRegion",
+    ):
+        assert key in joined
+
+
 def test_kustomize_patches_are_scanned_for_images():
     patch = cic.CONFIG_ROOT / "shared" / "argocd" / "patches" / "haproxy-init-image.yaml"
     images = cic.extract_images(patch.read_text())
