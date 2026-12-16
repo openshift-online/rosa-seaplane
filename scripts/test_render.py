@@ -2931,7 +2931,7 @@ class TestMainIntegration:
             global_defaults={},
             environments={
                 "integration": {
-                    "defaults": {"dns": {"domain": "int0.rosa.devshift.net"}},
+                    "defaults": {"dns": {"domain": "int0.rosa.devshift.org"}},
                     "regions": {
                         "us-east-1": {"provision_mcs": {}},
                     },
@@ -2947,7 +2947,7 @@ class TestMainIntegration:
             / "terraform.json"
         )
         data = json.loads(tf_file.read_text())
-        assert data["domain"] == "int0.rosa.devshift.net"
+        assert data["domain"] == "int0.rosa.devshift.org"
 
     def test_instance_families_default_values(self, tmp_path):
         """Instance families should flow from defaults.yaml into ArgoCD values"""

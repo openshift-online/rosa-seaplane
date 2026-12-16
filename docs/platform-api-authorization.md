@@ -119,6 +119,17 @@ make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> \
   USER_NAME=<user-name> [ID=<env-id>]
 ```
 
+For Integration, use the corresponding target and supply either a role or user
+name (not both):
+
+```sh
+make int-post-account-shell ACCOUNT_ID=<12-digit-id> # if not already enrolled
+make int-seed-authz-shell ACCOUNT_ID=<12-digit-id> USER_NAME=<user-name>
+# Or use ROLE_NAME=<role-name> instead of USER_NAME.
+```
+
+The seed helper accepts a bare IAM name, not a name with an IAM path.
+
 Elsewhere, with `rrp-rc` credentials, run
 `scripts/dev/seed-authz-grants.sh <account-id> <deployment_name>`.
 Set either `ROLE_NAME` or `USER_NAME` in the environment to target that principal
