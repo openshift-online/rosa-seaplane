@@ -44,6 +44,18 @@ if [[ ! -x "$TESTS_BIN" ]]; then
     chmod +x "$TESTS_BIN"
 fi
 
+# oc/kubectl from the same release, as in Prow (the tests image ships them): the oc CLI
+# tests exercise flags newer than the CI image's oc (e.g. `oc whoami -o`).
+oc_dir="${HCP_CONFORMANCE_BIN_DIR}/oc-$(sha256sum <<<"$RELEASE_IMAGE" | cut -c1-16)"
+if [[ ! -x "${oc_dir}/oc" ]]; then
+    log "extracting oc from ${RELEASE_IMAGE}"
+    mkdir -p "$oc_dir"
+    oc adm release extract --command=oc --to="$oc_dir" "$RELEASE_IMAGE" -a "$PULL_SECRET" >/dev/null
+    ln -sf oc "${oc_dir}/kubectl"
+fi
+export PATH="${oc_dir}:${PATH}"
+log "using $(oc version --client 2>/dev/null | head -n1)"
+
 export KUBECONFIG="$HCP_CONFORMANCE_NESTED_KUBECONFIG"
 export HYPERSHIFT_MANAGEMENT_CLUSTER_KUBECONFIG="$HCP_CONFORMANCE_MGMT_KUBECONFIG"
 export HYPERSHIFT_MANAGEMENT_CLUSTER_NAMESPACE="${HC_NAMESPACE}-${HC_NAME}"

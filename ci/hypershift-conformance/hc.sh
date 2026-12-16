@@ -112,6 +112,26 @@ preflight_zones() {
     fi
 }
 
+# Short negative caching for the base-domain zone. Router and Gateway API conformance tests
+# create new ingress/gateway hostnames and resolve them before their records and load
+# balancers are ready. With Route53's default SOA (TTL 900, minimum 86400) resolvers cache
+# that NXDOMAIN/NODATA for 15 minutes (RFC 2308: min of both), longer than the tests wait.
+# Sets the SOA record TTL and minimum to HCP_CONFORMANCE_SOA_NEGATIVE_TTL (default 60s).
+# Idempotent.
+set_soa_negative_ttl() {
+    local zone="$1" ttl="${HCP_CONFORMANCE_SOA_NEGATIVE_TTL:-60}" soa value new
+    soa="$(hcp_conformance_aws route53 list-resource-record-sets --profile "$HCP_CONFORMANCE_HCP_PROFILE" \
+        --hosted-zone-id "$zone" --query "ResourceRecordSets[?Type=='SOA'] | [0]" --output json)"
+    value="$(jq -r '.ResourceRecords[0].Value' <<<"$soa")"
+    new="$(awk -v t="$ttl" '{$7=t; print}' <<<"$value")"
+    [[ "$(jq -r '.TTL' <<<"$soa")" == "$ttl" && "$value" == "$new" ]] && return 0
+    hcp_conformance_aws route53 change-resource-record-sets --profile "$HCP_CONFORMANCE_HCP_PROFILE" \
+        --hosted-zone-id "$zone" --change-batch "$(jq -n --arg n "$(jq -r '.Name' <<<"$soa")" \
+        --arg v "$new" --argjson t "$ttl" \
+        '{Changes:[{Action:"UPSERT",ResourceRecordSet:{Name:$n,Type:"SOA",TTL:$t,ResourceRecords:[{Value:$v}]}}]}')" >/dev/null
+    log "zone ${zone}: SOA TTL and negative-cache TTL set to ${ttl}s"
+}
+
 # Public base-domain zone in the hcp account, delegated from the env zone. Idempotent.
 ensure_base_zone() {
     local zone ns
@@ -128,6 +148,7 @@ ensure_base_zone() {
             --resource-type hostedzone --resource-id "$zone" --add-tags $(resource_tags)
     fi
     [[ "$(wc -l <<<"$zone")" -eq 1 ]] || die "expected one public zone named ${BASE_DOMAIN}, found: ${zone//$'\n'/ }"
+    set_soa_negative_ttl "$zone"
     ns="$(hcp_conformance_aws route53 get-hosted-zone --profile "$HCP_CONFORMANCE_HCP_PROFILE" --id "$zone" \
         --query DelegationSet.NameServers --output json)"
     hcp_conformance_delegation UPSERT "$BASE_DOMAIN" "$ns"
