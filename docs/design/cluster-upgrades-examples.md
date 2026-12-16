@@ -608,7 +608,7 @@ Installs and all three changes require a selectable channel. Part 2 then upgrade
 | Target channel state       | Channel controller, GitOps          | selectable (M4) · no Default Z (M3) · feature gate missing (M9) · installs closed (M10)                                                                                            | C1             |
 | Intermediate channel state | Channel controller, GitOps          | has a Default Z (M12) · no Default Z (M13) · installs closed (M15)                                                                                                                 | C5             |
 | Acknowledgements           | customer                            | all given (M4) · one missing (M5) · skipped by an SRE override or an EOL flip (M20, F1)                                                                                            | C4, C5, C9, E5 |
-| Node pool versions         | customer                            | within two minors (M4) · three minors behind (M6, M14) · no version reported (M7) · no node pools (M8)                                                                             | C6             |
+| Node pool versions         | customer                            | within two minors (M4) · three minors behind (M6, M14) · no version reported (M7) · no node pools (M8) · not checked at an EOL flip (F8)                                           | C6, E5, E6     |
 | Upgrade in flight          | Part 2                              | yes (M19, F4)                                                                                                                                                                      | C7, E5         |
 | `installsClosedDate`       | GitOps                              | passed (T21)                                                                                                                                                                       | E1, E2         |
 | `eolDate`                  | GitOps                              | set (T21) · passed (F11)                                                                                                                                                           | E3–E7          |
@@ -702,11 +702,15 @@ A cluster whose notice has not been delivered has no flip time.
 - it has no pin
 - it is not in flight
 - it runs the dying channel's Default Z or a newer release
-- the move passes C1–C6, except that acknowledgements are not required
+- the next channel is selectable (C1)
+- the distance to it is admissible (C3)
+- for an EUS move, the intermediate channel has a Default Z (C5)
+
+The acknowledgement and skew checks that C4 and C5 would otherwise apply are not run for a flip.
 
 The flip sets `.spec.channel` to the next channel. Part 2 then upgrades the cluster to its channel target (C8).
 
-**E6. Never forced.** EOL never bypasses a pin, an exclusion, CI, or the skew check. A cluster that cannot be moved stays on the dying channel, also after `eolDate`.
+**E6. Guardrails.** EOL never bypasses a pin, an exclusion, or CI. A cluster that cannot be moved stays on the dying channel, also after `eolDate`. The platform does not upgrade node pools, and does not hold the flip back for them: a cluster whose node pools are outside the new minor's skew is still moved. The notice (E3) is what gives the customer the lead time to move them first.
 
 **E7. Escalation.** SRE is paged for a cluster on a dying channel while any of these holds:
 
@@ -800,20 +804,20 @@ Unless a row says otherwise:
 
 Each row describes the cluster at its flip time. The notice was delivered, the cluster is not pinned, and it is not in flight, unless the row says otherwise.
 
-| #   | Situation                                                                                    | Outcome                                        | SRE  | Rules                              |
-| --- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---- | ---------------------------------- |
-| F1  | runs 4.20.15                                                                                 | moved to stable-4.21                           | –    | E5                                 |
-| F2  | runs 4.20.16; 4.20.16 was excluded after the cluster reached it, so the Default Z is 4.20.15 | moved to stable-4.21                           | –    | E5: newer than the dying Default Z |
-| F3  | runs 4.20.13 and waits for a free slot                                                       | stays until it reaches 4.20.15, then moves     | –    | E5, E7                             |
-| F4  | an upgrade to 4.20.15 is in flight                                                           | stays until it soaks, then moves               | –    | E5, E7                             |
-| F5  | pinned to 4.20.13                                                                            | stays                                          | page | E5, E6, E7                         |
-| F6  | every remaining Z in stable-4.20 is excluded, so it has no Default Z                         | stays                                          | page | E5, E6, E7                         |
-| F7  | stable-4.21 has no Default Z                                                                 | stays                                          | page | C1, E7                             |
-| F8  | a node pool runs 4.18                                                                        | stays                                          | page | C6, E7                             |
-| F9  | the notice is still undelivered and D − 30d has passed                                       | no flip time; stays                            | page | E4, E7                             |
-| F10 | eus-4.20 is dying; the cluster runs its Default Z; stable-4.21 has a Default Z               | moved to eus-4.22, walking through stable-4.21 | –    | E5, C5, C8                         |
-| F11 | D has passed, and the cluster is still on stable-4.20 for any reason                         | stays                                          | page | E6, E7                             |
-| F12 | the customer already moved the cluster to stable-4.21                                        | nothing happens; it is not on a dying channel  | –    | E5                                 |
+| #   | Situation                                                                                    | Outcome                                        | SRE  | Rules                                             |
+| --- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---- | ------------------------------------------------- |
+| F1  | runs 4.20.15                                                                                 | moved to stable-4.21                           | –    | E5                                                |
+| F2  | runs 4.20.16; 4.20.16 was excluded after the cluster reached it, so the Default Z is 4.20.15 | moved to stable-4.21                           | –    | E5: newer than the dying Default Z                |
+| F3  | runs 4.20.13 and waits for a free slot                                                       | stays until it reaches 4.20.15, then moves     | –    | E5, E7                                            |
+| F4  | an upgrade to 4.20.15 is in flight                                                           | stays until it soaks, then moves               | –    | E5, E7                                            |
+| F5  | pinned to 4.20.13                                                                            | stays                                          | page | E5, E6, E7                                        |
+| F6  | every remaining Z in stable-4.20 is excluded, so it has no Default Z                         | stays                                          | page | E5, E6, E7                                        |
+| F7  | stable-4.21 has no Default Z                                                                 | stays                                          | page | C1, E7                                            |
+| F8  | a node pool runs 4.18                                                                        | moved to stable-4.21                           | –    | E5, E6: the skew check is not applied at the flip |
+| F9  | the notice is still undelivered and D − 30d has passed                                       | no flip time; stays                            | page | E4, E7                                            |
+| F10 | eus-4.20 is dying; the cluster runs its Default Z; stable-4.21 has a Default Z               | moved to eus-4.22, walking through stable-4.21 | –    | E5, C5, C8                                        |
+| F11 | D has passed, and the cluster is still on stable-4.20 for any reason                         | stays                                          | page | E6, E7                                            |
+| F12 | the customer already moved the cluster to stable-4.21                                        | nothing happens; it is not on a dying channel  | –    | E5                                                |
 
 #### T21: Normal migration
 
@@ -901,33 +905,34 @@ The fleet across all regions runs 4.20.13, 4.21.3 and 4.21.5, and one cluster is
 
 These follow from the rules and must hold at all times. Randomized fleet simulations check them.
 
-| #   | Invariant                                                                                                          | Follows from |
-| --- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
-| I1  | The number of clusters in flight in a region never exceeds `MAX_CONCURRENT_UPGRADES`.                              | L1, L6, L10  |
-| I2  | A cluster holds a slot exactly while it is in flight, and never more than one.                                     | L1, L9       |
-| I3  | No timeout frees a slot. Only soaking, a pin, or a deletion request ends an attempt.                               | L9           |
-| I4  | Unless SRE sets or changes a pin, an in-flight cluster's target never changes.                                     | L6, L7       |
-| I5  | Without a pin, a cluster is never targeted at a release older than the one it runs.                                | L10          |
-| I6  | The stuck and soak-stuck metrics are never both 1 for the same attempt.                                            | L3, L5       |
-| I7  | `seaplane_channel_upgrades_started` never decreases.                                                               | L5           |
-| I8  | A controller restart changes no state, condition or metric value.                                                  | L2, L5, L7   |
-| I9  | The default depends only on the current inputs, except that it keeps its value while a source cannot be read.      | D1, D9       |
-| I10 | The default is never an excluded release.                                                                          | D2, D7       |
-| I11 | The default never has a failed CI result, and it lacks a CI pass only when it is the floor release.                | D2, D7       |
-| I12 | When `minVersion` is set, the default is at or above it, or SRE is paged.                                          | D6, D7       |
-| I13 | Without `minVersion`, the default is never above the landing point.                                                | D5, D6       |
-| I14 | Without `minVersion`, the default is always aged.                                                                  | D5, D6       |
-| I15 | With the same inputs apart from the day-offset, a region with a larger day-offset never has a newer default.       | D3, D5, D7   |
-| I16 | The SLO breach alert never changes the default.                                                                    | D9           |
-| I17 | A channel without a default is never selectable.                                                                   | D8           |
-| I18 | A channel change never lowers a cluster's minor or changes its major.                                              | C3           |
-| I19 | When a move is admitted, every node pool is within two minors of each control-plane minor the move passes through. | C4, C5, C6   |
-| I20 | EOL never moves a pinned cluster, and never bypasses an exclusion, CI or the skew check.                           | E5, E6       |
-| I21 | Every customer is notified at least `eolNoticeLeadTime` before their cluster is flipped.                           | E3, E4, E5   |
-| I22 | From `eolDate`, every cluster still on a dying channel pages SRE.                                                  | E7           |
-| I23 | A disabled channel never has a default and is never selectable.                                                    | G3           |
-| I24 | Every cluster is installed on a channel that was selectable at the time.                                           | N1           |
-| I25 | Without a pin, an unhealthy cluster never starts an attempt.                                                       | L11          |
-| I26 | A waiting pinned cluster is never passed over for an unpinned one.                                                 | L12          |
-| I27 | A payload's CI result always comes from its most recent finished run.                                              | V3           |
-| I28 | A cluster with upgrades disabled is never upgraded except through its pin.                                         | L10, N3      |
+| #   | Invariant                                                                                                                                                 | Follows from   |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| I1  | The number of clusters in flight in a region never exceeds `MAX_CONCURRENT_UPGRADES`.                                                                     | L1, L6, L10    |
+| I2  | A cluster holds a slot exactly while it is in flight, and never more than one.                                                                            | L1, L9         |
+| I3  | No timeout frees a slot. Only soaking, a pin, or a deletion request ends an attempt.                                                                      | L9             |
+| I4  | Unless SRE sets or changes a pin, an in-flight cluster's target never changes.                                                                            | L6, L7         |
+| I5  | Without a pin, a cluster is never targeted at a release older than the one it runs.                                                                       | L10            |
+| I6  | The stuck and soak-stuck metrics are never both 1 for the same attempt.                                                                                   | L3, L5         |
+| I7  | `seaplane_channel_upgrades_started` never decreases.                                                                                                      | L5             |
+| I8  | A controller restart changes no state, condition or metric value.                                                                                         | L2, L5, L7     |
+| I9  | The default depends only on the current inputs, except that it keeps its value while a source cannot be read.                                             | D1, D9         |
+| I10 | The default is never an excluded release.                                                                                                                 | D2, D7         |
+| I11 | The default never has a failed CI result, and it lacks a CI pass only when it is the floor release.                                                       | D2, D7         |
+| I12 | When `minVersion` is set, the default is at or above it, or SRE is paged.                                                                                 | D6, D7         |
+| I13 | Without `minVersion`, the default is never above the landing point.                                                                                       | D5, D6         |
+| I14 | Without `minVersion`, the default is always aged.                                                                                                         | D5, D6         |
+| I15 | With the same inputs apart from the day-offset, a region with a larger day-offset never has a newer default.                                              | D3, D5, D7     |
+| I16 | The SLO breach alert never changes the default.                                                                                                           | D9             |
+| I17 | A channel without a default is never selectable.                                                                                                          | D8             |
+| I18 | A channel change never lowers a cluster's minor or changes its major.                                                                                     | C3             |
+| I19 | When a customer or SRE move is admitted, every node pool is within two minors of each control-plane minor the move passes through. An EOL flip is exempt. | C4, C5, C6, E5 |
+| I20 | EOL never moves a pinned cluster, and never bypasses an exclusion or CI.                                                                                  | E5, E6         |
+| I21 | Every customer is notified at least `eolNoticeLeadTime` before their cluster is flipped.                                                                  | E3, E4, E5     |
+| I22 | From `eolDate`, every cluster still on a dying channel pages SRE.                                                                                         | E7             |
+| I23 | A disabled channel never has a default and is never selectable.                                                                                           | G3             |
+| I24 | Every cluster is installed on a channel that was selectable at the time.                                                                                  | N1             |
+| I25 | Without a pin, an unhealthy cluster never starts an attempt.                                                                                              | L11            |
+| I26 | A waiting pinned cluster is never passed over for an unpinned one.                                                                                        | L12            |
+| I27 | A payload's CI result always comes from its most recent finished run.                                                                                     | V3             |
+| I28 | A cluster with upgrades disabled is never upgraded except through its pin.                                                                                | L10, N3        |
+| I29 | No upgrade, including an EOL flip, ever changes a node pool's version.                                                                                    | E6             |

@@ -226,10 +226,10 @@ Two GitOps settings shape the schedule:
 For each cluster on the dying channel:
 
 1. **Notice.** At `eolDate − eolFlipMargin − eolNoticeLeadTime`, the customer is sent a notice with the cluster's flip time, retried until delivered. The flip time is `eolDate − eolFlipMargin`, or the delivery time plus `eolNoticeLeadTime` if that is later, so every customer gets the full lead time even when notifications are delayed.
-2. **Flip.** From its flip time, the EOL controller sets `.spec.channel` to the same group's next channel (two minors ahead for EUS). It does so once the cluster runs the dying channel's Default Z or newer and is not mid-upgrade. The flip skips the acknowledgment gate but runs every other channel-change check.
+2. **Flip.** From its flip time, the EOL controller sets `.spec.channel` to the same group's next channel (two minors ahead for EUS). It does so once the cluster runs the dying channel's Default Z or newer and is not mid-upgrade. The flip skips the acknowledgment gate and the node-pool-to-control-plane skew check, but runs every other channel-change check.
 3. **Hand-off.** From there the ordinary path takes over: a Y+1 upgrade, or the EUS hop.
 
-EOL never forces a cluster. Even under deadline pressure, it never moves a pinned cluster, and it never bypasses an exclusion, CI or the skew check.
+The platform does not upgrade node pools. The notice tells the customer what they need to do before the flip to keep their workloads stable and their workers supported, and gives them the lead time to do it themselves. The flip goes ahead either way. It still won't move a pinned cluster, and it won't bypass an exclusion or CI.
 
 SRE is paged when a cluster can't make it:
 
@@ -241,7 +241,6 @@ SRE then fixes the cause:
 
 - fix or clear the excluded Z, or accept the risk via ZOA TA
 - remove the pin or move it forward
-- upgrade the node pools
 
 Pinned clusters are flagged earlier: once either date is set, their pin alert pages instead of staying silent. [Rules E1–E7](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life) define every case.
 
