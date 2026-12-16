@@ -323,8 +323,8 @@ int-shell: ## Interactive shell for Platform API access (int)
 int-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh post-account
 
-int-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
-	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh seed-authz
+int-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> [ROLE_NAME=...|USER_NAME=...])
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ROLE_NAME="$(ROLE_NAME)" USER_NAME="$(USER_NAME)" ./scripts/dev/int-env.sh seed-authz
 
 int-bastion-rc: ## Connect to RC bastion in int env
 	@./scripts/dev/int-env.sh bastion --cluster-type regional

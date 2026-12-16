@@ -23,7 +23,7 @@ INT_REGION="us-east-1"
 RC_CLUSTER="regional"
 MC_CLUSTER="mc01"
 
-INT_API_URL="https://api.us-east-1.int0.rosa.devshift.net"
+INT_API_URL="https://api.us-east-1.int0.rosa.devshift.org"
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "${SCRIPT_DIR}/env-common.sh"
@@ -39,7 +39,7 @@ usage() {
     echo "  shell           Interactive shell for Platform API access"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
-    echo "  seed-authz      Seed an enrolled account's first authz grants"
+    echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
     echo "  bastion         Connect to RC/MC bastion"
     echo "  port-forward    Forward ports through RC/MC bastion"
     echo "  e2e             Run e2e tests"
@@ -261,6 +261,8 @@ cmd_seed_authz() {
         -w /workspace \
         -e "AWS_DEFAULT_REGION=$INT_REGION" \
         -e "AWS_REGION=$INT_REGION" \
+        -e "ROLE_NAME=${ROLE_NAME:-}" \
+        -e "USER_NAME=${USER_NAME:-}" \
         "$CI_IMAGE" \
         scripts/dev/seed-authz-grants.sh "$ACCOUNT_ID" "$INT_REGION"
     echo "==> seeded authz grants for $ACCOUNT_ID: done"
