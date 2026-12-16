@@ -308,6 +308,7 @@ resource "aws_eks_node_group" "karpenter_bootstrap" {
   node_group_name = "${local.cluster_id}-karpenter-bootstrap"
   node_role_arn   = aws_iam_role.karpenter_node.arn
   subnet_ids      = var.private_subnet_ids
+  version         = var.worker_node_ami_id != "" ? null : var.cluster_version
 
   # CUSTOM required when the launch template pins a non-EKS-optimized AMI (e.g. RHEL);
   # otherwise use the EKS-optimized AL2023 AMI managed by the node group.
