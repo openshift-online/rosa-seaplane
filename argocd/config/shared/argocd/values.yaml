@@ -213,7 +213,7 @@ argo-cd:
       image:
         repository: registry.access.redhat.com/hi/haproxy
         # Catalog manifest-list digest for tag 3.0.32.
-        tag: "3.0.32@sha256:ba3e628d830c9b34d85f1a701b737a1aa9027dbb1c9dd57f121313005d3d734a"
+        tag: "3.0.32@sha256:8533deabe38a81f4a788739e72f59d5de237f2debc014708a5f239824bc8529b"
         pullPolicy: IfNotPresent
       imagePullSecrets:
         - name: pull-secret
