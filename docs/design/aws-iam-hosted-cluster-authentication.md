@@ -105,7 +105,7 @@ The creator is the exception and has no RBAC binding to remove: their admin come
 ```mermaid
 sequenceDiagram
     participant User as kubectl
-    participant CLI as rosa get-token<br/>(exec plugin)
+    participant CLI as rosa create token<br/>(exec plugin)
     participant GW as API Gateway
     participant API as Platform API
     participant Cedar as Cedar authorizer
@@ -189,7 +189,7 @@ The hosted kube-apiserver accepts ES256 tokens and evaluates the CEL creator exp
 
 The discovery document and JWKS are regional infrastructure rather than runtime state: one pair per region, identical for every cluster, changing only when the signing key changes. They are published by Terraform alongside the key and the bucket, so there is no runtime writer and no publishing logic in the Platform API. The Platform API only checks Cedar and calls `kms:Sign`.
 
-KMS does not rotate asymmetric keys, so a rotation is an infrastructure change: publish a JWKS carrying both public keys, switch signing to the new `kid`, then drop the old one once the maximum token lifetime has passed (see **R2** and Operability).
+KMS does not rotate asymmetric keys, so we rotate them ourselves as an automated action: create a new key, publish a JWKS carrying both public keys, switch signing to the new `kid`, then drop the old one once the maximum token lifetime has passed (see **R2** and Operability).
 
 Rotation is also the only way to invalidate a token already minted. The 15-minute cap is applied by the issuing route, not by the verifier, so anyone able to call `kms:Sign` directly can mint a token with any expiry they choose. Revoking that permission stops further signing but does nothing to a token already signed; removing the key from the published JWKS is what makes it unverifiable.
 
@@ -225,14 +225,15 @@ This is the main downside compared to the AWS-native alternative, which kept Sea
 - **What limits it**: issued tokens keep working for their remaining lifetime, because validation touches only CloudFront and S3. Clients cache the token until shortly before expiry, so an outage shorter than the ~15-minute token lifetime is largely invisible to users already logged in. A user logging in for the first time during the outage is blocked.
 - **What does not limit it**: nothing restores new logins while the Platform API is down. The `system:admin` certificate remains as break-glass for Red Hat, not for customers.
 - **Required follow-up**: cluster login must become a named objective in the Platform API SLO, with its own availability target and error budget. The login route should be isolated from heavier cluster-management traffic so that load or a failure elsewhere in the API does not take logins down with it. **Owner: Platform API / SRE. This must be agreed before the feature reaches production.**
+- **Mitigation available**: the token endpoint can be split out of the Platform API without changing the rest of the design, either as a separate deployment that changes far less often than the Platform API, or as a Lambda behind the same API Gateway route. Either way a Platform API rollout or incident no longer takes logins down, and only the token endpoint holds `kms:Sign`. Longer term, once OCPSTRAT-2375 lands, customers can add their own identity provider alongside AWS IAM, giving them a login path that does not depend on the Platform API (see **R3**).
 - **Escape hatch**: if the agreed SLO cannot be met, the AWS-native STS design (alternative 3) remains implementable and keeps us out of the login path, at the cost of the console path, the customer opt-in, and any control over who may authenticate.
 
 ### R2: Seaplane takes on custody of keys that grant cluster access
 
 - **Exposure**: we become an identity provider. We own the signing keys that mint cluster credentials, and with them key generation, rotation, revocation, access logging and incident response for key compromise.
 - **What limits it**: private keys never leave AWS KMS, so there is no key material in Platform API memory, on disk, or in backups. Every `Sign` call is recorded in CloudTrail, giving an independent record of every token minted.
-- **What does not limit it**: KMS asymmetric keys have **no automatic rotation**. Rotation is a procedure we must build and run. Until it exists and is tested, key rotation is a manual runbook.
-- **Required follow-up**: rotation must be implemented and rehearsed, not merely documented. A compromised-key playbook is needed, covering how a key is retired and how every token signed by it is invalidated. **Owner: this team, with Security review.**
+- **What does not limit it**: KMS does not rotate asymmetric keys itself.
+- **Required follow-up**: rotation is automated in the platform, on a regular schedule and on demand. A planned rotation overlaps the old and new keys and is invisible to users; a compromised key is rotated out immediately, which invalidates every token it signed.
 
 ### R3: OCPSTRAT-2375 is an unscheduled external dependency
 
