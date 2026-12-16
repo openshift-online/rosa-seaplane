@@ -69,7 +69,7 @@ module "management_cluster" {
   cluster_id   = var.management_id
 
   # Optional cluster configuration
-  cluster_version = "1.34"
+  cluster_version = "1.35"
 }
 ```
 
@@ -89,7 +89,7 @@ module "regional_cluster" {
 | Name                          | Description                                                                     | Type           | Default                                               | Required |
 | ----------------------------- | ------------------------------------------------------------------------------- | -------------- | ----------------------------------------------------- | -------- |
 | `cluster_id`                  | Deterministic cluster identifier for resource naming (e.g., `regional`, `mc01`) | `string`       | n/a                                                   | yes      |
-| `cluster_version`             | Kubernetes version                                                              | `string`       | `"1.34"`                                              | no       |
+| `cluster_version`             | Kubernetes version                                                              | `string`       | `"1.35"`                                              | no       |
 | `availability_zones`          | List of availability zones (auto-detected if empty)                             | `list(string)` | `[]`                                                  | no       |
 | `private_subnet_cidrs`        | CIDR blocks for private subnets                                                 | `list(string)` | `["10.0.0.0/18", "10.0.64.0/18", "10.0.128.0/18"]`    | no       |
 | `public_subnet_cidrs`         | CIDR blocks for public subnets                                                  | `list(string)` | `["10.0.192.0/22", "10.0.196.0/22", "10.0.200.0/22"]` | no       |
