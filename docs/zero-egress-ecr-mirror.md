@@ -136,6 +136,44 @@ git.
 See `docs/operator/configuration.md` in `rosa-seaplane-api` for the full
 operator configuration reference.
 
+### Step 1b — seaplane-api: platform-api ECR mirror wiring (zero-egress create gate)
+
+The platform-api admits a `zero_egress=true` cluster create only when it has
+**platform-configured image content sources** (`ECR_MIRROR_*` or
+`SERVICE_IMAGE_CONTENT_SOURCES`); otherwise it rejects the create with
+`CLUSTERS-MGMT-VALIDATION-001`. This is the mirror the platform-api sees — it
+is independent of the operator's `ecrMirror` in Step 1 and must be enabled
+separately. The platform-api chart pinned by the seaplane-api wrapper must wire
+`app.ecrMirror` into `ECR_MIRROR_*` env vars.
+
+**Enable via config** (`config/<env>/defaults.yaml`):
+
+```yaml
+applications:
+  regional-cluster:
+    seaplane-api:
+      app:
+        ecrMirror:
+          # SSM parameters are provisioned for eph and int in rosa-seaplane-internal.
+          # ECR_MIRROR_* values are injected from SSM at bootstrap time — do not set them here.
+          enabled: true
+```
+
+```bash
+uv run scripts/render.py
+```
+
+The ApplicationSet template forwards `app.ecrMirror.*` to the seaplane-api
+chart with `registryAccount`, `registryRegion`, `repository`, and `sources`
+taken from the same SSM-backed cluster secret annotations used by the
+operator opt-in — no ECR config values live in git. Re-bootstrap (or the next
+scheduled run) picks up the annotations and rolls the platform-api pod.
+
+The vendored chart in `argocd/config/regional-cluster/seaplane-api` must stay
+on a platform-api revision whose chart wires `app.ecrMirror` into
+`ECR_MIRROR_*` env vars. Keep `Chart.sources.yaml`, `Chart.sources.sha256`,
+and `charts/platform-api-0.2.0.tgz` in sync whenever the pin changes.
+
 ### Step 2 — ecr-creds-sync: credential refresh on the MC
 
 **Enable via config** (`config/<env>/defaults.yaml`):
@@ -265,6 +303,10 @@ applications:
     seaplane-operator:
       ecrMirror:
         enabled: true # all other fields come from SSM — do not set them here
+    seaplane-api:
+      app:
+        ecrMirror:
+          enabled: true # all other fields come from SSM — do not set them here
 ```
 
 ```bash

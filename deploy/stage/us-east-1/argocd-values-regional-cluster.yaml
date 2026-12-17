@@ -22,6 +22,8 @@ seaplane-api:
   app:
     args:
       defaultClusterExpiration: 24h
+    ecrMirror:
+      enabled: false
   limits:
     maxRequestBodyBytes: 10485760
     maxRequestHeaderBytes: 16384
