@@ -254,8 +254,8 @@ resource "aws_eks_addon" "coredns" {
 }
 
 resource "aws_eks_addon" "metrics_server" {
-  cluster_name  = aws_eks_cluster.main.name
-  addon_name    = "metrics-server"
+  cluster_name = aws_eks_cluster.main.name
+  addon_name   = "metrics-server"
   # Keep on v0.8.1 while the newer addon has the aggregated OpenAPI schema bug
   # described in https://github.com/kubernetes-sigs/metrics-server/issues/1868.
   # This remains configurable through eks_addon_versions for cluster-specific testing/upgrades.
