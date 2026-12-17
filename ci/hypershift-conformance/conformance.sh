@@ -32,14 +32,14 @@ fi
 
 # openshift-tests cached per tests image, so a HostedCluster recreated with
 # another release under the same ID never runs the previous release's tests.
-tests_img="$(oc adm release info --image-for=tests "$RELEASE_IMAGE" -a "$PULL_SECRET")"
+tests_img="$(hcp_conformance_retry oc adm release info --image-for=tests "$RELEASE_IMAGE" -a "$PULL_SECRET")"
 [[ -n "$tests_img" ]] || die "cannot resolve the tests image of ${RELEASE_IMAGE}"
 tests_dir="${HCP_CONFORMANCE_BIN_DIR}/openshift-tests-$(sha256sum <<<"$tests_img" | cut -c1-16)"
 TESTS_BIN="${tests_dir}/openshift-tests"
 if [[ ! -x "$TESTS_BIN" ]]; then
     log "extracting openshift-tests from ${tests_img}"
     mkdir -p "$tests_dir"
-    oc image extract "$tests_img" --path "/usr/bin/openshift-tests:${tests_dir}" \
+    hcp_conformance_retry oc image extract "$tests_img" --path "/usr/bin/openshift-tests:${tests_dir}" \
         -a "$PULL_SECRET" --confirm >/dev/null
     chmod +x "$TESTS_BIN"
 fi
@@ -50,7 +50,7 @@ oc_dir="${HCP_CONFORMANCE_BIN_DIR}/oc-$(sha256sum <<<"$RELEASE_IMAGE" | cut -c1-
 if [[ ! -x "${oc_dir}/oc" ]]; then
     log "extracting oc from ${RELEASE_IMAGE}"
     mkdir -p "$oc_dir"
-    oc adm release extract --command=oc --to="$oc_dir" "$RELEASE_IMAGE" -a "$PULL_SECRET" >/dev/null
+    hcp_conformance_retry oc adm release extract --command=oc --to="$oc_dir" "$RELEASE_IMAGE" -a "$PULL_SECRET" >/dev/null
     ln -sf oc "${oc_dir}/kubectl"
 fi
 export PATH="${oc_dir}:${PATH}"

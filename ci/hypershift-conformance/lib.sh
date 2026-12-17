@@ -23,6 +23,9 @@
 #   HCP_CONFORMANCE_{MC,HCP,CONTROL,RC}_PROFILE  AWS profiles for the MC, hcp (customer),
 #                         control and RC accounts (default rrp-mc, rrp-customer,
 #                         rrp-central, rrp-rc: the names ephemeral-env.sh and Prow use)
+#   HCP_CONFORMANCE_RETRY_ATTEMPTS / HCP_CONFORMANCE_RETRY_DELAY  attempts (default 3) and
+#                         initial delay in seconds (default 20, doubled after each failure)
+#                         for registry pulls (see hcp_conformance_retry)
 
 set -euo pipefail
 
@@ -36,6 +39,29 @@ hcp_conformance_require_tools() {
     local t
     for t in "$@"; do
         command -v "$t" >/dev/null 2>&1 || die "required tool not found: $t"
+    done
+}
+
+# Run a command, retrying failures such as registry or CDN timeouts on image pulls
+# (e.g. quay.io "TLS handshake timeout"). Up to HCP_CONFORMANCE_RETRY_ATTEMPTS attempts,
+# waiting HCP_CONFORMANCE_RETRY_DELAY seconds before the first retry and doubling the
+# wait after each one. Output is the command's own; only log lines go to stderr, so it
+# is safe inside $(...). Returns the last exit code.
+hcp_conformance_retry() {
+    local attempts="${HCP_CONFORMANCE_RETRY_ATTEMPTS:-3}" delay="${HCP_CONFORMANCE_RETRY_DELAY:-20}"
+    local n=1 rc
+    while :; do
+        rc=0
+        "$@" || rc=$?
+        (( rc == 0 )) && return 0
+        if (( n >= attempts )); then
+            log "giving up after ${n} attempt(s) (exit ${rc}): $*"
+            return "$rc"
+        fi
+        log "attempt ${n}/${attempts} failed (exit ${rc}), retrying in ${delay}s: $*"
+        sleep "$delay"
+        n=$((n + 1))
+        delay=$((delay * 2))
     done
 }
 
@@ -237,7 +263,7 @@ hcp_conformance_hypershift_cli() {
     if [[ ! -x "$cli" ]]; then
         log "extracting hypershift CLI from ${img}"
         mkdir -p "$dir"
-        oc image extract "$img" --path "/usr/bin/hypershift:${dir}" \
+        hcp_conformance_retry oc image extract "$img" --path "/usr/bin/hypershift:${dir}" \
             --registry-config "$(hcp_conformance_pull_secret)" --confirm >/dev/null
         chmod +x "$cli"
     fi
