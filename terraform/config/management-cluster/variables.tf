@@ -345,4 +345,3 @@ variable "eph_prefix" {
   type        = string
   default     = ""
 }
-
