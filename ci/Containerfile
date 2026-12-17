@@ -21,8 +21,11 @@ ARG AWS_CLI_VERSION=2.34.19
 ARG PRETTIER_VERSION=3.8.1
 ARG YQ_VERSION=v4.44.3
 ARG KUBECTL_VERSION=v1.36.2
-# Same oc as terraform/modules/platform-image/Dockerfile.
-ARG OC_VERSION=4.16.0
+# oc for the CI image (image extraction, release info, must-gather). Keep the
+# major.minor of the OCP release the hypershift-conformance job tests (5.0); in Prow
+# the hc-* steps also get the payload's own oc via `cli: latest`, like the HyperShift
+# AKS/GKE jobs. Independent of terraform/modules/platform-image/Dockerfile's oc.
+ARG OC_VERSION=5.0.6
 ARG K6_VERSION=0.55.0
 ARG PROMETHEUS_VERSION=3.4.1
 ARG LEAKTK_VERSION=0.3.3

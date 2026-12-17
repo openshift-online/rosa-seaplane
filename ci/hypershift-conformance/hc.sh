@@ -17,6 +17,8 @@
 #   HCP_CONFORMANCE_NODE_COUNT     workers (default 3), HCP_CONFORMANCE_INSTANCE_TYPE (default m6i.xlarge)
 #   HCP_CONFORMANCE_ZONES          comma-separated zones (default <region>a)
 #   HCP_CONFORMANCE_HCP_SLOT       HCP slot for the control plane (default 01)
+#   HCP_CONFORMANCE_DESTROY_GRACE_PERIOD  how long delete waits for the HostedCluster to be
+#                                  finalized (hypershift --cluster-grace-period; default 30m)
 #
 # Flags match the seaplane-operator HostedCluster spec where the CLI has one; see
 # docs in ci/hypershift-conformance/README.md and the spike findings.
@@ -29,6 +31,9 @@ INSTANCE_TYPE="${HCP_CONFORMANCE_INSTANCE_TYPE:-m6i.xlarge}"
 ZONES="${HCP_CONFORMANCE_ZONES:-${REGION}a}"
 HCP_SLOT="${HCP_CONFORMANCE_HCP_SLOT:-01}"
 WAIT_HC="${HCP_CONFORMANCE_HC_WAIT_SECONDS:-3600}"
+# The CLI default (10m) is too short when the guest's load balancers and their network
+# interfaces are slow to release; the first Prow run timed out after exactly 10m.
+DESTROY_GRACE="${HCP_CONFORMANCE_DESTROY_GRACE_PERIOD:-30m}"
 
 BASE_DOMAIN="$(hcp_conformance_base_domain)"
 
@@ -262,7 +267,8 @@ hc_delete() {
     if $mc_ok && hc_exists; then
         hcp_conformance_hs destroy cluster aws --name "$HC_NAME" --namespace "$HC_NAMESPACE" \
             --infra-id "$HC_NAME" --region "$REGION" --base-domain "$BASE_DOMAIN" \
-            --destroy-cloud-resources || log "destroy cluster reported errors"
+            --destroy-cloud-resources --cluster-grace-period "$DESTROY_GRACE" \
+            || log "destroy cluster reported errors"
         # The object must be gone before its guest infra, OIDC issuer and zone are removed.
         ! hc_exists || die "HostedCluster ${HC_NAMESPACE}/${HC_NAME} still exists after destroy; re-run make ephemeral-hc-delete ID=${ID}"
     else
