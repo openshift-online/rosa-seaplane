@@ -12,7 +12,9 @@ esac
 
 PACKAGE_PARENT="$(dirname "${PACKAGE_DIR}")"
 mkdir -p "${PACKAGE_PARENT}"
-REQUIREMENTS_HASH="$(sha256sum "${SCRIPT_DIR}/requirements.txt" "${SCRIPT_DIR}/authorizer.py" | sha256sum | cut -d ' ' -f 1)"
+# Hash stable relative names, not the per-run CodeBuild checkout path. Include
+# the build script so packaging changes also invalidate an existing cache.
+REQUIREMENTS_HASH="$(cd "${SCRIPT_DIR}" && sha256sum requirements.txt authorizer.py package.sh | sha256sum | cut -d ' ' -f 1)"
 if [[ -f "${PACKAGE_DIR}/.requirements.sha256" ]] && [[ "$(cat "${PACKAGE_DIR}/.requirements.sha256")" == "${REQUIREMENTS_HASH}" ]]; then
   exit 0
 fi
@@ -23,6 +25,7 @@ trap 'rm -rf "${BUILD_DIR}"' EXIT
 python3 -m pip install \
   --quiet \
   --disable-pip-version-check \
+  --no-compile \
   --only-binary=:all: \
   --platform manylinux2014_x86_64 \
   --python-version 3.12 \
@@ -32,6 +35,11 @@ python3 -m pip install \
   -r "${SCRIPT_DIR}/requirements.txt" >&2
 cp "${SCRIPT_DIR}/authorizer.py" "${BUILD_DIR}/authorizer.py"
 printf '%s\n' "${REQUIREMENTS_HASH}" > "${BUILD_DIR}/.requirements.sha256"
+# ZIP metadata must not depend on checkout/install times or the runner's umask.
+# Lambda needs readable files and traversable directories, not executable files.
+find "${BUILD_DIR}" -type f -exec chmod 0644 {} +
+find "${BUILD_DIR}" -type d -exec chmod 0755 {} +
+TZ=UTC find "${BUILD_DIR}" -exec touch -t 198001010000.00 {} +
 rm -rf "${PACKAGE_DIR}"
 mv "${BUILD_DIR}" "${PACKAGE_DIR}"
 trap - EXIT

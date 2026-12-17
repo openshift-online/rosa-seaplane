@@ -6,6 +6,8 @@ locals {
 
   # Include every SSO resource/method/integration/authorizer input in the
   # deployment hash so Terraform publishes a fresh API Gateway deployment.
+  # Lambda code is updated in place behind an unversioned authorizer URI;
+  # changing its package does not require a new API Gateway deployment.
   sso_deployment_config = var.enable_sso_api ? jsonencode([
     aws_api_gateway_resource.sso[0].id,
     aws_api_gateway_resource.sso[0].path_part,
@@ -39,7 +41,6 @@ locals {
     aws_api_gateway_authorizer.sso[0].authorizer_uri,
     aws_api_gateway_authorizer.sso[0].identity_source,
     aws_api_gateway_authorizer.sso[0].authorizer_result_ttl_in_seconds,
-    aws_lambda_function.sso_authorizer[0].source_code_hash,
   ]) : "disabled"
 }
 
@@ -49,6 +50,7 @@ data "archive_file" "sso_authorizer" {
   type        = "zip"
   source_dir  = data.external.sso_authorizer_package[0].result.package_dir
   output_path = local.sso_authorizer_zip
+  excludes    = [".requirements.sha256"]
 
   depends_on = [data.external.sso_authorizer_package]
 }
