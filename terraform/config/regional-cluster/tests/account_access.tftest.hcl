@@ -76,11 +76,11 @@ variables {
 run "always_provisions_workload_identity" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
 
   assert {
-    condition     = aws_eks_pod_identity_association.platform_api.role_arn == aws_iam_role.platform_api.arn && aws_iam_role.installer_jump.name == "us-east-1-test1234-installer-jump"
+    condition     = aws_eks_pod_identity_association.platform_api[0].role_arn == aws_iam_role.platform_api[0].arn && aws_iam_role.installer_jump[0].name == "us-east-1-test1234-installer-jump"
     error_message = "Every regional deployment must provision the API workload identity and installer jump role."
   }
 }
@@ -88,7 +88,7 @@ run "always_provisions_workload_identity" {
 run "isolated_two_hop_access" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
 
   variables {
@@ -98,33 +98,33 @@ run "isolated_two_hop_access" {
 
   assert {
     condition = (
-      aws_eks_pod_identity_association.platform_api.disable_session_tags &&
-      aws_eks_pod_identity_association.platform_api.namespace == "custom-api" &&
-      aws_eks_pod_identity_association.platform_api.service_account == "custom-api-sa" &&
-      jsondecode(aws_iam_role.platform_api.assume_role_policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "111111111111" &&
-      jsondecode(aws_iam_role.platform_api.assume_role_policy).Statement[0].Condition.ArnEquals["aws:SourceArn"] == module.regional_cluster.cluster_arn
+      aws_eks_pod_identity_association.platform_api[0].disable_session_tags &&
+      aws_eks_pod_identity_association.platform_api[0].namespace == "custom-api" &&
+      aws_eks_pod_identity_association.platform_api[0].service_account == "custom-api-sa" &&
+      jsondecode(aws_iam_role.platform_api[0].assume_role_policy).Statement[0].Condition.StringEquals["aws:SourceAccount"] == "111111111111" &&
+      jsondecode(aws_iam_role.platform_api[0].assume_role_policy).Statement[0].Condition.ArnEquals["aws:SourceArn"] == module.regional_cluster[0].cluster_arn
     )
     error_message = "Workload identity must restrict the source cluster/account, select the configured service account, and disable transitive tags."
   }
 
   assert {
     condition = (
-      length(jsondecode(aws_iam_role_policy.platform_api_account_access.policy).Statement) == 2 &&
-      toset(jsondecode(aws_iam_role_policy.platform_api_account_access.policy).Statement[0].Action) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]) &&
-      jsondecode(aws_iam_role_policy.platform_api_account_access.policy).Statement[0].Resource == var.account_access_table_arn &&
-      jsondecode(aws_iam_role_policy.platform_api_account_access.policy).Statement[1].Action == "sts:AssumeRole" &&
-      jsondecode(aws_iam_role_policy.platform_api_account_access.policy).Statement[1].Resource == aws_iam_role.installer_jump.arn
+      length(jsondecode(aws_iam_role_policy.platform_api_account_access[0].policy).Statement) == 2 &&
+      toset(jsondecode(aws_iam_role_policy.platform_api_account_access[0].policy).Statement[0].Action) == toset(["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]) &&
+      jsondecode(aws_iam_role_policy.platform_api_account_access[0].policy).Statement[0].Resource == var.account_access_table_arn &&
+      jsondecode(aws_iam_role_policy.platform_api_account_access[0].policy).Statement[1].Action == "sts:AssumeRole" &&
+      jsondecode(aws_iam_role_policy.platform_api_account_access[0].policy).Statement[1].Resource == aws_iam_role.installer_jump[0].arn
     )
     error_message = "Workload permissions must allow only the selected table's three operations and the exact jump role."
   }
 
   assert {
     condition = (
-      toset(jsondecode(aws_iam_role.installer_jump.assume_role_policy).Statement[0].Principal.AWS) ==
-      toset([aws_iam_role.platform_api.arn, aws_iam_role.seaplane_operator.arn]) &&
-      jsondecode(aws_iam_role.installer_jump.assume_role_policy).Statement[0].Action == "sts:AssumeRole" &&
-      jsondecode(aws_iam_role_policy.installer_jump.policy).Statement[0].Action == "sts:AssumeRole" &&
-      jsondecode(aws_iam_role_policy.installer_jump.policy).Statement[0].Condition.StringEquals["iam:ResourceTag/seaplane-access"] == "true"
+      toset(jsondecode(aws_iam_role.installer_jump[0].assume_role_policy).Statement[0].Principal.AWS) ==
+      toset([aws_iam_role.platform_api[0].arn, aws_iam_role.seaplane_operator[0].arn]) &&
+      jsondecode(aws_iam_role.installer_jump[0].assume_role_policy).Statement[0].Action == "sts:AssumeRole" &&
+      jsondecode(aws_iam_role_policy.installer_jump[0].policy).Statement[0].Action == "sts:AssumeRole" &&
+      jsondecode(aws_iam_role_policy.installer_jump[0].policy).Statement[0].Condition.StringEquals["iam:ResourceTag/seaplane-access"] == "true"
     )
     error_message = "The jump must trust the platform API and operator workload roles and assume only access-tagged customer roles."
   }
@@ -135,10 +135,10 @@ run "authz_and_account_access_share_one_workload_identity" {
 
   plan_options {
     target = [
-      aws_iam_role.platform_api,
+      aws_iam_role.platform_api[0],
       aws_iam_role_policy.platform_api_authz[0],
-      aws_iam_role_policy.platform_api_account_access,
-      aws_eks_pod_identity_association.platform_api,
+      aws_iam_role_policy.platform_api_account_access[0],
+      aws_eks_pod_identity_association.platform_api[0],
     ]
   }
 
@@ -152,11 +152,11 @@ run "authz_and_account_access_share_one_workload_identity" {
 
   assert {
     condition = (
-      aws_eks_pod_identity_association.platform_api.role_arn == aws_iam_role.platform_api.arn &&
-      aws_eks_pod_identity_association.platform_api.namespace == var.platform_api_namespace &&
-      aws_eks_pod_identity_association.platform_api.service_account == var.platform_api_service_account &&
-      aws_iam_role.platform_api.name == "${var.regional_id}-platform-api-authz" &&
-      aws_iam_role_policy.platform_api_authz[0].role == aws_iam_role.platform_api.id
+      aws_eks_pod_identity_association.platform_api[0].role_arn == aws_iam_role.platform_api[0].arn &&
+      aws_eks_pod_identity_association.platform_api[0].namespace == var.platform_api_namespace &&
+      aws_eks_pod_identity_association.platform_api[0].service_account == var.platform_api_service_account &&
+      aws_iam_role.platform_api[0].name == "${var.regional_id}-platform-api-authz" &&
+      aws_iam_role_policy.platform_api_authz[0].role == aws_iam_role.platform_api[0].id
     )
     error_message = "Authz-table and installer-account-access permissions must share the existing Platform API role and Pod Identity association."
   }
@@ -173,16 +173,16 @@ run "authz_and_account_access_share_one_workload_identity" {
 run "operator_preflight_permissions" {
   command = plan
   plan_options {
-    target = [aws_iam_role_policy.seaplane_operator_preflight, aws_iam_role.installer_jump]
+    target = [aws_iam_role_policy.seaplane_operator_preflight[0], aws_iam_role.installer_jump[0]]
   }
 
   assert {
     condition = (
-      length(jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement) == 2 &&
-      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[0].Action == ["dynamodb:GetItem"] &&
-      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[0].Resource == var.account_access_table_arn &&
-      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[1].Action == ["sts:AssumeRole"] &&
-      jsondecode(aws_iam_role_policy.seaplane_operator_preflight.policy).Statement[1].Resource == aws_iam_role.installer_jump.arn
+      length(jsondecode(aws_iam_role_policy.seaplane_operator_preflight[0].policy).Statement) == 2 &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight[0].policy).Statement[0].Action == ["dynamodb:GetItem"] &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight[0].policy).Statement[0].Resource == var.account_access_table_arn &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight[0].policy).Statement[1].Action == ["sts:AssumeRole"] &&
+      jsondecode(aws_iam_role_policy.seaplane_operator_preflight[0].policy).Statement[1].Resource == aws_iam_role.installer_jump[0].arn
     )
     error_message = "Operator preflight must read only the configured association table and assume only the configured jump role."
   }
@@ -191,7 +191,7 @@ run "operator_preflight_permissions" {
 run "standing_environment_without_ephemeral_prefix" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
 
   variables {
@@ -201,7 +201,7 @@ run "standing_environment_without_ephemeral_prefix" {
   }
 
   assert {
-    condition     = aws_iam_role.platform_api.tags.EnvironmentID == "stage" && aws_iam_role.installer_jump.tags.EnvironmentID == "stage"
+    condition     = aws_iam_role.platform_api[0].tags.EnvironmentID == "stage" && aws_iam_role.installer_jump[0].tags.EnvironmentID == "stage"
     error_message = "A standing environment must provision installer-role identities without an ephemeral prefix."
   }
 }
@@ -209,7 +209,7 @@ run "standing_environment_without_ephemeral_prefix" {
 run "reject_noncommercial_table_arn" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
 
   variables {
@@ -222,7 +222,7 @@ run "reject_noncommercial_table_arn" {
 run "reject_environment_id_longer_than_api_limit" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
 
   variables {
@@ -235,7 +235,7 @@ run "reject_environment_id_longer_than_api_limit" {
 run "reject_missing_environment_id" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
   variables { account_access_environment_id = "" }
   expect_failures = [var.account_access_environment_id]
@@ -244,7 +244,7 @@ run "reject_missing_environment_id" {
 run "reject_missing_table_arn" {
   command = plan
   plan_options {
-    target = [aws_eks_pod_identity_association.platform_api, aws_iam_role_policy.platform_api_account_access, aws_iam_role_policy.installer_jump]
+    target = [aws_eks_pod_identity_association.platform_api[0], aws_iam_role_policy.platform_api_account_access[0], aws_iam_role_policy.installer_jump[0]]
   }
   variables { account_access_table_arn = "" }
   expect_failures = [var.account_access_table_arn]

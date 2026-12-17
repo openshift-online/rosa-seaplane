@@ -24,7 +24,7 @@ variable "authz_dynamodb_deletion_protection" {
 
 # Like seaplane_db and ZOA tables: protected in production, disposable elsewhere.
 module "authz_tables" {
-  count            = var.authz_tables == null ? 0 : 1
+  count            = var.enable_regional_platform && var.authz_tables != null ? 1 : 0
   source           = "../../modules/authz-tables"
   table_names      = var.authz_tables
   enable_retention = var.authz_dynamodb_deletion_protection
@@ -40,9 +40,9 @@ locals {
 }
 
 resource "aws_iam_role_policy" "platform_api_authz" {
-  count = var.authz_tables == null ? 0 : 1
+  count = var.enable_regional_platform && var.authz_tables != null ? 1 : 0
   name  = "authz-tables"
-  role  = aws_iam_role.platform_api.id
+  role  = aws_iam_role.platform_api[0].id
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
@@ -60,9 +60,9 @@ resource "aws_iam_role_policy" "platform_api_authz" {
 # Signing permission for AWS IAM hosted-cluster login tokens. The key policy on
 # the regional login issuer denies kms:Sign to everyone but this role.
 resource "aws_iam_role_policy" "platform_api_login_signing" {
-  count = var.authz_tables == null ? 0 : 1
+  count = var.enable_regional_platform && var.authz_tables != null ? 1 : 0
   name  = "cluster-login-signing"
-  role  = aws_iam_role.platform_api.id
+  role  = aws_iam_role.platform_api[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"

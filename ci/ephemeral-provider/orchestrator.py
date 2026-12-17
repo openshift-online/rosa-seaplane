@@ -70,7 +70,8 @@ class EphemeralEnvOrchestrator:
     def __init__(self, repo: str, branch: str, creds_dir: str, region: str, eph_prefix: str,
                  override_dir: str | None = None,
                  provision_overrides: list[tuple[str, str]] | None = None,
-                 eph_branch_name: str | None = None):
+                 eph_branch_name: str | None = None,
+                 environment: str = TARGET_ENVIRONMENT):
         self.repo = repo
         self.branch = branch
         self.creds_dir = creds_dir
@@ -79,6 +80,11 @@ class EphemeralEnvOrchestrator:
         self.override_dir = Path(override_dir) if override_dir else None
         self.provision_overrides = provision_overrides or []
         self.eph_branch_name = eph_branch_name
+        # Ephemeral environment profile: config/<environment>/ -> deploy/<environment>/
+        # (ephemeral, or e.g. mc-only for CONFIG=MC_ONLY).
+        self.environment = environment
+        # From the rendered RC inputs (_read_project_names); False for mc-only.
+        self.regional_platform = True
         self.aws: AWSCredentials | None = None
         self.target_monitor: PipelineMonitor | None = None
         self.git: GitManager | None = None
@@ -245,7 +251,7 @@ class EphemeralEnvOrchestrator:
             self.git = git
             git.checkout_eph_branch(self.eph_prefix)
 
-            env_config_dir = git.work_dir / "config" / TARGET_ENVIRONMENT
+            env_config_dir = git.work_dir / "config" / self.environment
             self.region = discover_region(env_config_dir)
             log.info("Region (from ephemeral branch): %s", self.region)
 
@@ -347,7 +353,7 @@ class EphemeralEnvOrchestrator:
         git.checkout_eph_branch(self.eph_prefix)
 
         # Discover region from the ephemeral branch's config
-        env_config_dir = git.work_dir / "config" / TARGET_ENVIRONMENT
+        env_config_dir = git.work_dir / "config" / self.environment
         self.region = discover_region(env_config_dir)
         log.info("Region (from ephemeral branch): %s", self.region)
 
@@ -397,7 +403,7 @@ class EphemeralEnvOrchestrator:
                          eph_branch_name=self.eph_branch_name)
         self.git = git
         git.checkout_eph_branch(self.eph_prefix)
-        env_config_dir = git.work_dir / "config" / TARGET_ENVIRONMENT
+        env_config_dir = git.work_dir / "config" / self.environment
         self.region = discover_region(env_config_dir)
         self._setup_aws()
         self.target_monitor = PipelineMonitor(self.aws.target_session)
@@ -569,7 +575,7 @@ class EphemeralEnvOrchestrator:
         In both cases, AWS account IDs are injected into the region config from
         the runtime credentials (never from config files).
         """
-        env_config_dir = git.work_dir / "config" / TARGET_ENVIRONMENT
+        env_config_dir = git.work_dir / "config" / self.environment
 
         # Replace config with overrides if provided
         if self.override_dir and self.override_dir.exists():
@@ -679,7 +685,7 @@ class EphemeralEnvOrchestrator:
         env.update(self.aws.subprocess_env)
         env["GITHUB_REPOSITORY"] = git.fork_repo
         env["GITHUB_BRANCH"] = git.eph_branch
-        env["TARGET_ENVIRONMENT"] = TARGET_ENVIRONMENT
+        env["TARGET_ENVIRONMENT"] = self.environment
         env["NAME_PREFIX"] = git.eph_prefix
         env["ENABLE_CODEPIPELINE_PUSH_TRIGGERS"] = "true"
 
@@ -722,7 +728,7 @@ class EphemeralEnvOrchestrator:
         self.rc_project = None
         self.mc_projects = []
 
-        deploy_dir = git.work_dir / "deploy" / TARGET_ENVIRONMENT / self.region
+        deploy_dir = git.work_dir / "deploy" / self.environment / self.region
 
         # Read RC project name
         rc_config_path = deploy_dir / "pipeline-regional-cluster-inputs" / "terraform.json"
@@ -737,6 +743,7 @@ class EphemeralEnvOrchestrator:
             self.rc_project = rc_config.get("regional_id")
             if not self.rc_project:
                 raise ValueError(f"regional_id not found in {rc_config_path}")
+            self.regional_platform = rc_config.get("enable_regional_platform", True) is not False
 
         log.info("  RC project: %s", self.rc_project)
 
@@ -1275,7 +1282,11 @@ class EphemeralEnvOrchestrator:
             "cluster_endpoint",
             "vpc_id",
         ]
-        if cluster_type == "RC":
+        if cluster_type == "RC" and not self.regional_platform:
+            # No regional platform (e.g. mc-only): only the DNS + OIDC hand-off.
+            required = ["regional_hosted_zone_id", "dns_zone_operator_role_arn",
+                        "oidc_bucket_name", "oidc_cloudfront_domain"]
+        elif cluster_type == "RC":
             required.extend(["api_gateway_invoke_url", "rhobs_api_url"])
         else:
             required.extend(["oidc_bucket_name", "oidc_cloudfront_domain"])
@@ -1602,7 +1613,7 @@ class EphemeralEnvOrchestrator:
 
         env = os.environ.copy()
         env.update(self.aws.subprocess_env)
-        env["ENVIRONMENT"] = TARGET_ENVIRONMENT
+        env["ENVIRONMENT"] = self.environment
 
         log.info("Running cluster resource action: %s (%s)", action, config_path)
         subprocess.run(
@@ -1625,7 +1636,7 @@ class EphemeralEnvOrchestrator:
 
     def _delete_cluster_resources(self, git: GitManager):
         """Delete all rendered MC resources, followed by the RC resources."""
-        deploy_dir = git.work_dir / "deploy" / TARGET_ENVIRONMENT / self.region
+        deploy_dir = git.work_dir / "deploy" / self.environment / self.region
         resource_config_dir = deploy_dir / "pipeline-provisioner-inputs"
 
         for config_path in sorted(resource_config_dir.glob("management-cluster-*.json")):

@@ -84,3 +84,19 @@ variable "hcp_slot_subnet_arns" {
   type        = map(list(string))
   default     = {}
 }
+
+# =============================================================================
+# API endpoint access
+# =============================================================================
+
+variable "endpoint_public_access" {
+  description = "Expose the EKS API endpoint publicly in addition to the private endpoint. Off by default (fully private clusters); only for CI profiles that need to reach the API from outside the VPC."
+  type        = bool
+  default     = false
+}
+
+variable "public_access_cidrs" {
+  description = "CIDRs allowed to reach the public EKS API endpoint. Required (non-empty) when endpoint_public_access is true; ignored otherwise."
+  type        = list(string)
+  default     = []
+}

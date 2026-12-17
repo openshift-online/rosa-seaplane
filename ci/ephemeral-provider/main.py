@@ -135,6 +135,13 @@ def main():
              "Example: argocd/config/regional-cluster/seaplane-api/values.yaml:override.yaml",
     )
     parser.add_argument(
+        "--config",
+        default="",
+        help="Ephemeral environment profile, e.g. MC_ONLY for config/mc-only/ (management "
+             "cluster without the regional platform). Empty uses config/ephemeral/. "
+             "See ci/hypershift-conformance/README.md.",
+    )
+    parser.add_argument(
         "--save-regional-state",
         metavar="PATH",
         help="Save RC terraform outputs (JSON) to PATH after provisioning",
@@ -175,6 +182,20 @@ def main():
 
     eph_prefix = make_eph_prefix(env_id, externally_set)
     log.info("Ephemeral prefix: %s (ID: %s)", eph_prefix, env_id)
+    # Hand the prefix to later CI steps (Prow: $SHARED_DIR/eph-prefix, read by
+    # ci/hypershift-conformance/lib.sh); written before provisioning so it is there
+    # even if provisioning fails.
+    if args.save_regional_state:
+        out_dir = Path(args.save_regional_state).parent
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_dir.joinpath("eph-prefix").write_text(eph_prefix + "\n")
+
+    # Profile: CONFIG=MC_ONLY -> config/mc-only/ (lowercase, "_" -> "-").
+    environment = args.config.lower().replace("_", "-") if args.config else TARGET_ENVIRONMENT
+    workspace = Path(os.environ.get("WORKSPACE_DIR", "."))
+    if args.config and not (workspace / "config" / environment / "defaults.yaml").exists():
+        parser.error(f"--config {args.config!r}: config/{environment}/defaults.yaml not found")
+    log.info("Environment profile: %s", environment)
 
     # Discover region from config files (override dir takes precedence).
     # For teardown, region is discovered from the ephemeral branch after checkout
@@ -186,8 +207,7 @@ def main():
         if override_dir and Path(override_dir).exists():
             env_config_dir = Path(override_dir)
         else:
-            workspace = Path(os.environ.get("WORKSPACE_DIR", "."))
-            env_config_dir = workspace / "config" / TARGET_ENVIRONMENT
+            env_config_dir = workspace / "config" / environment
         region = discover_region(env_config_dir)
         log.info("Region: %s (from %s)", region, env_config_dir)
 
@@ -212,6 +232,7 @@ def main():
         override_dir=override_dir,
         provision_overrides=provision_overrides,
         eph_branch_name=args.eph_branch,
+        environment=environment,
     )
 
     try:
@@ -262,7 +283,8 @@ def main():
             log.info("")
             log.info("To tear down this environment, run:")
             log.info("")
-            log.info("    ./ci/ephemeral-provider/main.py --teardown --id %s", env_id)
+            config_arg = f" --config {args.config}" if args.config else ""
+            log.info("    ./ci/ephemeral-provider/main.py --teardown --id %s%s", env_id, config_arg)
             log.info("")
     except Exception:
         operation = (

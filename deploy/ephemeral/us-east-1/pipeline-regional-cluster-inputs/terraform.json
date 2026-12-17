@@ -65,5 +65,6 @@
   "zoa_access_trusted_assumer_role_name_suffixes": ["rosa-seaplane-zoa-operator-eph-dev", "rosa-hyperfleet-eph-dev-admin"],
   "worker_node_ami_id": "ami-021c3e6039b24a779",
   "worker_node_root_volume_size": 50,
+  "oidc_bucket_force_destroy": true,
   "management_clusters_info": [{"account_id": "ssm:///infra/us-east-1/mc01/account_id", "id": "mc01"}]
 }

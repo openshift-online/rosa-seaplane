@@ -58,6 +58,10 @@ module "management_cluster" {
   worker_node_root_volume_size = var.worker_node_root_volume_size
 
   hcp_slot_subnet_arns = module.vpc.hcp_slot_subnet_arns
+
+  # Off by default; set from config where the API must be reachable from outside the VPC.
+  endpoint_public_access = var.endpoint_public_access
+  public_access_cidrs    = var.public_access_cidrs
 }
 
 # =============================================================================
@@ -115,6 +119,7 @@ module "bastion" {
 # =============================================================================
 
 module "zoa_lambda" {
+  count  = var.enable_zoa ? 1 : 0
   source = "../../modules/zoa-lambda"
 
   cluster_id  = var.management_id
@@ -192,6 +197,8 @@ module "hypershift_oidc" {
   oidc_writer_role_arn     = var.oidc_writer_role_arn
   oidc_key_reader_role_arn = var.oidc_key_reader_role_arn
   oidc_cloudfront_domain   = var.oidc_cloudfront_domain
+
+  secret_recovery_window_in_days = var.hypershift_oidc_secret_recovery_days
 }
 
 # =============================================================================

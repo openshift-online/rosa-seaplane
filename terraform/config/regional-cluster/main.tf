@@ -165,7 +165,8 @@ locals {
   # RDS IAM authentication resource ARN for the ZOA Lambda read role.
   # Format: arn:aws:rds-db:region:account:dbuser:cluster-resource-id/username
   # Allows the zoa_aws_read role to connect as the zoa_ro role via IAM auth.
-  seaplane_db_iam_arn = "arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${module.seaplane_db.cluster_resource_id}/${local.zoa_db_reader_username}"
+  # Null without the regional platform (no seaplane-db); only used by the gated zoa_lambda.
+  seaplane_db_iam_arn = try("arn:aws:rds-db:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:dbuser:${module.seaplane_db[0].cluster_resource_id}/${local.zoa_db_reader_username}", null)
 }
 
 # =============================================================================
@@ -178,6 +179,7 @@ locals {
 # =============================================================================
 
 resource "aws_iam_role" "external_secrets_operator" {
+  count       = var.enable_regional_platform ? 1 : 0
   name        = "${var.regional_id}-external-secrets-operator"
   description = "IAM role for External Secrets Operator"
 
@@ -204,8 +206,9 @@ resource "aws_iam_role" "external_secrets_operator" {
 }
 
 resource "aws_iam_role_policy" "eso_ssm" {
-  name = "${var.regional_id}-eso-ssm"
-  role = aws_iam_role.external_secrets_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-eso-ssm"
+  role  = aws_iam_role.external_secrets_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -233,8 +236,9 @@ resource "aws_iam_role_policy" "eso_ssm" {
 }
 
 resource "aws_iam_role_policy" "eso_secretsmanager" {
-  name = "${var.regional_id}-eso-secretsmanager"
-  role = aws_iam_role.external_secrets_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-eso-secretsmanager"
+  role  = aws_iam_role.external_secrets_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -253,17 +257,18 @@ resource "aws_iam_role_policy" "eso_secretsmanager" {
           "kms:Decrypt",
           "kms:DescribeKey"
         ]
-        Resource = module.seaplane_db.kms_key_arn
+        Resource = module.seaplane_db[0].kms_key_arn
       }
     ]
   })
 }
 
 resource "aws_eks_pod_identity_association" "external_secrets_operator" {
-  cluster_name    = module.regional_cluster.cluster_name
+  count           = var.enable_regional_platform ? 1 : 0
+  cluster_name    = module.regional_cluster[0].cluster_name
   namespace       = "external-secrets"
   service_account = "external-secrets"
-  role_arn        = aws_iam_role.external_secrets_operator.arn
+  role_arn        = aws_iam_role.external_secrets_operator[0].arn
 
   tags = {
     Name      = "${var.regional_id}-external-secrets-operator-pod-identity"
@@ -278,6 +283,7 @@ resource "aws_eks_pod_identity_association" "external_secrets_operator" {
 # =============================================================================
 
 module "vpc" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/vpc"
 
   resource_name_base = var.regional_id
@@ -288,15 +294,16 @@ module "vpc" {
 # =============================================================================
 
 module "regional_cluster" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/eks-cluster"
 
   # Required variables
   cluster_id                      = var.regional_id
-  vpc_id                          = module.vpc.vpc_id
-  private_subnet_ids              = module.vpc.private_subnet_ids
-  control_plane_subnet_ids        = module.vpc.eks_control_plane_subnet_ids
-  cluster_security_group_id       = module.vpc.cluster_security_group_id
-  vpc_endpoints_security_group_id = module.vpc.vpc_endpoints_security_group_id
+  vpc_id                          = module.vpc[0].vpc_id
+  private_subnet_ids              = module.vpc[0].private_subnet_ids
+  control_plane_subnet_ids        = module.vpc[0].eks_control_plane_subnet_ids
+  cluster_security_group_id       = module.vpc[0].cluster_security_group_id
+  vpc_endpoints_security_group_id = module.vpc[0].vpc_endpoints_security_group_id
 
   worker_node_ami_id           = var.worker_node_ami_id
   worker_node_root_volume_size = var.worker_node_root_volume_size
@@ -321,21 +328,22 @@ module "regional_cluster" {
 # =============================================================================
 
 module "ecs_bootstrap" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/ecs-bootstrap"
 
-  vpc_id                        = module.vpc.vpc_id
-  private_subnets               = module.vpc.private_subnet_ids
-  eks_cluster_arn               = module.regional_cluster.cluster_arn
-  eks_cluster_name              = module.regional_cluster.cluster_name
-  eks_cluster_security_group_id = module.vpc.cluster_security_group_id
+  vpc_id                        = module.vpc[0].vpc_id
+  private_subnets               = module.vpc[0].private_subnet_ids
+  eks_cluster_arn               = module.regional_cluster[0].cluster_arn
+  eks_cluster_name              = module.regional_cluster[0].cluster_name
+  eks_cluster_security_group_id = module.vpc[0].cluster_security_group_id
   cluster_id                    = var.regional_id
   container_image               = var.container_image
 
   repository_url    = var.repository_url
   repository_branch = var.repository_branch
 
-  thanos_kms_key_arn = module.thanos_infrastructure.kms_key_arn
-  loki_kms_key_arn   = module.loki_infrastructure.kms_key_arn
+  thanos_kms_key_arn = module.thanos_infrastructure[0].kms_key_arn
+  loki_kms_key_arn   = module.loki_infrastructure[0].kms_key_arn
 
   management_clusters = var.management_clusters
 
@@ -345,7 +353,7 @@ module "ecs_bootstrap" {
   redis_endpoint             = var.enable_rate_limit_redis ? "${module.elasticache_valkey[0].endpoint}:${module.elasticache_valkey[0].port}" : ""
 
   account_access_environment_id = var.account_access_environment_id
-  installer_jump_role_arn       = aws_iam_role.installer_jump.arn
+  installer_jump_role_arn       = aws_iam_role.installer_jump[0].arn
   account_access_table_arn      = var.account_access_table_arn
   account_access_table_region   = var.account_access_table_region
 
@@ -354,9 +362,9 @@ module "ecs_bootstrap" {
   # flag is known at plan time and drives the bootstrap IAM policy's count;
   # the DSN secret ARN below is unknown until apply on a greenfield build.
   enable_zoa_db_bootstrap     = true
-  seaplane_db_dsn_secret_arn  = module.seaplane_db.dsn_secret_arn
-  seaplane_db_kms_key_arn     = module.seaplane_db.kms_key_arn
-  seaplane_db_name            = module.seaplane_db.database_name
+  seaplane_db_dsn_secret_arn  = module.seaplane_db[0].dsn_secret_arn
+  seaplane_db_kms_key_arn     = module.seaplane_db[0].kms_key_arn
+  seaplane_db_name            = module.seaplane_db[0].database_name
   seaplane_db_reader_username = local.zoa_db_reader_username
 }
 
@@ -365,14 +373,14 @@ module "ecs_bootstrap" {
 # =============================================================================
 
 module "bastion" {
-  count  = var.enable_bastion ? 1 : 0
+  count  = var.enable_regional_platform && var.enable_bastion ? 1 : 0
   source = "../../modules/bastion"
 
   cluster_id                = var.regional_id
-  cluster_name              = module.regional_cluster.cluster_name
-  cluster_security_group_id = module.vpc.cluster_security_group_id
-  vpc_id                    = module.vpc.vpc_id
-  private_subnet_ids        = module.vpc.private_subnet_ids
+  cluster_name              = module.regional_cluster[0].cluster_name
+  cluster_security_group_id = module.vpc[0].cluster_security_group_id
+  vpc_id                    = module.vpc[0].vpc_id
+  private_subnet_ids        = module.vpc[0].private_subnet_ids
   container_image           = var.container_image
 }
 
@@ -381,13 +389,14 @@ module "bastion" {
 # =============================================================================
 
 module "api_gateway" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/api-gateway"
 
-  vpc_id                 = module.vpc.vpc_id
-  private_subnet_ids     = module.vpc.private_subnet_ids
+  vpc_id                 = module.vpc[0].vpc_id
+  private_subnet_ids     = module.vpc[0].private_subnet_ids
   regional_id            = var.regional_id
-  node_security_group_id = module.regional_cluster.node_security_group_id
-  cluster_name           = module.regional_cluster.cluster_name
+  node_security_group_id = module.regional_cluster[0].node_security_group_id
+  cluster_name           = module.regional_cluster[0].cluster_name
 
   # Custom domain (e.g. api.us-east-1.int0.rosa.devshift.org)
   api_domain_name         = var.enable_api_custom_domain && var.environment_domain != null ? "api.${var.deployment_name}.${var.environment_domain}" : null
@@ -424,16 +433,16 @@ module "api_gateway" {
 # =============================================================================
 
 module "sre_ui_alb" {
-  count  = var.enable_sre_tools_gateway ? 1 : 0
+  count  = var.enable_regional_platform && var.enable_sre_tools_gateway ? 1 : 0
   source = "../../modules/sre-ui-alb"
 
   regional_id            = var.regional_id
-  vpc_id                 = module.vpc.vpc_id
-  vpc_cidr               = module.vpc.vpc_cidr
-  private_subnet_ids     = module.vpc.private_subnet_ids
-  public_subnet_ids      = module.vpc.public_subnet_ids
-  node_security_group_id = module.regional_cluster.node_security_group_id
-  cluster_name           = module.regional_cluster.cluster_name
+  vpc_id                 = module.vpc[0].vpc_id
+  vpc_cidr               = module.vpc[0].vpc_cidr
+  private_subnet_ids     = module.vpc[0].private_subnet_ids
+  public_subnet_ids      = module.vpc[0].public_subnet_ids
+  node_security_group_id = module.regional_cluster[0].node_security_group_id
+  cluster_name           = module.regional_cluster[0].cluster_name
 
   regional_hosted_zone_id = var.environment_domain != null ? aws_route53_zone.regional[0].zone_id : null
   deployment_name         = var.deployment_name
@@ -454,13 +463,14 @@ module "sre_ui_alb" {
 }
 
 module "rhobs_api_gateway" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/rhobs-api-gateway"
 
   regional_id            = var.regional_id
-  vpc_id                 = module.vpc.vpc_id
-  private_subnet_ids     = module.vpc.private_subnet_ids
-  node_security_group_id = module.regional_cluster.node_security_group_id
-  cluster_name           = module.regional_cluster.cluster_name
+  vpc_id                 = module.vpc[0].vpc_id
+  private_subnet_ids     = module.vpc[0].private_subnet_ids
+  node_security_group_id = module.regional_cluster[0].node_security_group_id
+  cluster_name           = module.regional_cluster[0].cluster_name
 
   # Method-level observability
   metrics_enabled = var.rhobs_apigw_metrics_enabled
@@ -588,6 +598,7 @@ module "dns_zone_operator" {
 # =============================================================================
 
 module "zoa" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/zoa"
 
   regional_id                  = var.regional_id
@@ -601,42 +612,43 @@ module "zoa" {
 }
 
 module "zoa_lambda" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/zoa-lambda"
 
   cluster_id  = var.regional_id
   target_type = "rc"
 
-  lambda_image_uri = module.zoa.lambda_image_uri
-  job_image_uri    = module.zoa.runner_image_uri
+  lambda_image_uri = module.zoa[0].lambda_image_uri
+  job_image_uri    = module.zoa[0].runner_image_uri
 
-  private_subnet_ids        = module.regional_cluster.private_subnet_ids
-  cluster_security_group_id = module.regional_cluster.cluster_security_group_id
+  private_subnet_ids        = module.regional_cluster[0].private_subnet_ids
+  cluster_security_group_id = module.regional_cluster[0].cluster_security_group_id
 
-  eks_cluster_endpoint = module.regional_cluster.cluster_endpoint
-  eks_cluster_ca       = module.regional_cluster.cluster_certificate_authority_data
-  eks_cluster_name     = module.regional_cluster.cluster_name
+  eks_cluster_endpoint = module.regional_cluster[0].cluster_endpoint
+  eks_cluster_ca       = module.regional_cluster[0].cluster_certificate_authority_data
+  eks_cluster_name     = module.regional_cluster[0].cluster_name
 
-  dynamodb_table_name  = module.zoa.table_name
-  audit_table_name     = module.zoa.audit_table_name
-  artifact_bucket_name = module.zoa.bucket_name
-  artifact_bucket_arn  = module.zoa.bucket_arn
-  kms_key_arn          = module.zoa.kms_key_arn
-  uploader_role_arn    = module.zoa.uploader_role_arn
+  dynamodb_table_name  = module.zoa[0].table_name
+  audit_table_name     = module.zoa[0].audit_table_name
+  artifact_bucket_name = module.zoa[0].bucket_name
+  artifact_bucket_arn  = module.zoa[0].bucket_arn
+  kms_key_arn          = module.zoa[0].kms_key_arn
+  uploader_role_arn    = module.zoa[0].uploader_role_arn
 
   seaplane_db_resource_arn = local.seaplane_db_iam_arn
   # RDS endpoint output is the hostname only; append the port so the value is
   # host:port as required by RDS IAM auth token generation (BuildAuthToken).
-  seaplane_db_endpoint = "${module.seaplane_db.endpoint}:${module.seaplane_db.port}"
-  seaplane_db_name     = module.seaplane_db.database_name
+  seaplane_db_endpoint = "${module.seaplane_db[0].endpoint}:${module.seaplane_db[0].port}"
+  seaplane_db_name     = module.seaplane_db[0].database_name
   # Connect as the dedicated read-only IAM role, not the master user.
   seaplane_db_username = local.zoa_db_reader_username
 
   # Boundary integration — use deployment_name (e.g. us-east-1-eph-xxx), not regional_id.
-  sessions_table_name   = module.zoa.sessions_table_name
-  breakglass_table_name = module.zoa.breakglass_table_name
+  sessions_table_name   = module.zoa[0].sessions_table_name
+  breakglass_table_name = module.zoa[0].breakglass_table_name
   deployment_name       = var.deployment_name
   targets_ssm_prefix    = "/zoa/targets/${var.deployment_name}"
-  vpc_id                = module.regional_cluster.vpc_id
+  vpc_id                = module.regional_cluster[0].vpc_id
   boundary_image        = var.zoa_boundary_image
 
   session_idle_timeout_seconds   = var.zoa_boundary_session_idle_timeout_seconds
@@ -651,6 +663,7 @@ module "zoa_lambda" {
 # =============================================================================
 
 module "zoa_access" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/zoa-access"
 
   providers = {
@@ -662,7 +675,7 @@ module "zoa_access" {
   depends_on = [module.zoa, module.zoa_lambda]
 
   regional_id = var.regional_id
-  image_uri   = module.zoa.lambda_image_uri
+  image_uri   = module.zoa[0].lambda_image_uri
 
   central_account_id                 = data.aws_caller_identity.central.account_id
   trusted_assumer_role_names         = var.zoa_access_trusted_assumer_role_names
@@ -670,18 +683,18 @@ module "zoa_access" {
 
   mc_account_ids = local.mc_account_ids
 
-  sessions_table_name                 = module.zoa.sessions_table_name
-  breakglass_table_name               = module.zoa.breakglass_table_name
-  audit_table_name                    = module.zoa.audit_table_name
+  sessions_table_name                 = module.zoa[0].sessions_table_name
+  breakglass_table_name               = module.zoa[0].breakglass_table_name
+  audit_table_name                    = module.zoa[0].audit_table_name
   targets_ssm_prefix                  = "/zoa/targets/${var.deployment_name}"
-  kms_key_arn                         = module.zoa.kms_key_arn
+  kms_key_arn                         = module.zoa[0].kms_key_arn
   deployment_name                     = var.deployment_name
-  boundary_ecs_cluster_arn            = module.zoa_lambda.boundary_ecs_cluster_arn
-  boundary_task_definition_arn_prefix = module.zoa_lambda.boundary_task_definition_arn_prefix
-  boundary_ecs_exec_command           = module.zoa_lambda.boundary_ecs_exec_interactive_command
-  exec_scoped_role_arn                = module.zoa_lambda.boundary_exec_scoped_role_arn
-  lambda_execution_role_arn           = module.zoa_lambda.access_lambda_role_arn
-  lambda_execution_role_name          = module.zoa_lambda.access_lambda_role_name
+  boundary_ecs_cluster_arn            = module.zoa_lambda[0].boundary_ecs_cluster_arn
+  boundary_task_definition_arn_prefix = module.zoa_lambda[0].boundary_task_definition_arn_prefix
+  boundary_ecs_exec_command           = module.zoa_lambda[0].boundary_ecs_exec_interactive_command
+  exec_scoped_role_arn                = module.zoa_lambda[0].boundary_exec_scoped_role_arn
+  lambda_execution_role_arn           = module.zoa_lambda[0].access_lambda_role_arn
+  lambda_execution_role_name          = module.zoa_lambda[0].access_lambda_role_name
 
   session_idle_timeout_seconds = var.zoa_boundary_session_idle_timeout_seconds
   session_max_duration_hours   = var.zoa_boundary_session_max_duration_hours
@@ -699,12 +712,13 @@ module "zoa_access" {
 # =============================================================================
 
 module "seaplane_db" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/seaplane-db"
 
   cluster_id         = var.regional_id
-  vpc_id             = module.vpc.vpc_id
-  private_subnet_ids = module.vpc.private_subnet_ids
-  vpc_cidr           = module.vpc.vpc_cidr
+  vpc_id             = module.vpc[0].vpc_id
+  private_subnet_ids = module.vpc[0].private_subnet_ids
+  vpc_cidr           = module.vpc[0].vpc_cidr
 
   instance_class = var.seaplane_db_instance_class
   engine_version = var.seaplane_db_engine_version
@@ -721,15 +735,15 @@ module "seaplane_db" {
 # =============================================================================
 
 module "elasticache_valkey" {
-  count  = var.enable_rate_limit_redis ? 1 : 0
+  count  = var.enable_regional_platform && var.enable_rate_limit_redis ? 1 : 0
   source = "../../modules/elasticache-valkey"
 
   cluster_id         = var.regional_id
-  vpc_id             = module.vpc.vpc_id
-  private_subnet_ids = module.vpc.private_subnet_ids
+  vpc_id             = module.vpc[0].vpc_id
+  private_subnet_ids = module.vpc[0].private_subnet_ids
 
-  eks_cluster_security_group_id         = module.vpc.cluster_security_group_id
-  eks_cluster_primary_security_group_id = module.regional_cluster.node_security_group_id
+  eks_cluster_security_group_id         = module.vpc[0].cluster_security_group_id
+  eks_cluster_primary_security_group_id = module.regional_cluster[0].node_security_group_id
 
   node_type      = var.valkey_node_type
   engine_version = var.valkey_engine_version
@@ -753,6 +767,7 @@ locals {
 }
 
 resource "aws_iam_role" "platform_api" {
+  count = var.enable_regional_platform ? 1 : 0
   # Preserve the physical role used by existing pods so its authz policy stays
   # attached during the migration to the unified workload identity.
   name = "${var.regional_id}-platform-api-authz"
@@ -768,7 +783,7 @@ resource "aws_iam_role" "platform_api" {
           "aws:SourceAccount" = data.aws_caller_identity.current.account_id
         }
         ArnEquals = {
-          "aws:SourceArn" = module.regional_cluster.cluster_arn
+          "aws:SourceArn" = module.regional_cluster[0].cluster_arn
         }
       }
     }]
@@ -778,10 +793,11 @@ resource "aws_iam_role" "platform_api" {
 }
 
 resource "aws_eks_pod_identity_association" "platform_api" {
-  cluster_name    = module.regional_cluster.cluster_name
+  count           = var.enable_regional_platform ? 1 : 0
+  cluster_name    = module.regional_cluster[0].cluster_name
   namespace       = var.platform_api_namespace
   service_account = var.platform_api_service_account
-  role_arn        = aws_iam_role.platform_api.arn
+  role_arn        = aws_iam_role.platform_api[0].arn
 
   # The role reference above orders association creation after the role.
   # Explicitly wait for both permission sets before EKS uses the association.
@@ -797,8 +813,9 @@ resource "aws_eks_pod_identity_association" "platform_api" {
 }
 
 resource "aws_iam_role_policy" "platform_api_account_access" {
-  name = "account-access"
-  role = aws_iam_role.platform_api.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "account-access"
+  role  = aws_iam_role.platform_api[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -813,13 +830,14 @@ resource "aws_iam_role_policy" "platform_api_account_access" {
         Sid      = "AssumeInstallerJumpRole"
         Effect   = "Allow"
         Action   = "sts:AssumeRole"
-        Resource = aws_iam_role.installer_jump.arn
+        Resource = aws_iam_role.installer_jump[0].arn
       },
     ]
   })
 }
 
 resource "aws_iam_role" "installer_jump" {
+  count                = var.enable_regional_platform ? 1 : 0
   name                 = "${var.deployment_name}-installer-jump"
   max_session_duration = 3600
 
@@ -827,7 +845,7 @@ resource "aws_iam_role" "installer_jump" {
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
-      Principal = { AWS = [aws_iam_role.platform_api.arn, aws_iam_role.seaplane_operator.arn] }
+      Principal = { AWS = [aws_iam_role.platform_api[0].arn, aws_iam_role.seaplane_operator[0].arn] }
       Action    = "sts:AssumeRole"
     }]
   })
@@ -836,8 +854,9 @@ resource "aws_iam_role" "installer_jump" {
 }
 
 resource "aws_iam_role_policy" "installer_jump" {
-  name = "assume-customer-installer"
-  role = aws_iam_role.installer_jump.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "assume-customer-installer"
+  role  = aws_iam_role.installer_jump[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -861,6 +880,7 @@ resource "aws_iam_role_policy" "installer_jump" {
 # =============================================================================
 
 resource "aws_iam_role" "seaplane_operator" {
+  count       = var.enable_regional_platform ? 1 : 0
   name        = "${var.regional_id}-seaplane-operator"
   description = "IAM role for seaplane-operator with DynamoDB access"
 
@@ -888,10 +908,11 @@ resource "aws_iam_role" "seaplane_operator" {
 }
 
 resource "aws_eks_pod_identity_association" "seaplane_operator" {
-  cluster_name    = module.regional_cluster.cluster_name
+  count           = var.enable_regional_platform ? 1 : 0
+  cluster_name    = module.regional_cluster[0].cluster_name
   namespace       = "seaplane"
   service_account = "seaplane-operator"
-  role_arn        = aws_iam_role.seaplane_operator.arn
+  role_arn        = aws_iam_role.seaplane_operator[0].arn
 
   # Keep EKS session tags out of the two-hop installer role chain.
   disable_session_tags = true
@@ -907,8 +928,9 @@ resource "aws_eks_pod_identity_association" "seaplane_operator" {
 
 # S3 and KMS access for OIDC infrastructure management
 resource "aws_iam_role_policy" "seaplane_operator_oidc" {
-  name = "${var.regional_id}-seaplane-operator-oidc"
-  role = aws_iam_role.seaplane_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-seaplane-operator-oidc"
+  role  = aws_iam_role.seaplane_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -945,8 +967,9 @@ resource "aws_iam_role_policy" "seaplane_operator_oidc" {
 
 # Secrets Manager access for OIDC private key storage
 resource "aws_iam_role_policy" "seaplane_operator_secrets" {
-  name = "${var.regional_id}-seaplane-operator-secrets"
-  role = aws_iam_role.seaplane_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-seaplane-operator-secrets"
+  role  = aws_iam_role.seaplane_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -969,8 +992,9 @@ resource "aws_iam_role_policy" "seaplane_operator_secrets" {
 
 # STS AssumeRole for reading customer-managed OIDC secrets (unmanaged configs)
 resource "aws_iam_role_policy" "seaplane_operator_assume_role" {
-  name = "${var.regional_id}-seaplane-operator-assume-role"
-  role = aws_iam_role.seaplane_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-seaplane-operator-assume-role"
+  role  = aws_iam_role.seaplane_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -996,8 +1020,9 @@ resource "aws_iam_role_policy" "seaplane_operator_assume_role" {
 # The operator reads the shared account association and uses the same jump-role
 # hop as the platform API to verify customer installer-role assumption.
 resource "aws_iam_role_policy" "seaplane_operator_preflight" {
-  name = "${var.regional_id}-seaplane-operator-preflight"
-  role = aws_iam_role.seaplane_operator.id
+  count = var.enable_regional_platform ? 1 : 0
+  name  = "${var.regional_id}-seaplane-operator-preflight"
+  role  = aws_iam_role.seaplane_operator[0].id
 
   policy = jsonencode({
     Version = "2012-10-17"
@@ -1012,7 +1037,7 @@ resource "aws_iam_role_policy" "seaplane_operator_preflight" {
         Sid      = "AssumeInstallerJumpRole"
         Effect   = "Allow"
         Action   = ["sts:AssumeRole"]
-        Resource = aws_iam_role.installer_jump.arn
+        Resource = aws_iam_role.installer_jump[0].arn
       },
     ]
   })
@@ -1023,8 +1048,9 @@ resource "aws_iam_role_policy" "seaplane_operator_preflight" {
 # =============================================================================
 
 module "cloudwatch_exporter" {
+  count        = var.enable_regional_platform ? 1 : 0
   source       = "../../modules/cloudwatch-exporter"
-  cluster_name = module.regional_cluster.cluster_name
+  cluster_name = module.regional_cluster[0].cluster_name
 }
 
 # =============================================================================
@@ -1035,8 +1061,9 @@ module "cloudwatch_exporter" {
 # =============================================================================
 
 module "aws_load_balancer_controller" {
+  count        = var.enable_regional_platform ? 1 : 0
   source       = "../../modules/aws-load-balancer-controller"
-  cluster_name = module.regional_cluster.cluster_name
+  cluster_name = module.regional_cluster[0].cluster_name
 }
 
 # =============================================================================
@@ -1051,17 +1078,17 @@ module "regional_oidc" {
 
   regional_id   = var.regional_id
   mc_ou_path    = var.mc_ou_path
-  force_destroy = var.environment == "ephemeral"
+  force_destroy = var.oidc_bucket_force_destroy
 }
 
 # Issuer for AWS IAM hosted-cluster login. Separate from regional_oidc above,
 # which serves the service-account issuer.
 module "regional_login_oidc" {
-  count  = var.authz_tables == null ? 0 : 1
+  count  = var.enable_regional_platform && var.authz_tables != null ? 1 : 0
   source = "../../modules/regional-login-oidc"
 
   regional_id      = var.regional_id
-  signer_role_arns = [aws_iam_role.platform_api.arn]
+  signer_role_arns = [aws_iam_role.platform_api[0].arn]
   force_destroy    = var.environment == "ephemeral"
 }
 
@@ -1070,9 +1097,10 @@ module "regional_login_oidc" {
 # =============================================================================
 
 module "grafana_cloudwatch_logs" {
+  count        = var.enable_regional_platform ? 1 : 0
   source       = "../../modules/grafana-cloudwatch-logs"
   mode         = "primary"
-  cluster_name = module.regional_cluster.cluster_name
+  cluster_name = module.regional_cluster[0].cluster_name
   regional_id  = var.regional_id
 }
 
@@ -1108,21 +1136,22 @@ module "pagerduty_service" {
 # =============================================================================
 
 module "sns_alerting" {
-  count  = var.enable_sns_alerting ? 1 : 0
+  count  = var.enable_regional_platform && var.enable_sns_alerting ? 1 : 0
   source = "../../modules/sns-alerting"
 
   regional_id      = var.regional_id
-  eks_cluster_name = module.regional_cluster.cluster_name
+  eks_cluster_name = module.regional_cluster[0].cluster_name
 }
 
 # =============================================================================
 # Thanos Infrastructure Module (Observability)
 # =============================================================================
 module "thanos_infrastructure" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/thanos-infrastructure"
 
   cluster_id       = var.regional_id
-  eks_cluster_name = module.regional_cluster.cluster_name
+  eks_cluster_name = module.regional_cluster[0].cluster_name
 
   # Optional: customize retention and namespace
   metrics_retention_days = var.thanos_metrics_retention_days
@@ -1134,10 +1163,11 @@ module "thanos_infrastructure" {
 # Loki Infrastructure Module (Observability - Logs)
 # =============================================================================
 module "loki_infrastructure" {
+  count  = var.enable_regional_platform ? 1 : 0
   source = "../../modules/loki-infrastructure"
 
   cluster_id       = var.regional_id
-  eks_cluster_name = module.regional_cluster.cluster_name
+  eks_cluster_name = module.regional_cluster[0].cluster_name
 
   logs_retention_days  = var.loki_logs_retention_days
   loki_namespace       = var.loki_namespace

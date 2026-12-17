@@ -10,6 +10,8 @@ resource "aws_secretsmanager_secret" "hypershift_config" {
   name        = "hypershift/${var.cluster_id}-config"
   description = "HyperShift OIDC configuration for the install Job"
 
+  recovery_window_in_days = var.secret_recovery_window_in_days
+
   tags = merge(
     local.common_tags,
     {

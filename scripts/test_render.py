@@ -789,6 +789,21 @@ class TestBuildContext:
         ctx = build_context(merged, "ephemeral", "us-east-1", "xg4y")
         assert ctx["regional_cluster"]["enable_write_sre_tools"] is True
 
+    def test_write_sre_tools_true_allowed_for_inheriting_ephemeral(self):
+        merged = {"regional_cluster": {"enable_write_sre_tools": True}}
+        ctx = build_context(merged, "mc-only", "us-east-1", "xg4y", ephemeral=True)
+        assert ctx["regional_cluster"]["enable_write_sre_tools"] is True
+
+    @pytest.mark.parametrize("env,ephemeral,expected", [
+        ("ephemeral", None, True),
+        ("mc-only", True, True),  # inherits ephemeral (main() passes ephemeral=True)
+        ("integration", None, False),
+    ])
+    def test_ci_only_for_ephemeral_environments(self, monkeypatch, env, ephemeral, expected):
+        monkeypatch.setenv("BUILD_ID", "prow-123")
+        ctx = build_context({}, env, "us-east-1", "xg4y", ephemeral=ephemeral)
+        assert ctx["ci"] is expected
+
     def test_write_sre_tools_false_allowed_for_any_environment(self):
         for env in ["integration", "production", "ephemeral"]:
             merged = {"regional_cluster": {"enable_write_sre_tools": False}}
@@ -887,6 +902,21 @@ class TestClusterTopologyValidation:
 
         with pytest.raises(ValueError, match="no account_id"):
             validate_cluster_topology(merged, ctx, mc_list, "integration", "us-east-1")
+
+    @pytest.mark.parametrize("enable_zoa,ok", [(None, False), (True, False), (False, True)])
+    def test_zoa_requires_regional_platform(self, enable_zoa, ok):
+        merged = {
+            "provision_mcs": {"mc01": {"account_id": "111"}},
+            "regional_cluster": {"enable_regional_platform": False},
+            "management_cluster_defaults": {} if enable_zoa is None else {"enable_zoa": enable_zoa},
+        }
+        ctx = build_context(merged, "integration", "us-east-1", "")
+        mc_list = build_mc_list(ctx, merged, "")
+        if ok:
+            validate_cluster_topology(merged, ctx, mc_list, "integration", "us-east-1")
+        else:
+            with pytest.raises(ValueError, match="enable_zoa must be false"):
+                validate_cluster_topology(merged, ctx, mc_list, "integration", "us-east-1")
 
 
 # =============================================================================
@@ -1958,6 +1988,77 @@ class TestMainIntegration:
         assert data["account_id"] == "111111111111"
         assert data["regional_aws_account_id"] == "999999999999"
         assert data["app_code"] == "infra"
+
+    def test_mc_only_profile_inherits_and_pipeline_inputs(self, tmp_path):
+        """config/mc-only (inherits: ephemeral) layers its flags over the ephemeral
+        defaults; the default ephemeral env carries none of the mc-only keys."""
+        deploy_dir = self._run_main(
+            tmp_path,
+            global_defaults={
+                "aws": {
+                    "account_id": "999999999999",
+                    "management_cluster_account_id": "111111111111",
+                },
+                "terraform_common": {
+                    "app_code": "infra",
+                    "service_phase": "dev",
+                    "cost_center": "000",
+                    "enable_bastion": False,
+                },
+                "regional_cluster": {
+                    "enable_regional_platform": True,
+                    "oidc_bucket_force_destroy": False,
+                },
+                "management_cluster_defaults": {
+                    "enable_zoa": True,
+                    "endpoint_public_access": False,
+                    "public_access_cidrs": [],
+                    "hypershift_oidc_secret_recovery_days": 30,
+                },
+            },
+            environments={
+                "ephemeral": {
+                    "defaults": {
+                        "regional_cluster": {"oidc_bucket_force_destroy": True},
+                        "management_cluster_defaults": {"hypershift_oidc_secret_recovery_days": 0},
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                },
+                "mc-only": {
+                    "defaults": {
+                        "inherits": "ephemeral",
+                        "regional_cluster": {"enable_regional_platform": False},
+                        "management_cluster_defaults": {
+                            "enable_zoa": False,
+                            "endpoint_public_access": True,
+                            "public_access_cidrs": ["0.0.0.0/0"],
+                        },
+                    },
+                    "regions": {"us-east-1": {"provision_mcs": {"mc01": {}}}},
+                },
+            },
+        )
+
+        def inputs(env):
+            region_dir = deploy_dir / env / "us-east-1"
+            rc = json.loads((region_dir / "pipeline-regional-cluster-inputs" / "terraform.json").read_text())
+            mc = json.loads((region_dir / "pipeline-management-cluster-mc01-inputs" / "terraform.json").read_text())
+            return rc, mc
+
+        rc, mc = inputs("mc-only")
+        assert rc["enable_regional_platform"] is False
+        assert rc["oidc_bucket_force_destroy"] is True  # inherited from ephemeral
+        assert mc["enable_zoa"] is False
+        assert mc["endpoint_public_access"] is True
+        assert mc["public_access_cidrs"] == ["0.0.0.0/0"]
+        assert mc["hypershift_oidc_secret_recovery_days"] == 0  # inherited from ephemeral
+
+        rc, mc = inputs("ephemeral")
+        assert "enable_regional_platform" not in rc
+        assert rc["oidc_bucket_force_destroy"] is True
+        for key in ("enable_zoa", "endpoint_public_access", "public_access_cidrs"):
+            assert key not in mc
+        assert mc["hypershift_oidc_secret_recovery_days"] == 0
 
     def test_mc_account_ids_added_to_regional_terraform(self, tmp_path):
         deploy_dir = self._run_main(

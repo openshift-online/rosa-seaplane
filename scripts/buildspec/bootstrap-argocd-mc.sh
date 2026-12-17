@@ -51,7 +51,9 @@ terraform -chdir="$_RC_TF_DIR" init -reconfigure \
 _RC_TIMEOUT=1800
 _RC_START=$(date +%s)
 export RHOBS_API_URL=""
-while [ -z "$RHOBS_API_URL" ]; do
+# Without the regional platform there is no RHOBS gateway, so don't wait for it.
+_REGIONAL_PLATFORM=$(parseBool '.enable_regional_platform' true "$_RC_CONFIG_FILE")
+while [ "${_REGIONAL_PLATFORM}" != "false" ] && [ -z "$RHOBS_API_URL" ]; do
     RHOBS_API_URL=$(
         AWS_ACCESS_KEY_ID=$(echo "$_rc_creds" | awk '{print $1}') \
         AWS_SECRET_ACCESS_KEY=$(echo "$_rc_creds" | awk '{print $2}') \
@@ -70,7 +72,7 @@ while [ -z "$RHOBS_API_URL" ]; do
     sleep 30
 done
 
-if [[ ! "$RHOBS_API_URL" =~ ^https:// ]]; then
+if [[ "${_REGIONAL_PLATFORM}" != "false" && ! "$RHOBS_API_URL" =~ ^https:// ]]; then
     echo "ERROR: RC rhobs_api_url is present but invalid: ${RHOBS_API_URL}" >&2
     exit 1
 fi
