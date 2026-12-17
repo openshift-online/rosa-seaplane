@@ -60,7 +60,7 @@ candidate, wait or trigger it manually (see
 [ci/README.md](../../ci/README.md#triggering-the-e2e-job-manually)):
 
 ```bash
-curl -X POST 'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/' \
+curl -X POST 'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
   -H 'Authorization: Bearer <token>' \
   -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
 ```
