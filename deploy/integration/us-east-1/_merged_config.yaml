@@ -52,6 +52,7 @@ aws:
   # @used-by aws.zoa_access_trusted_assumer_role_names _context
   zoa_access_trusted_assumer_role_names:
   - OrganizationAccountAccessRole
+  - rosa-seaplane-ci
   # The ZOA operator SAML role is provisioned by app-interface on the new
   # Hyperfleet int central (rosa-hyperfleet-int-control); RC prefixes this suffix
   # with the central account ID at apply time.

@@ -145,12 +145,12 @@ All CI scripts and the ephemeral provider use a standard set of named AWS CLI pr
 
 Not every job needs every profile. The table below shows which profiles each job type requires:
 
-| Job type              | Required profiles                 |
-| --------------------- | --------------------------------- |
-| `nightly-ephemeral`   | `rrp-central`, `rrp-rc`, `rrp-mc` |
-| `on-demand-e2e`       | `rrp-central`, `rrp-rc`, `rrp-mc` |
-| `nightly-integration` | `rrp-rc`, `rrp-customer`          |
-| `nightly-stage`       | `rrp-rc`, `rrp-customer`          |
+| Job type              | Required profiles                       |
+| --------------------- | --------------------------------------- |
+| `nightly-ephemeral`   | `rrp-central`, `rrp-rc`, `rrp-mc`       |
+| `on-demand-e2e`       | `rrp-central`, `rrp-rc`, `rrp-mc`       |
+| `nightly-integration` | `rrp-central`, `rrp-rc`, `rrp-customer` |
+| `nightly-stage`       | `rrp-central`, `rrp-rc`, `rrp-customer` |
 
 ### How profiles are loaded
 
@@ -164,13 +164,13 @@ CI jobs still use Vault-mounted credentials. These are managed in [Vault](https:
 
 Vault **path** (where you edit) and **Prow secret name** (what ci-operator mounts) differ. Each Vault entry sets `secretsync/target-name` to the Prow name; jobs reference that name in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
 
-| Prow secret (ci-operator)                  | Vault path                               | Used by                              | Key fields                                                                                                           |
-| ------------------------------------------ | ---------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| `rosa-regional-platform-ephemeral-creds`   | `rosa-regional-platform-ephemeral-creds` | `nightly-ephemeral`, `on-demand-e2e` | `aws_config` — `rrp-central`, `rrp-rc`, `rrp-mc` profiles; API/ZOA URLs come from terraform outputs during provision |
-| `rosa-regional-platform-integration-creds` | `integration-creds`                      | `nightly-integration`                | `aws_config`, `api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url`                                         |
-| `rosa-seaplane-stage-creds`                | `stage-creds`                            | `nightly-stage`                      | same keys as integration                                                                                             |
+| Prow secret (ci-operator)                  | Vault path                               | Used by                              | Key fields                                                                                                             |
+| ------------------------------------------ | ---------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `rosa-regional-platform-ephemeral-creds`   | `rosa-regional-platform-ephemeral-creds` | `nightly-ephemeral`, `on-demand-e2e` | `aws_config` — `rrp-central`, `rrp-rc`, `rrp-mc` profiles; API/ZOA URLs come from terraform outputs during provision   |
+| `rosa-regional-platform-integration-creds` | `integration-creds`                      | `nightly-integration`                | `aws_config` (`rrp-central`, `rrp-rc`, `rrp-customer`), `api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url` |
+| `rosa-seaplane-stage-creds`                | `stage-creds`                            | `nightly-stage`                      | same keys as integration                                                                                               |
 
-Each `aws_config` field contains a complete AWS CLI config file with only the profiles that job type requires. Ephemeral `rrp-central` assumes the central IAM role `ci` (not `OrganizationAccountAccessRole`); ZOA Access e2e trusts that role via `aws.zoa_access_trusted_assumer_role_names` in `config/ephemeral/defaults.yaml`. URL fields (`api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url`) are configured for integration and stage; update them after a redeploy (same process as `rhobs_api_url` in [`docs/sop/rebuild-integration.md`](../docs/sop/rebuild-integration.md)).
+Each `aws_config` field contains a complete AWS CLI config file with only the profiles that job type requires. Ephemeral, integration, and stage `rrp-central` profiles assume the central IAM role `rosa-seaplane-ci` via the `e2e` static user (Vault keys); ephemeral sets invoker trust at RC provision time via the `{% if ci %}` branch in [`config/templates/pipeline-regional-cluster-inputs/terraform.json.j2`](../config/templates/pipeline-regional-cluster-inputs/terraform.json.j2) because `config/ephemeral` is shared between eph-dev and eph-ci pools. Integration and stage list `rosa-seaplane-ci` in [`config/integration/defaults.yaml`](../config/integration/defaults.yaml) / [`config/stage/defaults.yaml`](../config/stage/defaults.yaml) so standing RC applies pick up the same trust without that hack. URL fields (`api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url`) are configured for integration and stage; update them after a redeploy (same process as `rhobs_api_url` in [`docs/sop/rebuild-integration.md`](../docs/sop/rebuild-integration.md)).
 
 ## AWS Account Cleanup (Janitor)
 
