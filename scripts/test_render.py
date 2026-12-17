@@ -3610,7 +3610,7 @@ def _regional_values(tmp_path, env, overrides=None, eph_prefix="", region="us-ea
         defaults,
         {env: {
             "defaults": deep_merge(env_defaults, overrides or {}),
-            "regions": {region: {"provision_mcs": {"mc01": {}}}},
+            "regions": {region: load_yaml(PROJECT_ROOT / "config" / env / f"{region}.yaml")},
         }},
         eph_prefix,
     )
@@ -3788,10 +3788,11 @@ class TestPlatformAPIChart:
 
 
 class TestSeaplaneOperatorChart:
-    @pytest.mark.parametrize("env_name", ["ephemeral", "integration"])
+    @pytest.mark.parametrize("env_name", ["ephemeral", "integration", "stage"])
     def test_upgrade_channel_rollout(self, tmp_path, monkeypatch, env_name):
         monkeypatch.delenv("BUILD_ID", raising=False)
         values = _regional_values(tmp_path, env_name)
+        assert values["seaplane-operator"]["upgrades"]["maxConcurrent"] == 1
         resources, _ = _helm_seaplane_operator(tmp_path, values)
         config = _resource(resources, "ConfigMap", "seaplane-operator-upgrade-catalog")
         catalog = yaml.safe_load(config["data"]["catalog.yaml"])
