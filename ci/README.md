@@ -82,27 +82,29 @@ See [Provisioning a Development Environment](../docs/development-environment.md)
 
 ### Triggering the E2E Job Manually
 
-1. Obtain an API token by visiting <https://oauth-openshift.apps.ci.l2s4.p1.openshiftapps.com/oauth/token/request>
-2. Log in with `oc login`
+If authentication or the Gangway URL stops working, use [Triggering ProwJobs via the REST](https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/) for the current cluster login and `/v1/executions` endpoint.
+
+1. Request an API token at <https://oauth-openshift.apps.master.ci.devcluster.openshift.com/oauth/token/request> and select **Red Hat Internal**.
+2. `oc login --token=<token> --server=https://api.master.ci.devcluster.openshift.com:6443`
 3. Start the job:
 
 ```bash
 # Trigger nightly-ephemeral
 curl -X POST \
     -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/' \
+    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
     -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-ephemeral", "job_execution_type": "1"}'
 
 # Trigger nightly-integration
 curl -X POST \
     -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/' \
+    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
     -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
 
 # Trigger nightly-stage
 curl -X POST \
     -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/' \
+    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
     -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage", "job_execution_type": "1"}'
 ```
 
@@ -111,7 +113,7 @@ curl -X POST \
 ```bash
 curl -X GET \
     -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.ci.l2s4.p1.openshiftapps.com/v1/executions/<id>'
+    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/<id>'
 ```
 
 Open the `job_url` from the response to watch the job in Prow.
