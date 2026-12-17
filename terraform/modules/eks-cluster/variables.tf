@@ -74,6 +74,27 @@ variable "worker_node_root_volume_size" {
   default     = 50
 }
 
+variable "eks_addon_versions" {
+  description = "Optional per-cluster overrides for managed EKS add-on versions. Supported keys: ebs_csi, pod_identity, vpc_cni, secrets_store_csi, coredns, kube_proxy, and metrics_server."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition = alltrue([
+      for name in keys(var.eks_addon_versions) : contains([
+        "ebs_csi",
+        "pod_identity",
+        "vpc_cni",
+        "secrets_store_csi",
+        "coredns",
+        "kube_proxy",
+        "metrics_server",
+      ], name)
+    ])
+    error_message = "eks_addon_versions contains an unsupported add-on key."
+  }
+}
+
 
 # =============================================================================
 # Hosted control plane (HCP) slots (management clusters only)

@@ -23,6 +23,7 @@
   "zoa_deployment_name": {{ deployment_name | tojson }},
   "worker_node_ami_id": {% if worker_node_ami %}{{ worker_node_ami.id | tojson }}{% else %}""{% endif %},
   "worker_node_root_volume_size": {{ worker_node_root_volume_size | tojson }},
+  "eks_addon_versions": {{ mc.eks_addon_versions | default({}, true) | tojson }},
   "hcp_slot_count": {{ management_cluster_defaults.hcp_slot_count | tojson }}
 {%- if eph_prefix | default('', true) %},
   "eph_prefix": {{ eph_prefix | tojson }}

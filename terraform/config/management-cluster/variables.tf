@@ -183,6 +183,12 @@ variable "worker_node_root_volume_size" {
   default     = 50
 }
 
+variable "eks_addon_versions" {
+  description = "Optional managed EKS add-on version overrides for this management cluster."
+  type        = map(string)
+  default     = {}
+}
+
 variable "hcp_slot_count" {
   description = "Number of hosted control plane (HCP) slots (isolated subnets, NACL and node role per hosted control plane), and so the most HostedClusters this MC holds. Must match the hcp-slots ArgoCD chart and the Seaplane Operator's --hcp-slot-count."
   type        = number
