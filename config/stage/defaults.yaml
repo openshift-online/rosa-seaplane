@@ -6,8 +6,10 @@ git:
   revision: 66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9
 
 aws:
+  # Prow nightly-stage assumes central rosa-seaplane-ci via rrp-central.
   zoa_access_trusted_assumer_role_names:
     - OrganizationAccountAccessRole
+    - rosa-seaplane-ci
   zoa_access_trusted_assumer_role_name_suffixes:
     - rosa-seaplane-zoa-operator-stage
 
