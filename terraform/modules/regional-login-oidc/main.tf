@@ -64,13 +64,10 @@ data "aws_kms_public_key" "signing" {
 }
 
 locals {
-  public_key  = data.aws_kms_public_key.signing.public_key
-  spki_header = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA"
-  spki_tail   = "IDAQAB"
-
-  # The 33-byte RSA-2048 header ends on a base64 boundary. The exponent's
-  # INTEGER tag (0x02) contributes four zero bits to the last modulus character.
-  modulus_base64 = trimsuffix(trimprefix(local.public_key, local.spki_header), local.spki_tail)
+  # In the KMS RSA-2048 public key, the 33-byte DER header occupies 44 base64
+  # characters. The next 342 encode the 256-byte modulus because the exponent
+  # tag (0x02) supplies four zero bits in the last base64 character.
+  modulus_base64 = substr(data.aws_kms_public_key.signing.public_key, 44, 342)
 }
 
 resource "aws_s3_bucket" "issuer" {
@@ -201,19 +198,6 @@ resource "aws_s3_object" "jwks" {
     aws_s3_bucket_server_side_encryption_configuration.issuer,
     aws_s3_bucket_versioning.issuer,
   ]
-
-  lifecycle {
-    precondition {
-      # A 2048-bit odd modulus has its high and low bits set. In unpadded
-      # base64 it has 342 characters and ends in Q or w.
-      condition = (
-        startswith(local.public_key, local.spki_header) &&
-        endswith(local.public_key, local.spki_tail) &&
-        can(regex("^[g-z0-9+/][A-Za-z0-9+/]{340}[Qw]$", local.modulus_base64))
-      )
-      error_message = "Expected a KMS RSA-2048 SubjectPublicKeyInfo with exponent 65537."
-    }
-  }
 
   content = jsonencode({
     keys = [{

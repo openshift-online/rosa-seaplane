@@ -10,7 +10,7 @@ The key policy lets account administrators manage the key but **denies `kms:Sign
 
 ## Public signing key
 
-KMS returns the public key as a base64-encoded DER SubjectPublicKeyInfo. For the RSA-2048 key used here, Terraform checks the expected header and exponent (65537), then publishes the modulus and exponent as unpadded base64url in the JWKS. An unexpected layout stops publication of the JWKS.
+Terraform derives the JWKS directly from the base64-encoded KMS public key. The extraction assumes the RSA-2048 DER layout and public exponent 65537 used by this module.
 
 ## Inputs and outputs
 
