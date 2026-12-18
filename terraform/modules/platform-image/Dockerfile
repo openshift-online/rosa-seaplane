@@ -14,9 +14,6 @@ ARG CURL_RETRY=3
 ARG CURL_RETRY_DELAY=2
 ARG CURL_MAX_TIME=300
 
-# Use the Python 3.12 virtual environment for existing python3/pip3 callers.
-ENV PATH="/opt/platform/venv/bin:${PATH}"
-
 # Install base packages
 RUN microdnf install -y \
       tar \
@@ -33,12 +30,14 @@ RUN microdnf install -y \
       bind-utils \
       shadow-utils \
       postgresql \
+      python3 \
+      python3-pip \
       python3.12 \
       python3.12-pip \
       gnupg2 \
       skopeo && \
-    python3.12 -m venv /opt/platform/venv && \
-    python3 -m pip install --no-cache-dir boto3==1.35.86 pyyaml==6.0.2 && \
+    pip3 install --no-cache-dir boto3==1.35.86 pyyaml==6.0.2 && \
+    python3.12 -m pip install --no-cache-dir boto3==1.35.86 pyyaml==6.0.2 && \
     microdnf clean all && \
     rm -rf /var/cache/yum
 
