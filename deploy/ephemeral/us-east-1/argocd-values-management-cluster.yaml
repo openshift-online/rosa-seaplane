@@ -18,7 +18,7 @@ eksNodePool:
     mirrors: []
   expireAfter: 504h
 hcpSlots:
-  count: 4
+  count: 8
   instanceFamilies:
   - m8i-flex
   - m7i-flex

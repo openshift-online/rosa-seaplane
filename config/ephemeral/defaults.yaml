@@ -118,8 +118,11 @@ management_cluster_defaults:
   # an environment ID can be reused right away.
   hypershift_oidc_secret_recovery_days: 0
   node_instance_families: ["m8i-flex", "m7i-flex"]
-  # A few HCP slots keep ephemeral provisioning fast and quota-light.
-  hcp_slot_count: 4
+  # A few HCP slots keep ephemeral provisioning fast and quota-light. Bumped
+  # from 4 to 8 so one MC has headroom for the 5 rosa-cli-* profile suites
+  # (ROSAENG-77744) that can now provision their HostedClusters concurrently
+  # in a single weekly-rosacli-basic run.
+  hcp_slot_count: 8
   # Enable the ecr-creds-sync DaemonSet on MCs to keep the ECR authorization
   # token refreshed for zero-egress dataplane image pulls.
   enable_ecr_creds_sync: true

@@ -279,7 +279,7 @@ management_cluster_defaults:
   # @doc management_cluster_defaults.hcp_slot_count Hosted control plane (HCP) slots per MC, and so the most HostedClusters an MC holds: each slot is a /22 of three /24 subnets behind its own NACL, a scoped node IAM role and a Karpenter NodePool, and holds one hosted control plane. A deleting cluster keeps its slot until its HostedCluster is gone. One /16 holds 64 slots; the default subnet quota (200 per VPC) allows about 63. Must be 1 to 99, so slot names stay two digits. Region-wide (ArgoCD values are per region), so it can't differ between the MCs of a region.
   # @used-by management_cluster_defaults.hcp_slot_count _context
   # @used-by management_cluster_defaults.hcp_slot_count pipeline-management-cluster-inputs/terraform.json.j2
-  hcp_slot_count: 4
+  hcp_slot_count: 8
   # @doc management_cluster_defaults.node_expire_after Lifetime of every MC node (platform and HCP slot NodePools) before Karpenter replaces it.
   # @used-by management_cluster_defaults.node_expire_after _context
   node_expire_after: 504h
