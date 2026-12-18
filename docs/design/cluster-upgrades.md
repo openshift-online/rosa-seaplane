@@ -1,350 +1,315 @@
 # ROSA V2 Cluster Upgrades
 
-**Last Updated Date**: 2026-12-12
+**Last updated** 2026-12-18
 
 ## Summary
 
-ROSA V2 keeps every cluster in a region continuously upgraded to a per-channel "Default Z." The Default Z is chosen from the releases Cincinnati lists, using a Z-offset for maturity and a day-offset for progressive delivery. Releases that are excluded in Cincinnati or lack passing CI are skipped. Safety comes from CI coverage sourced from the live fleet's actual active z-release spread, rather than from per-cluster CVO risk evaluation or live Cincinnati graph-edge checks.
+Customers choose an upgrade channel and manage their own node pools. Each region selects a target release (the **Default Z**) for each channel and upgrades eligible control planes as capacity becomes available.
 
 ## Context
 
-- **Problem Statement:** The fleet needs an automatic, low-touch way to keep a large, regionally-distributed set of clusters on safe, continuously-updated OCP Z/Y releases, catch regressions quickly, and give SRE controlled escape hatches, without centralized coordination across regions or per-cluster CVO-reported risk evaluation.
-- **Constraints:** This design is bounded by OCP's current delivery model — OCP ships as a single monolithic release payload, so the platform cannot patch individual components; every fix (CVE, bug, or platform issue) arrives only as a whole Z-release and only after OCP's full release cycle completes. The machinery here is therefore built around whole-payload Z/Y transitions, not component-level patching. Beyond that: each region's Channel and Upgrade controllers (introduced in this document) operate independently (Regional Independence); the platform does not evaluate CVO-reported per-cluster risk; rollout must be progressive and staggered, not instantaneous; SRE overrides must go through ZOA TAs (Zero-operator-access Trusted Actions), not direct cluster access; EOL migration must reuse the same machinery as ordinary upgrades rather than a separate path.
-- **Assumptions:** OCP's own nightly/candidate/stable release pipeline is a trustworthy signal that a Z-release has been vetted; platform-specific risk exclusions can already be declared today as regex-matched `from` entries in Cincinnati's `blocked-edges` graph-data, and the [Targeted Update Edge Blocking](https://github.com/openshift/enhancements/blob/master/enhancements/update/targeted-update-edge-blocking.md#fleet) enhancement's `Fleet`-scoped `matchingRules` (targeted OCP Q1 2027) will let those exclusions be scoped to the ROSA-HCP fleet specifically, instead of blocking every cluster on the affected version.
+OpenShift Container Platform (OCP) ships fixes in complete release images. Even a fix for one component requires a cluster upgrade. Waiting six to eight weeks to adopt a release can leave clusters exposed to known vulnerabilities.
+
+ROSA needs to deliver fixes promptly, limit how many clusters encounter a regression at once, and let site reliability engineers (SREs) intervene without direct cluster access. Each region must be able to schedule upgrades independently.
 
 ## Alternatives Considered
 
-1. **Use CVO for per-cluster edge checking:** evaluate each cluster's own CVO-reported risks and graph edges before every upgrade decision. Rejected per the rationale in the [Alternative Spec for Managed Fleet z-stream selection](https://docs.google.com/document/d/1wYr-MW_r0i_tftD9rNM0HIfuU_BcbqUghdZno6F5yYM/edit?tab=t.0) document.
-2. **Let customers select which Z to run:** expose Z-level choice directly to customers, not just channel/Y-level choice. Rejected because it fragments the fleet's active-version spread too much for CI to cover: Testing Requirements' live-fleet-sourced coverage model depends on the active spread staying narrow enough to fully test.
-3. **Let customers opt into early Z-upgrades:** give customers a lever to adopt a new Z ahead of their channel's normal day-offset. Rejected as unnecessary: the design already keeps the whole fleet upgraded to Default Z almost continuously, so there's no meaningful "early" case left to expose.
+- **Check every cluster's upgrade path at runtime.** The Cluster Version Operator (CVO) reports risks for individual clusters. The [managed fleet design notes](https://docs.google.com/document/d/1wYr-MW_r0i_tftD9rNM0HIfuU_BcbqUghdZno6F5yYM/edit?tab=t.0) explain why ROSA uses fleet-wide testing instead. Cincinnati may also lack an edge to the exact release a region selects.
+- **Let customers choose a patch release.** Every additional version in use adds a source release to the CI test matrix. Unrestricted patch selection would make it impractical to test all active versions.
+- **Let customers upgrade early.** The controller already schedules upgrades as soon as the release qualifies and capacity is available. An early opt-in would bypass the regional delay.
 
 ## Design Rationale
 
-- **Justification:** Deriving CI coverage from the live fleet (rather than live Cincinnati graph-edge checks or per-cluster CVO risk evaluation) means every version a customer could actually be on has already been proven to cross into the next target before that target is ever reached, with no runtime dependency on an external graph API.
-- **Evidence:** Querying Cincinnati's real graph data showed that cross-minor edges are anchored to whatever X.Y+1.Z was latest at the time X.Y.Z was promoted — matching OCP's own process of testing upgradability "from X.Y.Z to the latest X.Y+1.Z" at promotion time; not to whatever our channel's Z-offset and day-offset currently resolve as Default Z. A literal edge-check against Default Z would therefore be brittle; the live-fleet-sourced model avoids that dependency entirely.
-- **Comparison:** CVO-based per-cluster edge checking (alternative 1) would require the per-cluster risk evaluation this design explicitly avoids, for the reasons in the linked design notes. Customer-selectable Z (alternative 2) and early-upgrade opt-in (alternative 3) would both work against the fleet-wide CI coverage model this design depends on, for no corresponding benefit once the whole fleet is kept close to Default Z continuously.
+Cincinnati lists available releases and the upgrade paths between them. An edge across minor versions can point to the newest patch available when OCP promoted the source release. The destination a region selects today may be different.
+
+ROSA tests upgrades to the target release from versions that clusters run or have pinned in any region. This allows the Upgrade controller to schedule both patch and minor upgrades without querying Cincinnati for each path or evaluating each cluster's CVO risk report.
 
 ## Consequences
 
 ### Positive
 
-- No per-cluster CVO risk evaluation is needed; safety comes from CI coverage sourced from the live fleet instead.
-- The fleet stays close to Default Z almost continuously, so there's little practical "drift" for the design to account for.
-- SRE retains fine-grained override (pin, rollback, channel override, fleet-wide exclusion) entirely through ZOA Trusted Actions, with no direct cluster access.
-- EOL migration reuses the same channel-targeting machinery as ordinary upgrades, including the EUS multi-minor hop, rather than a separate forced-upgrade path (see End of life).
+- Regions can stagger upgrades without a central scheduler.
+- A common target per channel limits the number of versions CI must test.
+- A scheduled channel change at end of life (EOL) uses the same upgrade process as a customer request.
 
 ### Negative
 
-- The SLO breach alert's sensitivity decays over a version's lifetime as successful upgrades accumulate (see Risks); mitigated by bounding the ratio to a trailing window instead of each version's lifetime, not yet implemented.
-- Pinning a cluster is not free: every distinct pinned version is a standing entry in the CI test matrix for as long as the pin exists (see Testing Requirements).
-- Platform-specific risk exclusions are version-scoped, not fleet-scoped: an SRE-written Cincinnati `blocked-edges` entry (regex on `from`), prompted by the SLO breach alert, blocks the Z for every cluster on that version, not just ROSA-HCP. Automating that write to remove the manual SRE step is a separate seaplane-side target end state; narrowing the block to just the ROSA-HCP fleet awaits the `Fleet` condition type from the [Targeted Update Edge Blocking](https://github.com/openshift/enhancements/blob/master/enhancements/update/targeted-update-edge-blocking.md#fleet) enhancement, targeted for OCP Q1 2027.
+- Each distinct pinned release stays in the CI matrix for as long as the pin exists.
+- A Cincinnati exclusion can affect other consumers of the graph. [Platform-Owned Risks](#platform-owned-risks) describes the scope.
+- A long history of successful upgrades can hide a recent increase in failures. The [risks](#risks) section describes the limits of the alert.
 
 ## Cross-Cutting Concerns
 
-### Reliability:
+### Reliability
 
-- **Observability:** see Monitoring & Observability Requirements.
-- **Resiliency:** see the SLO breach alert in Progressive Rollout, and the Risks table for known gaps.
+An upgrade that stalls retains its slot. When all slots are occupied, new upgrades must wait. Partial failures can still spread while SRE investigates.
 
-### Security:
+### Security
 
-- All per-cluster and Cincinnati-graph SRE overrides (pin, rollback, channel override, fleet-wide exclusion) go through ZOA Trusted Actions. A separate, higher-approval TA for rollback is not implemented yet; for now, rollback relies on SRE pinning an older Z by hand through the ordinary pin TA (see SRE Controls).
-- The one exception is the `minVersion` hotfix floor (see Hotfixes), delivered through reviewed GitOps rather than a self-service ZOA TA: a floor that moves every cluster on a channel is a deliberate, auditable change that warrants PR review.
+SRE uses Zero Operator Access (ZOA) Trusted Actions to change a cluster's channel, pin a release, roll back a cluster or exclude a release in Cincinnati. Changing the hotfix floor for an entire channel requires a reviewed GitOps pull request.
 
 ## Resources
 
 - [OCP Upgrade Graph](https://access.redhat.com/labs/ocpupgradegraph/update_path)
 - [OCP Release Status](https://amd64.ocp.releases.ci.openshift.org/)
-- [Alternative Spec for Managed Fleet z-stream selection](https://docs.google.com/document/d/1wYr-MW_r0i_tftD9rNM0HIfuU_BcbqUghdZno6F5yYM/edit?tab=t.0)
-- [Cluster upgrade rules and examples](cluster-upgrades-examples.md): precise rules for the Default Z and the per-cluster upgrade lifecycle, with worked examples.
+- [Cluster upgrade rules and examples](cluster-upgrades-examples.md)
 
 ## Terminology
 
-- **Channel:** The rollout stream that declares the minor version and stability tier (e.g., stable-4.22, fast-4.23).
-- **Default Z (x.y.default-z):** The target z-stream for a given channel in a region, i.e. the region's Channel CR `.status.default`.
-- **In flight:** A cluster whose current upgrade has not yet soaked. It holds one of the region's `MAX_CONCURRENT_UPGRADES` slots.
-- **Limited Support (LS):** A support state a cluster can enter (for example when it needs customer action or runs in a configuration with reduced support guarantees). LS clusters are not exempt from automatic upgrades (see Automatic Z-upgrades).
-- **Pin:** The `seaplane.io/pin-version` label on a Cluster, set by SRE through a ZOA TA. It replaces the Default Z as the cluster's target (see SRE Controls).
-- **Platform-specific risk exclusions:** Excluding a version through Cincinnati graph data: a platform-specific risk on the version, an exclusion interval containing it, or a `blocked-edges` entry targeting it (e.g., "don't upgrade ROSA V2 to 4.22.17"). Any such entry excludes the version from the Default Z, whatever its `from` pattern. Exclusions are written by SRE, prompted by the SLO breach alert (see Progressive Rollout), with pinned versions as a manual SRE escape hatch. This mechanism is available today, but blocks the version for every consumer of the graph, not just ROSA-HCP; the [Targeted Update Edge Blocking](https://github.com/openshift/enhancements/blob/master/enhancements/update/targeted-update-edge-blocking.md#fleet) enhancement's `Fleet`-scoped condition type (targeted OCP Q1 2027) will let exclusions be scoped to the ROSA-HCP fleet specifically.
-- **Soaked:** An upgrade is soaked once the cluster has been healthy on the new release continuously for `minReadyDuration`.
+In `4.20.14`, the major version is `4`, the minor version (Y) is `20` and the patch number (Z) is `14`. A Z-stream upgrade changes the patch number. A Y+1 upgrade moves the control plane to the next minor version.
+
+- A **channel** groups releases by minor version and stability tier, such as `stable-4.20` or `fast-4.21`.
+- The **Default Z** is the release a region selects for a channel. The Channel controller records it in `.status.default` on the region's Channel custom resource (CR).
+- A **pin** is the `seaplane.io/pin-version` label on a Cluster. It selects a specific release for that cluster.
+- An upgrade is **in flight** from the time the controller assigns a target until the attempt ends. It occupies one regional upgrade slot.
+- An upgrade has **soaked** when the cluster has stayed healthy on the target release for `minReadyDuration`.
+- **Limited Support (LS)** means the cluster has reduced support guarantees, for example while it needs customer action.
 
 ## Design Principles
 
-The platform will test upgrades from any active Z to any other Z within the same minor version. Safety comes from testing, not graph edges (no edge checking for z-stream jumps).
-
-The goal is to stay close to current rather than waiting for long bake times, because extended delays (6-8 weeks) accumulate open CVEs. Safety comes from defense in depth via testing and progressive rollout, not from predicting all risks ahead of time.
-
-The platform does **not** perform per-cluster CVO risk evaluation for Z-stream upgrades. CVO-reported cluster-specific risks are not factored into the automatic upgrade decision. Instead, the platform:
-
-- Relies on CI testing to catch issues before rollout.
-- Provides exclusions and pinned versions as an escape hatch for known exceptions.
-- Will rely on the Cincinnati graph for platform-specific risk information (attached to z-releases).
+The Channel controller selects a target for each channel. The Upgrade controller decides when each cluster can start. A change to the channel's default affects future upgrades. It does not redirect an upgrade already in progress.
 
 ### Default Z
 
-The Default Z for a channel is governed by two independent offsets:
+Two settings determine when a release can become the default.
 
-- **Z-offset (stability tier):** how many patch numbers back from the newest release listed in the channel the Default Z sits, whatever that newest release's state (excluded, failed CI, or too new for the region). It measures maturity: a release has matured once newer releases exist, because the broad OCP fleet has been running it. The offset is a control the platform owns and tunes per channel: a larger offset buys more soak time at the cost of carrying known CVEs and bug fixes longer, a smaller one trades soak time for fresher fixes, and we set each channel's value wherever that trade-off balances best, revising it as real-world data warrants. The values used in this document (stable/eus at 1, latest minus one; fast at 0, the newest listed Z) are starting points.
-- **Day-offset (progressive delivery):** how many days a Z must have been listed in the channel before a region adopts it as Default Z, so a new Z doesn't land on every region at once (see Cross-Region Promotion). This is a per-region setting, unrelated to channel stability tier.
+| Setting    | Scope   | Effect                                                                                                |
+| ---------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| Z-offset   | Channel | Subtract this number from the newest listed patch number to get the upper bound for normal selection. |
+| Day-offset | Region  | Require the release to have been listed in this channel for at least this many 24-hour days.          |
 
-The Default Z is the newest release at or below the Z-offset's landing point that has passed ROSA V2 CI, is not excluded in Cincinnati, and has been listed for the day-offset; it never moves above the landing point. A `minVersion` hotfix floor can override both offsets (see Hotfixes). When no release qualifies, the channel has no Default Z: it is removed from the channels customers can select, and SRE is paged if the channel is public and clusters use it. [Rules D1–D9](cluster-upgrades-examples.md#part-1-channels-and-default-z) define every case.
+The initial Z-offset is 1 for stable and Extended Update Support (EUS) channels and 0 for fast channels. A larger offset gives a release more time in use across the OCP fleet but delays fixes. The platform can adjust the offset for each channel.
 
-For example, with Z-offset 1 and day-offset 0:
+Start with the newest listed patch, even if it is excluded, failed CI or is too new for the region. Apply the Z-offset, then search downwards from that upper bound. Choose the newest release that meets all three conditions.
 
-<!-- prettier-ignore -->
-| Releases listed in stable-4.20 | Default Z | Why |
-| --- | --- | --- |
-| 4.20.13, 4.20.14, 4.20.15 | 4.20.14 | Newest minus one |
-| 4.20.13, 4.20.14, 4.20.15 *(excluded)* | 4.20.14 | The offset still counts from 4.20.15; 4.20.14 has matured |
-| 4.20.13, 4.20.14 *(excluded)*, 4.20.15 | 4.20.13 | The offset lands on excluded 4.20.14, so it walks back, never forward |
+1. The channel lists exactly one image for the release.
+2. That image passed ROSA V2 CI and Cincinnati has no exclusion for the release.
+3. The release meets the region's day-offset in this channel.
 
-Nightly and candidate channels follow the same rules, but their releases share patch numbers. So their releases are ordered by version: nightlies by build time, candidates as ec, then rc, then GA. Their Z-offset counts releases. With a Z-offset of 0, the Default Z is the newest release that has passed ROSA V2 CI.
+For example, `stable-4.20` lists `4.20.13`, `4.20.14` and `4.20.15`. With a Z-offset of 1 and a day-offset of 0, the upper bound is `4.20.14`. Assume all three images passed CI.
+
+| Excluded release | Default Z | Reason                                                                                  |
+| ---------------- | --------- | --------------------------------------------------------------------------------------- |
+| None             | `4.20.14` | This is the newest release within the upper bound.                                      |
+| `4.20.15`        | `4.20.14` | The newest listed patch still determines the upper bound.                               |
+| `4.20.14`        | `4.20.13` | The controller searches older releases when the release at the upper bound is excluded. |
+
+Nightly and candidate releases can share a patch number. For these channels, the Z-offset counts positions in semantic version order. Nightlies sort by build time. Candidates progress from `ec` to `rc` to general availability.
+
+A [hotfix](#hotfixes) can override both offsets. If no release qualifies, the channel has no default. Customers cannot select it and the controller cannot start upgrades through it. If the release source or CI feed is unreadable, the controller retains the previous default and warns SRE. [Rules D1–D9](cluster-upgrades-examples.md#part-1-channels-and-default-z) cover these cases.
 
 ### Channels
 
-The supported channels are the channels Cincinnati lists that match a GitOps allowlist. Nightly channels come from Sippy instead, which lists only the nightlies OCP has accepted.
+Each region discovers channels from Cincinnati and accepted nightly builds from Sippy. The first GitOps allowlist entry whose regular expression matches the entire channel name supplies its settings. These include feature gates, the Z-offset, `minVersion`, required acknowledgements and EOL dates.
 
-- Each allowlist entry is a regular expression, matched against the whole channel name.
-- An entry carries the settings for the channels it matches: feature gates, Z-offset, `minVersion`, required acknowledgments and EOL dates.
-- A channel takes its settings from the first entry that matches it.
+The Channel controller keeps a CR for each matching channel, even after the channel disappears from the source or the allowlist. It records those changes separately in the `Listed` and `Allowed` conditions. If either is false, the controller disables the channel and clears its default. Existing clusters stay on the channel. The controller resumes selection when both conditions are true again.
 
-Some channels might only be accessible under feature gates.
-
-Each region keeps its own Channel CR for every supported channel, holding that region's Default Z, so the same channel can have different Default Zs in different regions. A Channel CR is never deleted. If Cincinnati (or Sippy) stops listing the channel, or no allowlist entry matches it any more, the CR records that in one of two separate conditions, and the channel becomes disabled. A disabled channel has no Default Z and isn't selectable; clusters already on it stay, and SRE is paged if clusters use it. The channel becomes enabled again when both conditions clear. [Rules G1–G4](cluster-upgrades-examples.md#channel-discovery) define every case.
+For a disabled channel or a channel without a default, the platform pages SRE if the channel is public and at least one cluster uses it, including as an intermediate step in an EUS upgrade. Otherwise it warns SRE. See [rules G1–G4](cluster-upgrades-examples.md#channel-discovery).
 
 ## Installation
 
-Every install names a channel (e.g., stable-4.21), chosen from the channels the customer can select, which the API lists. The channel must be enabled, its feature gates must be satisfied, its installs must not have closed, and it must have a Default Z. The platform installs that Default Z.
+Every create request must name a channel. The API lists the channels available to the account. A channel is selectable if it is enabled, the account has the required feature gates, the channel still accepts installs and it has a Default Z.
 
-Feature-gated controls exist for internal, non-production use only, and are never reachable by external customers. Each control is an API field with its own feature gate, granted per AWS account:
+By default, the cluster installs that release. Internal accounts in non-production environments can receive separate feature gates for these controls.
 
-- a `spec.release.image` override at install, which is an unvalidated pass-through to OCP
-- access to private channels, such as nightly and candidate channels
-- setting and changing `pin-version`, at install and afterwards. This lets internal users install an exact payload, including an untested one, and move to another by changing the pin. CI relies on it (see Testing Requirements).
-- disabling automatic upgrades, at install and afterwards. The controller then never moves the cluster to a new Default Z, but a pin change still upgrades it.
+| Control                                                   | Effect                                                                             |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| Raw image at install (`spec.hostedCluster.release.image`) | Pass the image to OCP without validation. Subsequent upgrades follow the channel.  |
+| Private channel access                                    | Allow selection of channels such as nightly and candidate.                         |
+| Pin at install or later                                   | Install or target a specific known release, including one that CI has yet to test. |
+| Disable automatic upgrades                                | Prevent new upgrades to the channel target. A pin can still trigger an upgrade.    |
 
-Customer clusters have none of these gates: their pins are set only by SRE, through a ZOA TA (see SRE Controls).
-
-A channel is required even when one of these controls supplies the release. A request that gives both a raw image and a pin is refused. [Rules N1–N4](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life) define every case.
+These controls still require a selectable channel. The API rejects a request that specifies both a raw image and a pin. Customer accounts cannot use these controls. SRE can pin customer clusters through a Trusted Action. See [rules N1–N4](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life).
 
 ## Automatic Z-upgrades
 
-The platform keeps the fleet continuously upgraded to the Default Z of each cluster's channel. The Default Z never moves a cluster to an older release. If an exclusion drops the Default Z below a cluster's release, the cluster stays where it is until the Default Z passes it or SRE pins it.
+An unpinned cluster with automatic upgrades enabled can start an upgrade when its channel target is newer than its current release and the cluster is healthy. A healthy cluster reports the expected release, is Available and is not Degraded. If poor health delays an upgrade for longer than `unhealthyUpgradeWarnAfter`, the platform warns SRE in addition to the cluster's usual health alerts.
 
-Limited Support clusters are not exempt from this. Keeping them on the Default Z like every other cluster is what keeps them inside the active-version spread CI covers (see Testing Requirements); holding one back on an old Z would both widen the CI matrix and leave it unpatched. If a specific Limited Support cluster genuinely must hold a version, that is handled through the ordinary per-cluster pin (see SRE Controls), not a blanket Limited Support exemption.
-
-Health is a separate question from support status. An automatic upgrade starts only if the cluster is healthy on the release it runs, because upgrading a broken cluster rarely fixes it and hides the original fault. A pin-driven upgrade has no health requirement, because rollbacks and fixes often target unhealthy clusters. An unhealthy cluster usually pages SRE through its own health alerts. Separately, SRE is warned when health has kept a cluster from upgrading for longer than `unhealthyUpgradeWarnAfter`, since the cluster is falling behind the spread CI covers.
+Limited Support clusters follow the same rules. Keeping them current limits their exposure to known vulnerabilities and keeps their versions within CI coverage. SRE can pin a cluster that must remain on a particular version. A pin can also start an upgrade on an unhealthy cluster, for example to recover from a failed upgrade.
 
 ### Progressive Rollout
 
-Progressive rollout is per-region: each region drives its own clusters to the Default Z independently, with no central orchestration. The platform upgrades continuously, capped by `MAX_CONCURRENT_UPGRADES` (the number of in-flight upgrades across the region). A slot is held from the moment a cluster is targeted until the upgrade soaks, an SRE pin replaces it, or the cluster's deletion is requested. No timeout frees a slot, so a broken Z that leaves clusters stuck naturally wedges the rollout instead of pouring more clusters into it. When more clusters are waiting than there are free slots, pinned clusters go first, then clusters partway through an EUS multi-minor hop, then everyone else. Within each group, the cluster that has waited longest goes first, and ties go to the lower cluster ID.
+`MAX_CONCURRENT_UPGRADES` limits the number of clusters a region can upgrade at once. The controller assigns free slots in this order.
 
-An upgrade soaks once the cluster has been healthy on the new release continuously for `minReadyDuration`; if it loses health, the clock restarts when health returns. Neither a new Default Z nor a Cincinnati exclusion moves an in-flight cluster to a different target; only an SRE pin does. [Rules L1–L10](cluster-upgrades-examples.md#part-2-upgrade-lifecycle) define the lifecycle, its conditions and its metrics.
+1. Clusters waiting for a pinned release.
+2. Clusters completing the second step of an EUS upgrade.
+3. All other eligible clusters.
 
-The controller collects upgrade outcomes and uses them as its own feedback signal. A cluster is _stuck_ if it isn't healthy on the new release within `upgradeSuccessfulTimeout` of being targeted. It is _soak-stuck_ if it loses health after that but before it soaks. Each stuck or soak-stuck cluster pages SRE.
+Within each group, the longest wait takes priority. The lower cluster ID breaks a tie.
 
-The SLO breach alert works on top of those signals:
+Once the cluster reports healthy on the target, the soak period starts. If the cluster loses health, the full period starts again when health returns. The cluster releases its slot when the upgrade soaks or someone requests cluster deletion. A new pin can replace the target and reuse the slot. A timeout, an exclusion or a change to the default never frees a slot.
 
-- When `(stuck + soak_stuck) / targeted` crosses the SLO threshold for a Z in a region, the Channel controller pages SRE. `targeted` counts the distinct clusters ever targeted at that Z.
-- Detection is regional, and there is no automatic local block: the alert never changes the Default Z.
-- For a Z that leaves clusters stuck, the rollout self-wedges, because stuck clusters hold their slots. This caps concurrent exposure at `MAX_CONCURRENT_UPGRADES` while SRE investigates.
-- For a Z that fails only partially or after soak, successful clusters free their slots and more are targeted, so exposure is bounded only by SRE response time (see Risks).
+The platform pages SRE for either failure.
 
-SRE resolves the alert in one of two ways:
+- **Stuck** means the cluster did not become healthy on the target within `upgradeSuccessfulTimeout` after the controller assigned the target.
+- **Soak-stuck** means the cluster became healthy on the target but lost health before completing the soak. The alert remains active while the cluster repeats the soak.
 
-- **A genuinely bad Z:** SRE records it as a Cincinnati exclusion (see Platform-Owned Risks). That is the only exclusion path, and it blocks the Z across all regions at once.
-- **A false positive,** such as one unhealthy management cluster: SRE fixes the underlying cause, so the alert clears.
+The Channel controller also pages SRE when `(stuck + soak_stuck) / targeted` crosses the service level objective (SLO) threshold for a release in a regional channel. The denominator counts distinct clusters ever targeted for that release. An alert alone leaves the default unchanged.
 
-Automating the breach alert to a Cincinnati graph-data write is the target end state.
+If a release causes the failures, SRE records a [Cincinnati exclusion](#platform-owned-risks). If the release is sound, SRE addresses the underlying fault, such as an unhealthy management cluster. [Rules L1–L12](cluster-upgrades-examples.md#part-2-upgrade-lifecycle) define the conditions, timing and metrics.
 
 ### Cross-Region Promotion
 
-Releases are staggered across regions through the Default Z determination itself, not through a central coordinator. Each region carries a day-offset and only treats a given Z as its Default Z once that Z has been listed in the channel for at least that many days (regions can be grouped so a first group leads and later groups follow). Because every region resolves its own Default Z independently, the fleet upgrades in a staggered fashion with no coordinator and no change to the per-region controller logic.
+Regions can adopt the same release on different days. Suppose both regions use a Z-offset of 0 and a new release passes CI and all other checks. A region with a day-offset of 0 can select it immediately. A region with a day-offset of 3 must wait until the release has been listed in that channel for three full days. Neither region waits for a signal from the other.
 
 ### Fleet Variance
 
-Clusters may differ from x.y.default-z if:
-
-- **Upgrade in progress:** Progressive rollout is mid-flight.
-- **Pinned version**: SRE has pinned a cluster or group to a specific Z (via ZOA TA). This can put a cluster ahead of x.y.default-z as well as behind it.
-- **Default Z dropped below the cluster:** an exclusion moved the Default Z below the cluster's release, possibly after the cluster finished upgrading to the excluded release. The Default Z never moves a cluster backwards.
-- **No Default Z:** the channel has no qualifying release, so no upgrades start until one appears.
+A cluster can lag behind its default while it waits for a slot, recovers its health or completes an upgrade. A pin can place it ahead of or behind the default. If an exclusion lowers the default, clusters already on a newer release keep running it until the default advances past it or SRE intervenes.
 
 ### Monitoring & Rollback
 
-- **Fleet visibility:** see Monitoring & Observability Requirements.
-- **Rollback:** HyperShift supports rollback to a previous z-stream (not y-stream), never automated. The platform doesn't restrict `pin-version` to that boundary — it isn't validated against anything, regardless of minor (see SRE Controls) — so a rollback pin that crosses minors is on the SRE to understand and accept against HyperShift's own supported behavior; ZOA TA review is the safety mechanism, not software validation. An SRE rolls a cluster back by pinning it to an older Z (see SRE Controls).
+A lower default never triggers a rollback. HyperShift supports rollback within a minor version. SRE must review the target and [pin the cluster](#sre-controls) to the older patch. The pin mechanism does not enforce the minor-version boundary.
 
 ## Y+1 Upgrade
 
-The customer changes the channel (e.g., stable-4.21 → stable-4.22). The platform does not check Cincinnati edges or run per-cluster CVO evaluation for this. CI coverage is sourced from the live fleet: candidate testing proves that every active Y-side z-release crosses into a Y+1 release before that release is promoted (see Testing Requirements), so every version a customer could be on is already proven to make the move.
+Customers request a minor upgrade by changing `.spec.channel` through the API. For example, a customer running `4.20.14` can request `stable-4.21`. If the region's default for that channel is `4.21.7`, the Upgrade controller targets `4.21.7` when the cluster is eligible.
 
-The target channel must exist and be selectable for the customer: its feature gates satisfied, its installs not closed, and a Default Z present. Beyond that, the change depends on how far it moves the cluster:
+The destination must be [selectable](#installation). The API compares the destination minor with the version the cluster is running.
 
-- **Same minor** (e.g. stable-4.21 → fast-4.21): always allowed.
-- **Next minor:** rejected only if
-  - an admin acknowledgment the target channel requires has not been provided (policy gate, not risk evaluation), or
-  - the change would create an N-3 control-plane skew: a node pool would be three or more minors behind the new control plane, or reports no version.
-- **Two minors:** only to an EUS channel (see EUS multi-minor hop).
-- **Anything else is rejected:** a lower minor, another major, or further. HyperShift supports neither Y-stream rollback nor a control plane skipping a minor.
+| Requested change                                             | Admission checks                                                                       |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Same channel                                                 | No change.                                                                             |
+| Same minor, different channel                                | No further checks.                                                                     |
+| Next minor                                                   | Require the destination's administrator acknowledgements and check node pool versions. |
+| Two minors ahead                                             | Allow only an EUS destination. Check both steps as described below.                    |
+| Earlier minor, different major or more than two minors ahead | Reject the request.                                                                    |
 
-A platform-specific risk on the new Y's releases needs no separate check: Default Z computation already skips excluded releases. Beyond that, safety comes from progressive rollout, monitoring and rollback, not from per-cluster CVO risk evaluation.
+The version skew check fails if any node pool reports no version, runs a different major version or would be three or more minors behind the control plane. A cluster with no node pools passes. SRE can use a channel override to skip the acknowledgements. All other checks still apply to that override.
 
-A channel change may be made while an upgrade is in flight. That upgrade finishes first, and the new channel applies to the next one.
+A channel change during an upgrade takes effect on the next attempt. The current attempt keeps its target. Cluster status shows the running release and the target release for each available channel. See [rules C1–C9](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life).
 
-`.spec.channel` is the same field either way:
+<a name="eus-multi-minor-hop"></a>
 
-- The customer sets it through the API, subject to the checks above.
-- SRE sets it through the channel-override ZOA TA, which skips the acknowledgment gate but no other check (see SRE Controls).
+### EUS upgrades across two minor versions
 
-Each cluster's status shows its current Z, and the channels it can move to with the target Z for each. [Rules C1–C9](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life) define every case.
+A customer moving from `eus-4.20` to `eus-4.22` sets `.spec.channel` to `eus-4.22` once. The control plane upgrades first to the Default Z of `stable-4.21` and then to the Default Z of `eus-4.22`. Workers can skip the intermediate reboot. The platform never changes node pool versions.
 
-### EUS multi-minor hop
-
-A channel change can span two minors when the target is an EUS channel (e.g. eus-4.20 → eus-4.22). EUS lets worker nodes skip the intermediate minor's reboot, but not the control plane.
-
-- `.spec.channel` is set directly to the final channel and is never rewritten.
-- The intermediate minor uses its stable channel (stable-4.21 here).
-- Admission checks the acknowledgments and the skew for both the intermediate and the final minor, and requires the intermediate channel to have a Default Z. A walk stuck on an inadmissible intermediate hop would strand the cluster.
-- The intermediate channel doesn't need to be selectable, since an EUS walk can pass through a minor whose installs have closed.
-- Once admitted, the cluster is upgraded first to the intermediate channel's Default Z, then to the final channel's. No further checks run during the walk.
+At admission, the API checks acknowledgements and node pool version skew for both minors. The intermediate stable channel must have a default, even if it has closed to new installs. It need not be selectable. The controller does not repeat the admission checks between steps.
 
 ## End of life
 
-EOL is a platform-driven channel change on a schedule, built from the same pieces. It is not in scope for EP1 and depends on customer notifications.
+Before a channel reaches end of life (EOL), the platform plans to move its clusters to the next channel in the same group. For example, `stable-4.20` moves to `stable-4.21` and `eus-4.20` moves to `eus-4.22`. This process depends on customer notifications and is outside the scope of EP1.
 
-Each Channel CR can carry two dates:
+### Schedule and notice
 
-- **`installsClosedDate`:** after this date, the channel is no longer selectable, so new installs and channel changes to it are refused. The channel keeps computing its Default Z, so existing clusters keep climbing.
-- **`eolDate`:** the minor's hard end of life.
+A channel can have two dates. From `installsClosedDate`, the API refuses new installs and requests to switch to the channel. Existing clusters continue to receive patch upgrades. `eolDate` marks the end of support for the minor version.
 
-Two GitOps settings shape the schedule:
+The platform plans to change the channel `eolFlipMargin` before EOL. It starts sending notices `eolNoticeLeadTime` before that change and retries failed deliveries. Until the customer receives the notice, the cluster has no scheduled change. To give each customer the full notice period, the platform schedules the change for the later of these two times.
 
-- `eolNoticeLeadTime`: how long before its flip a customer must be told.
-- `eolFlipMargin`: how long before `eolDate` flips are scheduled.
+- The planned time (`eolDate − eolFlipMargin`).
+- The time the customer received the notice plus `eolNoticeLeadTime`.
 
-For each cluster on the dying channel:
+For example, with a 10-day margin and 30 days' notice, the platform first sends the notice 40 days before EOL. If delivery succeeds only 25 days before EOL, the earliest change is five days after EOL. SRE receives a page because the change will miss the deadline.
 
-1. **Notice.** At `eolDate − eolFlipMargin − eolNoticeLeadTime`, the customer is sent a notice with the cluster's flip time, retried until delivered. The flip time is `eolDate − eolFlipMargin`, or the delivery time plus `eolNoticeLeadTime` if that is later, so every customer gets the full lead time even when notifications are delayed.
-2. **Flip.** From its flip time, the EOL controller sets `.spec.channel` to the same group's next channel (two minors ahead for EUS). It does so once the cluster runs the dying channel's Default Z or newer and is not mid-upgrade. The flip skips the acknowledgment gate and the node-pool-to-control-plane skew check, but runs every other channel-change check.
-3. **Hand-off.** From there the ordinary path takes over: a Y+1 upgrade, or the EUS hop.
+### What changes
 
-The platform does not upgrade node pools. The notice tells the customer what they need to do before the flip to keep their workloads stable and their workers supported, and gives them the lead time to do it themselves. The flip goes ahead either way. It still won't move a pinned cluster, and it won't bypass an exclusion or CI.
+Customers are responsible for upgrading their node pools. The notice tells them when the channel will change and which node pools they should upgrade to keep their workers supported. The channel change proceeds even if the workers still run an older version.
 
-SRE is paged when a cluster can't make it:
+At or after the scheduled time, the EOL controller can update `.spec.channel` once the cluster meets all of these conditions.
 
-- its notice is so late that its flip time falls after `eolDate`
-- at its flip time, it is pinned, the dying channel has no Default Z, or the next channel fails a check
-- it is still on the channel once `eolDate` passes
+- It is unpinned and has no upgrade in progress.
+- The retiring channel has a Default Z and the cluster runs that release or a newer one.
+- The next channel is selectable and within the allowed version range. An EUS upgrade also needs a default on the intermediate stable channel.
 
-SRE then fixes the cause:
+The EOL controller skips the administrator acknowledgement and node pool version skew checks. Release exclusions and CI requirements still apply. If the channel change is blocked, the cluster stays on its current channel, even after EOL. Once the channel changes, the Upgrade controller performs the usual one- or two-step upgrade.
 
-- fix or clear the excluded Z, or accept the risk via ZOA TA
-- remove the pin or move it forward
+For example, a node pool running `4.18` would block a customer's request to move from `stable-4.20` to `stable-4.21`. At EOL, the same cluster can move to `stable-4.21` while the node pool stays on `4.18`. See [example F8](cluster-upgrades-examples.md#end-of-life-examples).
 
-Pinned clusters are flagged earlier: once either date is set, their pin alert pages instead of staying silent. [Rules E1–E7](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life) define every case.
+### When SRE is paged
+
+- A cluster is pinned and either `installsClosedDate` or `eolDate` has been set.
+- The scheduled time falls after EOL, or the notice is still undelivered after `eolDate − eolNoticeLeadTime`.
+- At or after the scheduled time, the retiring channel has no default, the cluster is pinned or the destination fails a required check.
+- The cluster remains on the retiring channel at EOL.
+
+Before EOL, an upgrade in progress or a wait to reach the current default does not by itself trigger a page. SRE can remove or advance a pin, resolve an exclusion, or use a Trusted Action to accept the risk explicitly. See [rules E1–E7](cluster-upgrades-examples.md#part-3-installs-channel-changes-and-end-of-life).
 
 ## SRE Controls
 
-SRE can perform the following controls:
+| Action                     | Scope                                    | How to apply it                                                                                                                   |
+| -------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Exclude a release or range | All channels and regions using the graph | Use a ZOA Trusted Action to record the exclusion in Cincinnati. For example, `[4.22.14, 4.22.18)` excludes patches 14 through 17. |
+| Set a hotfix floor         | One channel in one region                | Change `minVersion` in GitOps and submit the change for review.                                                                   |
+| Override a channel         | One cluster                              | Use a Trusted Action to set `.spec.channel` without requiring customer acknowledgements.                                          |
+| Pin a release              | One cluster                              | Use a Trusted Action to set `seaplane.io/pin-version` to the current or a newer release.                                          |
+| Roll back a release        | One cluster                              | Use the same pin action to select an older patch. The proposed rollback action requiring additional approval is not implemented.  |
 
-<!-- prettier-ignore -->
-| Control | Scope | Mechanism | Use Case |
-| --- | --- | --- | --- |
-| Z-release Exclusion intervals\* <br/>(e.g. `[4.22.14, 4.22.18)`) | Fleet wide | Cincinnati Graph Data | A release fails CI, or progressive upgrades start failing |
-| Channel `minVersion` floor (channel-wide hotfix) | Every cluster on the channel, per region | GitOps (Channel CR) | A critical fix (e.g. CVE) must reach the channel's clusters faster than the normal cadence (see Hotfixes) |
-| Override the channel (forces a Y-stream change) | Cluster specific | ZOA TA | Forced upgrade (e.g. EOL) |
-| Pin (`seaplane.io/pin-version`) to a specific Z at or above the cluster's current version <br/> (SRE must remove the pin for future upgrades.) | Cluster specific | ZOA TA | The cluster must stay at a particular z-release for special reasons or due to its special configuration |
-| Pin to a specific Z below the cluster's current version (rollback) <br/> (SRE must remove the pin for future upgrades.) | Cluster specific | For now, the same pin ZOA TA, with SRE choosing the older Z by hand. A separate TA requiring additional approval is not implemented yet. | SRE determines the cluster's version must be rolled back |
+A pin takes precedence over the channel default. The controller targets the pinned release directly, even across minor versions. It does not check whether that upgrade or rollback path is supported. SRE must review the path before applying the pin.
 
-\* Note that exclusion intervals apply to all channels: a blocked z-release is unavailable for installation and as an upgrade target across every channel. A cluster already upgrading to it finishes that upgrade.
+If no channel in the region lists the pinned release with an image, the controller leaves the target unchanged and warns SRE. The internal API rejects requests for unknown pins.
 
-A pin replaces the Default Z as the cluster's target, including in the middle of an upgrade.
-
-- It isn't validated against anything; the controller applies it directly, in one step, regardless of minor. ZOA TA review is the safety mechanism.
-- A pin naming a release that no channel lists changes nothing, and SRE is warned.
-- Internal, non-production accounts can also set the pin through the API, behind a per-account feature gate (see Installation). The API rejects a pin naming an unknown release.
-- Removing the pin doesn't cancel an upgrade already under way; the cluster then follows the Default Z again.
-- Each pinned cluster raises an alert that is visible but doesn't page. It pages once the cluster's channel has `installsClosedDate` or `eolDate` set (see End of life).
-- Pins aren't free: each distinct pinned version stays in the CI matrix while the pin exists (see Testing Requirements). Keep pins rare, temporary, and consolidated on as few versions as possible.
+Remove a pin when the cluster can resume automatic upgrades. Removing it does not cancel an upgrade already in progress. Each pinned cluster raises a warning that becomes a page when the channel has an install closure date or an EOL date. Keep pins temporary and use as few distinct versions as possible to limit the number of upgrades CI must test.
 
 ## Hotfixes
 
-A hotfix is the case where a fix, typically a critical CVE or a critical bug, must reach clusters faster than the normal Default-Z cadence would deliver it. Because OCP ships as a whole release payload (see Context, Constraints), a hotfix is always a jump to a newer Z that carries the fix, never a component-level patch. There are two hotfix paths, differing only in blast radius:
+To deliver an urgent security or bug fix, select the OCP patch release that contains it. For one cluster, SRE pins the fixed release. For a channel, SRE sets `minVersion` in each affected region.
 
-- **Channel-wide hotfix (`minVersion`):** a per-region, GitOps-delivered floor on a channel's Default Z, naming the exact Z that carries the fix.
-  - When the normal Default Z is below the floor, the Default Z becomes that Z, overriding both the Z-offset and the day-offset.
-  - The floor Z must be listed in the channel and not excluded. It may be used before its CI result arrives, but never after a CI failure.
-  - If it can't be used (excluded, failed CI, not listed, or not a valid version), the Default Z stays where the offsets put it and SRE is paged.
-  - Because `minVersion` is delivered per region, SRE controls the cross-region rollout and can stagger it like any other release. The rollout is still paced by `MAX_CONCURRENT_UPGRADES`.
-  - Once the normal Default Z passes the floor, normal progression resumes.
-- **Cluster-specific hotfix (pin):** SRE pins a single cluster forward to the fixed z-release through a ZOA TA, without moving the rest of the fleet (see SRE Controls).
+If the usual default is below `minVersion` or there is no default, the controller considers the exact release named by `minVersion`. The channel must list it with exactly one image. An exclusion or failed CI run disqualifies it. A missing CI result is allowed for this release.
 
-`minVersion` is reserved for genuinely urgent fixes, not routine floor-raising. Clusters held below `minVersion` by a pin are the exception the floor does not reach: `minVersion` governs Default-Z-driven clusters, so SRE must reconcile any pinned cluster that also needs the fix through the cluster-specific path above.
+- If the release qualifies, it becomes the default immediately, regardless of either offset.
+- If the version is invalid, missing from the channel or ineligible, the controller keeps the result of normal selection, which may be no default, and pages SRE.
+- When the usual default reaches or exceeds `minVersion`, normal selection applies.
+
+SRE can stagger the change across regions. The regional concurrency limit still applies. A cluster pinned below the floor needs a separate pin change to receive the fix.
 
 ## Testing Requirements
 
-Testing is the primary validation mechanism for both Z-stream and Y-stream upgrades. The goal is not to run the full OCP conformance suite, but to validate "the glue that manages our service" works across versions. Nightly testing provides 24h feedback for early detection and fast revert requests to OCP.
-
 ### Coverage
 
-Platform must maintain automated test coverage for:
+The ROSA suite tests installation, upgrades, ingress, node creation, key management, hardware security modules and storage across OCP releases. It does not require the full OCP conformance suite.
 
-- **Installation:** Every supported z-release for all supported channels.
-- **Z-stream upgrade:** every z-release currently active in the fleet, across all regions (including pinned clusters), upgraded to its minor's Default Z (validates the "any Z to any Z" assumption using live fleet state, not a fixed version matrix).
-- **Y-stream upgrade:** every z-release currently active in the fleet for minor Y, across all regions (including pinned clusters), upgraded to Y+1's Default Z. Sourcing this from live production, rather than a static graph walk, is what lets a Y+1 channel change skip any runtime edge check (see Y+1 Upgrade): coverage already exists for every version a customer could actually be on. Every distinct version an SRE pins a cluster to is still live in production, so it adds a standing entry to this matrix for as long as the pin exists.
-- **Feature validation:** Core platform features (ingress, node creation, KMS, HSM, storage, etc.).
+CI must cover installs of every supported release in each channel. Within a minor version, the platform must be able to upgrade from any active patch to any other patch. CI tests each active patch against the default for its minor and the default for the next minor. CI queries the Platform API in every region for all releases that clusters run or have pinned, including pins that have yet to take effect.
 
-### CI Testing configurations
+### CI testing configurations
 
-1. **Nightly testing (\~24h feedback):** Platform runs automated tests against **accepted** OCP nightly builds. Breakage triggers immediate revert request to OCP (must be within 24h; OCP will revert without argument if caught early).
-   1. ROSA V2 e2e tests
-   2. Upgrade tests: every z-release currently active in the fleet (across all regions, including pinned clusters) to the nightly build.
-2. **Candidate testing:** Pre-release versions vetted before entering fast/stable channels.
-   1. ROSA V2 e2e tests
-   2. Upgrade tests: every z-release currently active in the fleet for the same minor (across all regions, including pinned clusters) to the candidate release.
-   3. Y+1 upgrade tests: every z-release currently active in the fleet for the prior minor Y (across all regions, including pinned clusters) to the candidate release, when the candidate is a Y+1 target. This is what proves Y+1 coverage before the release is ever promoted, so no cluster is ever asked to cross an untested edge.
+Each run tests a single target payload. At the start of each run, CI records the source releases and removes the target from that list. It tests a fresh install of the target and an upgrade from each source.
 
-The active z-releases come from querying the Platform API in every region. Tests drive each version transition with `pin-version`: they set it at creation to install the source Z, then change it to trigger the upgrade, so they exercise the same upgrade lifecycle and metrics as production. Each version pairing reports its own result, so one bad pairing doesn't mask the rest.
+| Target               | Upgrade sources                                                                               | When to run                                                                                                                      |
+| -------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Accepted OCP nightly | Active releases on the same minor                                                             | Run the ROSA V2 end-to-end suite on accepted builds. Request a revert from OCP within 24 hours if a regression breaks the tests. |
+| Candidate            | Active releases on the same minor, plus the previous minor when the candidate is a Y+1 target | Run the suite before promotion to fast or stable.                                                                                |
 
-CI testing will not run on fast, stable or eus channels, as the release will have been vetted through nightly and candidate testing by that point. A release's CI result for Default Z purposes is the result of that testing for its payload.
+Fast, stable and EUS channels use the result for the same payload from nightly or candidate testing. Promotion does not trigger a repeat of the suite.
 
-- A run passes only when every pairing in its matrix passed. The matrix is fixed when the run starts.
-- A payload's result is that of its most recent finished run.
-- Results never expire, but a newer result, pass or fail, always replaces an older one.
-- A run still in progress changes nothing.
+A run fails as soon as one pairing fails. It passes when all pairings pass. The most recent completed run determines the payload's result. A pending run leaves the previous result in place. Results do not expire. A payload with no completed run has no result. See [rules V1–V3](cluster-upgrades-examples.md#part-4-ci-results).
 
-[Rules V1–V3](cluster-upgrades-examples.md#part-4-ci-results) define every case.
+### Upgrade tests
 
-However, the platform will monitor the installs and upgrades on new releases, and in the case of failures or regressions, it will trigger alerts that will result in adding exclusion intervals for the affected z-releases.
+For each source and target pair, CI uses an internal test account to exercise the production upgrade process and its metrics.
 
-### Upgrade tests:
-
-- 1\. Install current z, and wait for ready
-- 2\. Deploy custom workload
-- 3\. Upgrade to new z
-- 4\. Run ROSA V2 e2e tests and verify custom workload.
+1. Pin the source release at install and wait for the cluster to become ready.
+2. Deploy a test workload.
+3. Change the pin to the target release and wait for the upgrade.
+4. Run the ROSA V2 end-to-end tests, verify the workload and report the result for this pair.
 
 ## Platform-Owned Risks
 
-Requirement: As a platform provider, we must be able to add platform-owned risk rules for z-releases to the Cincinnati graph.
+SRE can exclude a release from new installations and automatic upgrades across all channels. The Channel controller recognizes a platform-specific risk, an exclusion interval containing the version, or a Cincinnati `blocked-edges` entry targeting it. Even if the entry's `from` pattern matches only some source versions, the controller excludes the target from default selection for all sources. An exclusion does not interrupt an upgrade already in progress.
 
-- **Scope:** Platform-wide (not per-cluster). Example: "Don't install or upgrade ROSA V2 clusters to 4.22.17 on AWS due to issue X."
-- **Fallback:** Until platform-specific graph support is available, the SLO breach alert handles automatic detection and SRE records the block as a Cincinnati exclusion interval; process-driven risk reporting plus pinned versions remain a manual SRE escape hatch.
+Today, an exclusion in the shared graph can affect clusters outside ROSA HCP. The [Targeted Update Edge Blocking proposal](https://github.com/openshift/enhancements/blob/master/enhancements/update/targeted-update-edge-blocking.md#fleet) describes a `Fleet` condition for `matchingRules` that would restrict an exclusion to the ROSA HCP fleet. The design assumes an OCP target of Q1 2027 for that capability.
 
 ## Monitoring & Observability Requirements
 
-- **Fleet Z-stream distribution:** Track percentage of fleet on default-z, lag distribution by version, reasons for lag (pinned, upgrade in progress, waiting for a slot, unhealthy, stuck, soak-stuck, Default Z dropped below the cluster, no Default Z, channel disabled).
-- **Channel state:** Expose each region's Default Z, excluded versions, `minVersion`, and whether the channel is selectable, per channel.
-- **Upgrade success metrics:** Track upgrade success rate, time-to-rollout, SLO breach correlation with upgrades.
-- **Pinned z-releases:** Expose which specific z-releases are currently pinned fleet-wide, labeled by version (not just a count). CI consumes this feed directly to decide what it does and doesn't need to keep testing for a given version. The platform doesn't need its own lever or policy for "stop testing a stale pin"; that decision lives entirely on the CI side, informed by this metric.
-- **Hotfix floor compliance:** During a hotfix, track how much of the fleet is at or above the channel's `minVersion`, and time-to-full-compliance, so a CVE remediation can be reported against an SLA. This joins `seaplane_cluster_version` against `seaplane_channel_min_version`, the same way the Default Z distribution does.
+Operators need to see which clusters received a release and which ones still need attention.
+
+- **Fleet versions.** Report the percentage of clusters at their default and the distribution by version. Distinguish pins, queued or active upgrades, unhealthy clusters, stuck or interrupted upgrades, a lower or absent default, and disabled channels.
+- **Channel state.** Show each region's default, exclusions, `minVersion` and whether customers can select the channel.
+- **Upgrade outcomes.** Measure success rate and rollout duration. Correlate service level breaches with upgrades and monitor new installations and upgrades for regressions after promotion.
+- **Pins.** Report each pinned version across the fleet so CI can decide when to stop testing it.
+- **Hotfix coverage.** Join `seaplane_cluster_version` with `seaplane_channel_min_version` to measure the fraction of clusters at or above the floor. Track the time to full coverage against the remediation deadline.
 
 ## Risks
 
-<!-- prettier-ignore -->
-| Risk | Description | Mitigation |
-| --- | --- | --- |
-| Risk is declared and the z-default goes back one release (fallback z). | The fleet will now upgrade to the fallback z, which has not been the testing target since the release of the latest z. This is a narrow risk, because CI has previously tested the fallback z. | Test against latest z **and** the fallback z. Alternatively, all upgrades are stopped, tests are launched against previous-z and after success upgrades are resumed. NOTE: we will not opt to do this initially. |
-| The SLO breach alert ratio's denominator decays in sensitivity over a version's lifetime. | `targeted` counts every cluster ever targeted at the version and never decreases, while `stuck` and `soak_stuck` drop back once a cluster succeeds or soaks. As a version accumulates successful upgrades over time, the same absolute number of new failures represents a shrinking percentage, so the alert becomes progressively less likely to fire on a later bad rollout of the same version. | Bound the ratio to a trailing window instead of each version's lifetime: count distinct clusters that were stuck or soak-stuck at any point in the window (not just right now, so one that already recovered within the window still counts), divided by how many clusters were newly targeted in that same window. `targeted` is already a monotonic count, so the windowed denominator falls out of it directly; no new metric is needed. Not implemented initially, and neither is a minimum-sample floor, so a single early failure can trip the threshold. |
-| The interim exposure window between detecting a bad Z (SLO breach alert, or post-promotion monitoring) and SRE recording a Cincinnati exclusion is no longer closed automatically. | With no local exclusion latch, nothing pulls `.status.default` off a bad Z until SRE writes the Cincinnati exclusion. Self-wedging bounds exposure only for the stuck/soak-stuck failure modes the SLO ratio detects; a Z that fails partially or only after soak frees slots as clusters succeed, so the eligible fleet can keep cycling onto it during the SRE response window. | Accepted trade-off of making Cincinnati the single exclusion store. Bounded in practice by SRE paging response, and for post-soak regressions by post-promotion monitoring (see Testing Requirements). Automating the breach-to-Cincinnati write (target end state) closes the window without reintroducing a second exclusion store. |
+### An exclusion lowers the default
+
+When an older patch becomes the default again, the controller uses its previous CI result. That run may have missed versions that clusters now use. Two possible improvements are to test both the default and its fallback during each run, or to pause upgrades while CI retests the fallback.
+
+### Past successes can hide recent failures
+
+The denominator in the SLO alert grows over the lifetime of a release. The numerator falls as clusters recover. A single failure early in a rollout can trigger a page, while the same number of failures later may go undetected.
+
+One proposed change would count distinct clusters that were stuck or soak-stuck at any point in a trailing window, including those that recovered. It would divide that count by the number of clusters newly targeted in the same window, using the existing cumulative counter. The initial design has neither a time window nor a minimum sample size.
+
+### More clusters can upgrade before SRE excludes a release
+
+If every upgrade stalls, occupied slots stop the rollout. If only some clusters fail, or failures appear after the soak, healthy clusters free slots and the rollout continues. Exposure then depends on how quickly monitoring detects the problem and SRE records the exclusion in Cincinnati. The proposed automation would record the exclusion when the alert fires. Until then, SRE must do it manually.
