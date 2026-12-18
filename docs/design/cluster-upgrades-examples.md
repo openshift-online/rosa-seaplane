@@ -1,29 +1,26 @@
 # Cluster Upgrades: Rules and Examples
 
-This document makes these parts of [ROSA V2 Cluster Upgrades](cluster-upgrades.md) precise:
+The [ROSA V2 cluster upgrade design](cluster-upgrades.md) describes how the platform selects and rolls out releases. Use these rules to check a particular decision.
 
-- **Part 1:** which channels exist, and how the Channel controller computes each one's Default Z.
-- **Part 2:** what happens to one cluster from the moment it is targeted for an upgrade until that upgrade ends, and which waiting cluster goes next.
-- **Part 3:** how a cluster gets its channel at install, and how the channel changes, whether the customer requests it, SRE overrides it, or the channel reaches end of life.
-- **Part 4:** when a payload counts as having passed CI.
+1. [Which releases can a channel offer?](#part-1-channels-and-default-z)
+2. [When does a cluster upgrade, and which cluster goes next?](#part-2-upgrade-lifecycle)
+3. [Which channel can a cluster use at install, after a requested change or at end of life?](#part-3-installs-channel-changes-and-end-of-life)
+4. [Which CI result applies to a release image?](#part-4-ci-results)
+5. [Which properties must hold across the fleet?](#part-5-invariants)
 
-Each part lists the inputs and circumstances it handles, then the rules, then examples. The rules give exactly one result for every combination of inputs, and the examples show them applied. To change a behaviour, change a rule; the examples that cite the rule show what changes. The tables keep a fixed layout so that Go table-driven tests can parse them.
+Each example cites the rules that determine its outcome. When a rule changes, review the examples that cite it. The Go tests read the example tables directly, so keep their headings and column order intact.
 
-**Legend**
+**Reading the tables**
 
-- **Versions** are patch numbers in channel `stable-4.20` unless a row says otherwise: `13` means `4.20.13`.
-- **Release annotations (Part 1).** An unannotated release passed CI, is not excluded in Cincinnati, and has been listed in the channel for 30 or more days.
-  - _(excluded)_ means excluded in Cincinnati.
-  - _(CI failed)_ and _(no CI result)_ give the CI outcome.
-  - _(2 days old)_ means listed in the channel for 2 days.
-- **Channel (Part 1).** Unless a row says otherwise, the channel requires no feature gate and at least one cluster uses it.
+- Unless stated otherwise, `13` means `4.20.13` on `stable-4.20`.
+- In Part 1, assume an unannotated release passed CI, has no Cincinnati exclusion and has been listed in the channel for at least 30 days. Annotations such as _(excluded)_, _(CI failed)_, _(no CI result)_ and _(2 days old)_ override those assumptions. Age counts time listed in that channel.
+- Part 1 assumes at least one cluster uses the channel and the channel requires no feature gate, unless the row says otherwise.
 - **–** means unset. **none, blocked** means the channel has no default and customers cannot select it (D8).
-- **(page)** and **(warn)** after a result mean SRE is paged or warned. A page is urgent; a warning is not.
-- The **Rules** column names the rules that decide each row.
+- **(page)** means SRE receives an urgent alert. **(warn)** means SRE receives a non-urgent warning.
 
 ## Part 1: Channels and Default Z
 
-These rules apply to every channel. That includes nightly and candidate channels, whose releases share patch numbers; D4 orders them by version instead. Channel discovery comes at the end of this part.
+The Default Z is the release a region selects for a channel. These rules also cover nightly and candidate channels, where several releases can share a patch number (D4).
 
 ### Controls and circumstances
 
@@ -44,49 +41,41 @@ These rules apply to every channel. That includes nightly and candidate channels
 
 ### Rules
 
-**D1. Unreadable sources.** If the channel's release source (G2) or the CI results cannot be read, the default keeps its current value (none if it never had one), and SRE is warned while a source stays unreadable. The other rules apply only when both can be read.
+**D1. Unreadable sources.** If the Channel controller cannot read the release source (G2) or CI results, it keeps the current default. A channel that never had a default still has none. SRE receives a warning until both sources are readable. The remaining selection rules apply only when both sources are available.
 
-**D2. Eligible release.** A release is eligible when all of these hold:
+**D2. Eligible release.** The channel must list exactly one image for the release, CI must have passed for that image (V3), and Cincinnati must have no exclusion for the release. A missing CI result leaves the release ineligible.
 
-- It is listed in the channel with exactly one image.
-- Its CI result for that image is a pass (V3). No result is not a pass.
-- No Cincinnati exclusion names it. An exclusion names a release when it is any of these:
-  - a platform-specific risk on that release
-  - an exclusion interval containing it
-  - a `blocked-edges` entry targeting it, whatever the entry's `from` pattern
+Cincinnati excludes a release if any of the following applies.
 
-**D3. Aged release.** A release is aged when it has been listed in this channel for at least the region's day-offset, counted in days of 24 hours. Time listed in other channels does not count. With a day-offset of 0, every release is aged.
+- A platform-specific risk names the release.
+- An exclusion interval includes the release.
+- A `blocked-edges` entry targets the release, regardless of its `from` pattern.
 
-**D4. Landing point.** Take the newest release listed in the channel, whatever its state, and subtract the Z-offset from its patch number. The result is the landing point. There is no landing point if the channel lists no releases or the result is below the oldest listed patch number.
+**D3. Release age.** The region's day-offset is the minimum time a release must have been listed in this channel, in 24-hour days. A release meets the requirement at exactly that age. A day-offset of zero allows any age. Time in other channels does not count.
 
-In nightly and candidate channels, several releases share a patch number. There, releases are ordered by semantic version, which sorts nightlies by build time and candidates as ec, then rc, then GA. The landing point is the release that many places below the newest. There is none if the channel lists too few releases.
+**D4. Upper bound.** The tables call the upper bound for normal selection the “landing point”. Start with the newest listed release, even if it is ineligible, and subtract the Z-offset from its patch number. The result can fall in a gap between listed patches. If the channel is empty or the result is below the oldest listed patch, no release qualifies for normal selection.
 
-**D5. Normal candidate.** The normal candidate is the newest listed release at or below the landing point that is both eligible and aged. There is no normal candidate if there is no landing point or no such release. Releases above the landing point are never normal candidates.
+Nightly and candidate channels can list multiple releases with the same patch number. Sort them by semantic version, which orders nightlies by build time and candidates from ec through rc to GA. Count back from the newest release by the Z-offset, one position per listed release. If the offset exceeds the number of earlier releases, no release qualifies for normal selection.
 
-**D6. Floor not needed.** If `minVersion` is unset, or the normal candidate is at or above it, the default is the normal candidate, or none if there is no normal candidate.
+**D5. Normal candidate.** Select the newest listed release at or below the upper bound that meets D2 and D3. If none qualifies, there is no normal candidate.
 
-**D7. Hotfix floor.** Otherwise `minVersion` is set and the normal candidate is below it or missing. The floor release is the listed release whose version equals `minVersion`. It is usable when all of these hold:
+**D6. Normal selection.** If `minVersion` is unset, use the normal candidate as the default or apply D8 if there is no candidate.
 
-- It is listed with exactly one image.
-- No exclusion names it.
-- Its CI result is a pass or missing. A failed result makes it unusable.
+If `minVersion` is set, use the normal candidate only if it meets or exceeds `minVersion`. If it falls below `minVersion` or is missing, apply D7.
 
-Then:
+**D7. Hotfix floor.** Check the exact release named by `minVersion`. Use that release as the default regardless of either offset if it meets all three conditions.
 
-- If the floor release is usable, it is the default, whatever the Z-offset and day-offset.
-- If not, the default is the normal candidate (none if there is none), and SRE is paged while the floor cannot be met. A `minVersion` that is not a valid version, or that names a release the channel does not list, cannot be met.
+- The channel lists exactly one image for the release.
+- No Cincinnati exclusion applies.
+- CI passed for the image or has no result. A failed result disqualifies it.
 
-**D8. No default.** When the result is none:
+If the floor cannot be met, use the normal candidate, or apply D8 if there is none. Page SRE until the floor can be met. Invalid versions and versions absent from the channel also trigger this fallback.
 
-- `.status.default` is cleared, and the channel's `Selectable` condition is set to False with reason `NoDefault`.
-  - The channel is removed from the list of channels customers can select.
-  - Installs and channel changes to it are refused.
-  - No upgrade starts through it.
-  - Clusters already on it stay on it.
-- SRE is paged while the channel requires no feature gate and at least one cluster uses it: a cluster is on the channel, or walks through it as an EUS intermediate (C8). Otherwise SRE is warned.
-- When the channel has a default again, `Selectable` returns to True.
+**D8. No default.** The Channel controller clears `.status.default` and sets `Selectable` to `False` with reason `NoDefault`. The channel disappears from the list of customer choices. The API rejects installs and channel changes to it. Existing clusters stay on the channel, but the controller cannot start an upgrade through it.
 
-**D9. Nothing else.** Apart from D1, no other signal changes the default: not the previous default, not the SLO breach alert, and not the state of any cluster.
+If the channel requires no feature gate and at least one cluster uses it, page SRE while it has no default. Count both clusters on the channel and those that need it for an intermediate step of an Extended Update Support (EUS) upgrade (C8). Otherwise warn SRE. When the channel has a default again, it becomes selectable unless another restriction applies (G4).
+
+**D9. Other signals.** The controller uses the previous default only during a source outage (D1). Neither the SLO breach alert nor the state of any cluster affects selection.
 
 ### Examples
 
@@ -155,28 +144,28 @@ Then:
 
 **Rules**
 
-**G1. Allowlist.** Each region's GitOps configuration holds an allowlist. Each entry is a regular expression, matched against the whole channel name, together with the settings for the channels it matches: feature gates, Z-offset, `minVersion`, required acknowledgements, `installsClosedDate` and `eolDate`. A channel takes its settings from the first entry that matches it.
+**G1. Allowlist.** Each region defines an ordered list of regular expressions in GitOps. The first expression that matches the entire channel name supplies the channel's feature gates, Z-offset, `minVersion`, required acknowledgements, `installsClosedDate` and `eolDate`.
 
-**G2. Channel objects.** A channel's release source is Cincinnati, or Sippy for nightly channels. From Sippy, only nightlies reported as accepted count as listed. The Channel controller keeps a Channel object for every channel that its release source lists and an allowlist entry matches. It never deletes one.
+**G2. Channel objects.** Cincinnati lists channels and releases. For nightlies, the controller uses Sippy and includes only accepted builds. The Channel controller creates a Channel object when the source lists a channel and the allowlist matches it. The controller never deletes the object.
 
-**G3. Disabled channels.** Each Channel object has two conditions:
+**G3. Disabled channels.** Two conditions determine whether the controller enables a channel.
 
-- `Listed` is False while the channel's release source no longer lists it.
-- `Allowed` is False while no allowlist entry matches the channel.
+- `Listed` becomes `False` when the source stops listing the channel.
+- `Allowed` becomes `False` when no allowlist entry matches it.
 
-While either is False, the channel is disabled:
+If either condition is `False`, the controller disables the channel, clears `.status.default` and sets `Selectable` to `False` with reason `Disabled`. Existing clusters stay on the channel. The platform blocks installs, channel changes and upgrades through it. The same alerts apply as for a channel without a default (D8).
 
-- Its `.status.default` is cleared, and `Selectable` is False with reason `Disabled`.
-- No install, channel change or upgrade uses it. Clusters already on it stay on it.
-- SRE is paged or warned as for a channel with no default (D8).
+When both conditions return to `True`, the controller enables the channel and computes its default again. If Cincinnati is unreadable, both conditions retain their previous values (D1).
 
-When both conditions are True again, the channel is enabled and its default is computed as usual. While Cincinnati cannot be read, neither condition changes (D1).
+**G4. Reason for blocking selection.** If several reasons apply, `Selectable` reports the first in this order.
 
-**G4. Selectable reasons.** When several reasons make a channel unselectable, `Selectable` reports the first that applies, in this order: `Disabled`, `NoDefault`, `InstallsClosed`.
+1. `Disabled`
+2. `NoDefault`
+3. `InstallsClosed`
 
 **Examples**
 
-Unless a row says otherwise, the allowlist holds these entries, in this order:
+Unless a row specifies a different allowlist, the controller checks these entries in order.
 
 1. `stable-4\.20`, with Z-offset 0
 2. `stable-4\..*`, with Z-offset 1
@@ -213,130 +202,106 @@ n1, n2, n3 and n4 are 4.21 nightlies in build order. The day-offset is 0.
 
 ### Terms
 
-- **Attempt:** one upgrade of a cluster towards one target release. It runs from L1 to L9.
-- **In flight:** the cluster has an attempt that has not ended.
-- **Slot:** one unit of `MAX_CONCURRENT_UPGRADES`. A cluster in flight holds exactly one.
-- **Healthy on r:** the cluster reports that it runs release r and is Available and not Degraded.
-- **Known release:** a release that some channel in the region lists with an image.
-- **Waiting:** a cluster waits from the moment it first meets L10's conditions apart from a free slot, until an attempt starts or it stops meeting them.
-- **EUS walk in progress:** a cluster admitted through an EUS move (C5) that runs the intermediate minor.
+- An **attempt** starts when the controller targets a cluster for an upgrade to one release (L1) and ends under L9.
+- A cluster is **in flight** while an attempt is in progress.
+- A **slot** is one of the `MAX_CONCURRENT_UPGRADES` upgrades a region can run at once. Each cluster in flight holds exactly one slot.
+- A cluster is **healthy on a release** when it reports that release, is Available and is not Degraded.
+- A **known release** has a listed image in at least one channel in the region.
+- A cluster starts **waiting** when it meets all the conditions in L10 except for a free slot. It stops waiting when the attempt starts or it no longer meets those conditions.
+- A cluster is **partway through an EUS upgrade** when it runs the intermediate minor after a two-minor channel change (C5).
 
 ### Controls and circumstances
 
-| Input                                          | Set by                                                            | Circumstances, with examples                                                                                                                                              | Rules       |
-| ---------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| Cluster report                                 | the cluster                                                       | not yet healthy on the target (T2, T3) · healthy on the target (T1) · loses health and recovers (T4, T5) · healthy on a release other than the target (T15)               | L2, L3, L4  |
-| `upgradeSuccessfulTimeout`, `minReadyDuration` | configuration                                                     | reached exactly (T2, T4)                                                                                                                                                  | L3          |
-| Pin label                                      | SRE through a ZOA TA, or an internal account through the API (N3) | set to a newer release (T11) · set to the release the cluster ran before (T12, T13) · changed twice in one attempt (T18) · removed (T14) · names an unknown release (T19) | L6, L7, L10 |
-| `.status.default`                              | Channel controller                                                | moves on (T8) · drops because the target was excluded (T9, T10)                                                                                                           | L7, L10     |
-| Disable upgrades                               | an internal account, through the API (N3)                         | set during an attempt, then a pin change (T17)                                                                                                                            | L7, L10     |
-| Cluster deletion                               | customer                                                          | requested during an attempt (T16)                                                                                                                                         | L8          |
-| Controller                                     | –                                                                 | stops and restarts (T6, T7)                                                                                                                                               | L2, L7      |
-| Cluster health before an attempt               | the cluster                                                       | healthy (T8) · unhealthy (O6) · unhealthy but pinned (O7)                                                                                                                 | L11         |
-| Clusters waiting for a free slot               | –                                                                 | pinned (O2) · EUS walk in progress (O3) · others (O1) · tied (O5)                                                                                                         | L12         |
+| Input                                          | Set by                                                                                               | Circumstances, with examples                                                                                                                                              | Rules       |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| Cluster report                                 | the cluster                                                                                          | not yet healthy on the target (T2, T3) · healthy on the target (T1) · loses health and recovers (T4, T5) · healthy on a release other than the target (T15)               | L2, L3, L4  |
+| `upgradeSuccessfulTimeout`, `minReadyDuration` | configuration                                                                                        | reached exactly (T2, T4)                                                                                                                                                  | L3          |
+| Pin label                                      | SRE through a Zero Operator Access (ZOA) Trusted Action, or an internal account through the API (N3) | set to a newer release (T11) · set to the release the cluster ran before (T12, T13) · changed twice in one attempt (T18) · removed (T14) · names an unknown release (T19) | L6, L7, L10 |
+| `.status.default`                              | Channel controller                                                                                   | advances (T8) · falls to an earlier release after an exclusion (T9, T10)                                                                                                  | L7, L10     |
+| Disable upgrades                               | an internal account, through the API (N3)                                                            | set during an attempt, then a pin change (T17)                                                                                                                            | L7, L10     |
+| Cluster deletion                               | customer                                                                                             | requested during an attempt (T16)                                                                                                                                         | L8          |
+| Controller                                     | –                                                                                                    | stops and restarts (T6, T7)                                                                                                                                               | L2, L7      |
+| Cluster health before an attempt               | the cluster                                                                                          | healthy (T8) · unhealthy (O6) · unhealthy but pinned (O7)                                                                                                                 | L11         |
+| Clusters waiting for a free slot               | –                                                                                                    | pinned (O2) · partway through an EUS upgrade (O3) · others (O1) · tied (O5)                                                                                               | L12         |
 
 ### Rules
 
-**L1. Start.** An attempt starts when a cluster is targeted at a release:
+**L1. Start.** When the controller starts an attempt, it takes a free slot or keeps the slot of the attempt it replaces (L6). It records the target release and current time in `TargetedForUpgrade` and sets `.spec.release.image` to the target image.
 
-- `TargetedForUpgrade` is written with the release and the current time.
-- `.spec.release.image` is set to the release's image.
-- The cluster takes a slot, or keeps the slot of the attempt it replaces (L6).
+**L2. Times.** The controller uses the timestamps in the cluster's health reports. For example, if the cluster became healthy at 30s and the controller reads that report at 50s, the soak starts at 30s (T7).
 
-**L2. Times.** Times come from the cluster's own reports: when it became healthy on a release, and when it lost health. They do not depend on when the controller looked, so reconcile intervals and controller outages shift no time.
+**L3. Progress.** Each attempt is in one state at a time. The table shows how the controller responds to each event. Targeted, Successful and Soaked stand for the three conditions listed under [Timelines](#timelines).
 
-**L3. Progress.** An attempt is always in exactly one of the states below. Each event moves it as the table shows.
+| State       | Meaning                          | Healthy on the target                                     | Loses health      | `upgradeSuccessfulTimeout` since Targeted | `minReadyDuration` of continuous health          |
+| ----------- | -------------------------------- | --------------------------------------------------------- | ----------------- | ----------------------------------------- | ------------------------------------------------ |
+| Upgrading   | waiting for Successful           | Enter Soaking, record Successful and start the soak clock | no change         | Enter Stuck                               | no change                                        |
+| Stuck       | timed out waiting for Successful | Enter Soaking, record Successful and start the soak clock | no change         | no change                                 | no change                                        |
+| Soaking     | healthy since Successful         | no change                                                 | Enter Interrupted | no change                                 | Record Soaked, end the attempt and free the slot |
+| Interrupted | not healthy after Successful     | Enter Re-soaking and restart the soak clock               | no change         | no change                                 | no change                                        |
+| Re-soaking  | healthy again after a loss       | no change                                                 | Enter Interrupted | no change                                 | Record Soaked, end the attempt and free the slot |
 
-| State       | Meaning                        | Healthy on the target                             | Loses health  | `upgradeSuccessfulTimeout` reached since Targeted | `minReadyDuration` reached since the soak clock started     |
-| ----------- | ------------------------------ | ------------------------------------------------- | ------------- | ------------------------------------------------- | ----------------------------------------------------------- |
-| Upgrading   | no Successful yet              | → Soaking: write Successful; start the soak clock | no change     | → Stuck                                           | no change                                                   |
-| Stuck       | no Successful; timeout reached | → Soaking: write Successful; start the soak clock | no change     | no change                                         | no change                                                   |
-| Soaking     | healthy since Successful       | no change                                         | → Interrupted | no change                                         | → Soaked: write Soaked; the attempt ends and frees its slot |
-| Interrupted | not healthy after Successful   | → Re-soaking: restart the soak clock              | no change     | no change                                         | no change                                                   |
-| Re-soaking  | healthy again after a loss     | no change                                         | → Interrupted | no change                                         | → Soaked: write Soaked; the attempt ends and frees its slot |
+- The cluster becomes **healthy on the target** at the time it reports, or at the Targeted time if it was already healthy on that release. It **loses health** if it becomes unhealthy or stops running the target.
+- The **soak clock** measures how long the cluster has stayed healthy on the target. It starts at the Successful time and restarts each time health returns.
+- Both thresholds are inclusive. An event occurs at exactly `upgradeSuccessfulTimeout` or `minReadyDuration`.
+- If events coincide, process them in table order from left to right. Becoming healthy on the target comes first, followed by losing health, reaching the timeout and completing the soak.
 
-Timing details:
+**L4. Conditions.** Each condition records a release and a time. Writing a condition replaces any previous condition of that type. The controller writes `UpgradeSuccessful` only for the target release.
 
-- **Healthy on the target** happens at the time the cluster became healthy on the target, but never earlier than the attempt's Targeted time. **Loses health** means the cluster stops being healthy on the target, either because it is unhealthy or because it no longer runs the target.
-- **The soak clock** starts at the Successful time and restarts each time health returns.
-- **Both thresholds are inclusive.** Reaching exactly `upgradeSuccessfulTimeout` or exactly `minReadyDuration` counts.
-- **Events at the same moment** apply in this order: healthy on the target, loses health, timeout reached, soak reached.
+A previous `UpgradeSuccessful` or `UpgradeSuccessfulSoak` remains visible until replaced. It counts for the current attempt only if it names the target release and its timestamp is at or after the attempt's Targeted time.
 
-**L4. Conditions.**
+**L5. Metrics.** All three metrics use the cluster's channel at the start of the attempt and the target version as labels.
 
-- Each condition type appears at most once on a cluster and holds a release and a time. Writing a condition replaces the previous one of that type.
-- `UpgradeSuccessful` and `UpgradeSuccessfulSoak` count for the current attempt only when they name the target release and their time is at or after the attempt's Targeted time. Older ones stay visible until replaced, but count for nothing.
-- `UpgradeSuccessful` is written only for the target release.
-
-**L5. Metrics.** All three are labelled with the channel the cluster had when the attempt started and the target version.
-
-- `seaplane_channel_upgrades_started` counts the distinct clusters ever targeted at that version in that channel. It never decreases. It is stored, so it survives controller restarts and cluster deletions.
+- `seaplane_channel_upgrades_started` counts distinct clusters ever targeted at that version in that channel. The stored count never decreases, even after controller restarts or cluster deletions.
 - `seaplane_channel_upgrades_stuck` is 1 while the attempt is Stuck.
 - `seaplane_channel_upgrades_soak_stuck` is 1 while the attempt is Interrupted or Re-soaking.
-- Both stuck metrics page SRE while they are 1. Both drop to 0 when the attempt ends.
 
-**L6. Pins.** The pin is set either by SRE through a ZOA TA or by an internal account through the API (N3). When it is set or changed to a release other than the current target:
+Both stuck metrics page SRE while they are 1. Both drop to 0 when the attempt ends.
 
-- If the pinned release is known, the current attempt ends and a new attempt starts at the pinned release (L1), taking over the slot. The old attempt's stuck and soak-stuck metrics drop to 0.
-- If it is not known, nothing changes, and SRE is warned while the pin names an unknown release. This can only happen through a ZOA TA, because the API rejects unknown releases.
-- A pin on a cluster that is not in flight is handled by L10.
+**L6. Pins.** SRE can pin a release through a ZOA Trusted Action. Internal accounts with the required feature gate can also pin through the API (N3). If either sets or changes a pin during an attempt and the pinned release differs from the current target, the controller checks whether the release is known.
 
-**L7. No effect on an attempt.** These leave an attempt unchanged:
+- For a known release, the controller ends the current attempt and starts a new one for the pinned release in the same slot (L1). Both stuck metrics for the old attempt drop to 0.
+- For an unknown release, the attempt continues unchanged. SRE receives a warning while the pin names an unknown release. Only a ZOA Trusted Action can set such a pin because the API rejects unknown releases.
 
-- removing the pin
-- a change of `.status.default`
-- an exclusion of the target
-- disabling upgrades
-- a controller restart
+L10 applies when the cluster has no attempt in progress.
 
-**L8. Deletion.** When deletion of the cluster is requested, its attempt ends: the slot is freed, and both stuck metrics drop to 0.
+**L7. Changes during an attempt.** Removing a pin, changing `.status.default`, excluding the target, disabling upgrades or restarting the controller leaves the current attempt unchanged.
 
-**L9. End.** An attempt ends only when one of these happens:
+**L8. Deletion.** A request to delete the cluster ends its attempt, frees its slot and resets both stuck metrics to 0.
 
-- it soaks (L3)
-- a pin replaces it (L6)
-- the cluster's deletion is requested (L8)
+**L9. End.** An attempt ends only when the cluster completes its soak (L3), a pin replaces the attempt (L6) or someone requests deletion of the cluster (L8). A timeout leaves the attempt in progress.
 
-No timeout ends an attempt.
+**L10. New attempts.** A cluster with no attempt in progress starts one when it meets the health requirement (L11), receives a slot (L12) and qualifies under one of these rules.
 
-**L10. New attempts.** A cluster that is not in flight starts a new attempt (L1) when L11 allows it, L12 gives it a free slot, and one of these holds:
+- **With a pin**, the cluster upgrades only to the pinned release. That release must be known and different from the one the cluster runs. A pin can trigger a rollback or start an attempt even when upgrades are disabled.
+- **Without a pin**, upgrades must be enabled and the channel target (C8) must be newer than the running release.
 
-- It has a pin, the pinned release is known, and the cluster does not run it.
-- It has no pin, and its channel target (C8) is newer than the release it runs.
+**L11. Health.** An unpinned cluster must be healthy on its running release to start an upgrade. SRE receives a warning if poor health blocks an upgrade for longer than `unhealthyUpgradeWarnAfter`. A pinned cluster can start an attempt regardless of health.
 
-Constraints:
+**L12. Slot allocation.** The controller assigns free slots to waiting clusters in priority order.
 
-- A pinned cluster follows only its pin.
-- The channel target never moves a cluster to an older release.
-- A cluster with upgrades disabled starts no attempt towards its channel target. Pin-driven attempts still start.
-
-**L11. Health.** An attempt towards the channel target (no pin) starts only if the cluster is healthy on the release it runs. A pin-driven attempt has no health requirement. SRE is warned while this rule has kept a cluster from an attempt for longer than `unhealthyUpgradeWarnAfter`.
-
-**L12. Free-slot order.** When clusters are waiting for a free slot, they get one in this order:
-
-1. clusters with a pin
-2. clusters with an EUS walk in progress
-3. all other clusters
+1. Clusters with a pin.
+2. Clusters partway through an EUS upgrade.
+3. All other clusters.
 
 Within each group, the cluster that has waited longest goes first. A tie goes to the lower cluster ID.
 
 ### Timelines
 
-**Illustrative config:** `minReadyDuration` = 60s, `upgradeSuccessfulTimeout` = 45s. `MAX_CONCURRENT_UPGRADES` has a free slot unless a row says otherwise.
+These examples use `minReadyDuration` = 60s, `upgradeSuccessfulTimeout` = 45s. Assume `MAX_CONCURRENT_UPGRADES` leaves a free slot unless the row says otherwise.
 
-**Conventions**
+**Reading the timelines**
 
-- Time 0 is when the attempt starts. Before time 0 the cluster runs 13, is healthy on it, and has no upgrade conditions.
-- Targeted(r), Successful(r) and Soaked(r) are `TargetedForUpgrade`, `UpgradeSuccessful` and `UpgradeSuccessfulSoak` for release r. Each cell lists the conditions on the cluster.
+- At time 0 the attempt starts. Before then, the cluster is healthy on 13 and has no upgrade conditions.
+- Targeted(r), Successful(r) and Soaked(r) stand for `TargetedForUpgrade`, `UpgradeSuccessful` and `UpgradeSuccessfulSoak` for release r. Each cell lists the conditions on the cluster.
 - **Slot** is `held` while the cluster is in flight.
-- In the **stuck** and **soak_stuck** columns, 1 means the metric is 1 for this cluster.
-- **started** is `seaplane_channel_upgrades_started{channel="stable-4.20",version}`, assuming no other cluster was ever targeted at that version.
-- When two versions are in play, cells read `14:1 15:0`. A bare value applies to every version.
-- `–` means the controller is down and exposes nothing.
+- **stuck** and **soak_stuck** show the values of the two stuck metrics for this cluster (L5).
+- **started** is `seaplane_channel_upgrades_started{channel="stable-4.20",version}`. Assume no other cluster has ever been targeted at that version.
+- When a row covers two versions, `14:1 15:0` means the metric is 1 for 14 and 0 for 15. A single value applies to both versions.
+- `–` means the controller is down and exposes no metrics.
 
-#### T1: Happy path
+#### T1: Upgrade completes without interruption
 
-Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default.
+The cluster runs 13 and has no pin. The controller targets 14 because `.status.default` is 14.
 
 | Time | Event                                     | Conditions                               | Slot | stuck | soak_stuck | started | Rules                       |
 | ---- | ----------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | --------------------------- |
@@ -345,9 +310,9 @@ Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default
 | 90s  | Healthy for 60s since Successful(14)      | Targeted(14), Successful(14), Soaked(14) | free | 0     | 0          | 1       | L3: Soaking → Soaked        |
 | 7d   | No change                                 | Targeted(14), Successful(14), Soaked(14) | free | 0     | 0          | 1       | L5: started never decreases |
 
-#### T2: Stuck at the boundary, then recovers
+#### T2: Cluster becomes Stuck at the timeout, then recovers
 
-Setup: as T1.
+The initial conditions are the same as in T1.
 
 | Time | Event             | Conditions                               | Slot | stuck | soak_stuck | started | Rules                                           |
 | ---- | ----------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ----------------------------------------------- |
@@ -359,7 +324,7 @@ Setup: as T1.
 
 #### T3: Stuck, never recovers
 
-Setup: as T1.
+The initial conditions are the same as in T1.
 
 | Time | Event                            | Conditions   | Slot | stuck | soak_stuck | started | Rules                                                 |
 | ---- | -------------------------------- | ------------ | ---- | ----- | ---------- | ------- | ----------------------------------------------------- |
@@ -369,7 +334,7 @@ Setup: as T1.
 
 #### T4: Health lost once during soak
 
-Setup: as T1.
+The initial conditions are the same as in T1.
 
 | Time | Event                                                     | Conditions                               | Slot | stuck | soak_stuck | started | Rules                                                 |
 | ---- | --------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ----------------------------------------------------- |
@@ -382,7 +347,7 @@ Setup: as T1.
 
 #### T5: Health lost twice during soak
 
-Setup: as T1.
+The initial conditions are the same as in T1.
 
 | Time | Event                                  | Conditions                               | Slot | stuck | soak_stuck | started | Rules                        |
 | ---- | -------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ---------------------------- |
@@ -396,7 +361,7 @@ Setup: as T1.
 
 #### T6: Controller restart past the stuck timeout
 
-Setup: as T1; the controller is down from 20s to 50s.
+As in T1, the controller targets 14. It is down from 20s to 50s.
 
 | Time | Event                                          | Conditions                               | Slot | stuck | soak_stuck | started | Rules                            |
 | ---- | ---------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | -------------------------------- |
@@ -408,7 +373,7 @@ Setup: as T1; the controller is down from 20s to 50s.
 
 #### T7: Cluster becomes healthy while the controller is down
 
-Setup: as T1; the controller is down from 20s to 50s; the cluster is healthy on 14 from 30s.
+The controller is down from 20s to 50s as in T6. The cluster becomes healthy on 14 at 30s.
 
 | Time | Event                                                            | Conditions                               | Slot | stuck | soak_stuck | started | Rules                           |
 | ---- | ---------------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ------------------------------- |
@@ -418,9 +383,9 @@ Setup: as T1; the controller is down from 20s to 50s; the cluster is healthy on 
 | 50s  | Controller restarts; the cluster reports healthy on 14 since 30s | Targeted(14), Successful(14)             | held | 0     | 0          | 1       | L2: Successful(14) is dated 30s |
 | 90s  | Healthy for 60s since 30s                                        | Targeted(14), Successful(14), Soaked(14) | free | 0     | 0          | 1       | L3: Soaking → Soaked            |
 
-#### T8: `.status.default` advances while in flight, then the next upgrade
+#### T8: A newer default becomes available during an upgrade
 
-Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default.
+The initial conditions are the same as in T1.
 
 | Time | Event                                      | Conditions                               | Slot | stuck | soak_stuck | started   | Rules                                |
 | ---- | ------------------------------------------ | ---------------------------------------- | ---- | ----- | ---------- | --------- | ------------------------------------ |
@@ -433,7 +398,7 @@ Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default
 
 #### T9: Target excluded in Cincinnati while in flight
 
-Setup: running 13; releases 13, 14; Z-offset 0; `.status.default` = 14; targeted at 14 by the default.
+The channel lists 13 and 14 with a Z-offset of 0. The cluster runs 13. The controller targets the default, 14.
 
 | Time | Event                                                | Conditions                               | Slot | stuck | soak_stuck | started | Rules                                                      |
 | ---- | ---------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ---------------------------------------------------------- |
@@ -445,7 +410,7 @@ Setup: running 13; releases 13, 14; Z-offset 0; `.status.default` = 14; targeted
 
 #### T10: Target excluded while stuck
 
-Setup: as T9.
+The initial conditions are the same as in T9.
 
 | Time | Event                                                | Conditions                               | Slot | stuck | soak_stuck | started | Rules                 |
 | ---- | ---------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | --------------------- |
@@ -455,9 +420,9 @@ Setup: as T9.
 | 300s | SRE fixes the cluster in place; healthy on 14        | Targeted(14), Successful(14)             | held | 0     | 0          | 1       | L3: Stuck → Soaking   |
 | 360s | Healthy for 60s                                      | Targeted(14), Successful(14), Soaked(14) | free | 0     | 0          | 1       | L3: Soaking → Soaked  |
 
-#### T11: SRE pin to a newer Z while in flight
+#### T11: SRE pins a newer patch during an upgrade
 
-Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE then pins 15.
+The cluster runs 13. The controller targets the default, 14, then SRE pins 15.
 
 | Time | Event                                                | Conditions                               | Slot | stuck     | soak_stuck | started   | Rules                                                       |
 | ---- | ---------------------------------------------------- | ---------------------------------------- | ---- | --------- | ---------- | --------- | ----------------------------------------------------------- |
@@ -471,7 +436,7 @@ Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE th
 
 #### T12: SRE rollback pin to the previous release during soak
 
-Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE then pins 13 to roll it back.
+The cluster upgrades from 13 to the default, 14. SRE pins 13 to roll it back.
 
 | Time | Event                                                                | Conditions                               | Slot | stuck | soak_stuck | started   | Rules                                                                                |
 | ---- | -------------------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | --------- | ------------------------------------------------------------------------------------ |
@@ -483,9 +448,9 @@ Setup: running 13; `.status.default` = 14; targeted at 14 by the default; SRE th
 | 150s | Healthy for 60s                                                      | Targeted(13), Successful(13), Soaked(13) | free | 0     | 0          | 13:1 14:1 | L3: Soaking → Soaked                                                                 |
 | 200s | SRE removes the pin; next reconcile, slot free: targeted at 14 again | Targeted(14), Successful(13), Soaked(13) | held | 0     | 0          | 13:1 14:1 | L10, L1. L5: this cluster already counts for 14                                      |
 
-#### T13: Pin to the running release before the cluster left it
+#### T13: SRE pins the running release before the cluster upgrades
 
-Setup: running 13 and healthy on it; targeted at 14 by the default; the upgrade never starts; SRE pins 13.
+The controller targets the default, 14, but the cluster stays healthy on 13. SRE pins 13.
 
 | Time | Event                                       | Conditions                               | Slot | stuck     | soak_stuck | started   | Rules                                                        |
 | ---- | ------------------------------------------- | ---------------------------------------- | ---- | --------- | ---------- | --------- | ------------------------------------------------------------ |
@@ -496,7 +461,7 @@ Setup: running 13 and healthy on it; targeted at 14 by the default; the upgrade 
 
 #### T14: Pin removed while in flight
 
-Setup: running 13; `.status.default` = 14; `seaplane.io/pin-version: 4.20.15`; targeted at 15 by the pin.
+The cluster runs 13 and the default is 14. The label `seaplane.io/pin-version: 4.20.15` sets the target to 15.
 
 | Time | Event                                        | Conditions                               | Slot | stuck | soak_stuck | started | Rules                                        |
 | ---- | -------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | -------------------------------------------- |
@@ -508,7 +473,7 @@ Setup: running 13; `.status.default` = 14; `seaplane.io/pin-version: 4.20.15`; t
 
 #### T15: Healthy on a release other than the target
 
-Setup: running 13; `.status.default` = 14; targeted at 14 by the default; the upgrade does not take and the cluster stays healthy on 13.
+The controller targets the default, 14, but the cluster stays healthy on 13.
 
 | Time | Event               | Conditions   | Slot | stuck | soak_stuck | started | Rules                                         |
 | ---- | ------------------- | ------------ | ---- | ----- | ---------- | ------- | --------------------------------------------- |
@@ -518,7 +483,7 @@ Setup: running 13; `.status.default` = 14; targeted at 14 by the default; the up
 
 #### T16: Cluster deleted while in flight
 
-Setup: running 13; targeted at 14 by the default; the customer deletes the cluster while it is stuck.
+The controller targets the default, 14, for a cluster running 13. The customer requests deletion while the upgrade is Stuck.
 
 | Time | Event                                                           | Conditions   | Slot | stuck | soak_stuck | started | Rules                                        |
 | ---- | --------------------------------------------------------------- | ------------ | ---- | ----- | ---------- | ------- | -------------------------------------------- |
@@ -530,7 +495,7 @@ Setup: running 13; targeted at 14 by the default; the customer deletes the clust
 
 #### T17: Upgrades disabled while in flight, then a pin
 
-Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default. An internal account then disables upgrades for the cluster through the API.
+The cluster starts as in T1. An internal account then disables upgrades through the API.
 
 | Time | Event                                                               | Conditions                               | Slot | stuck | soak_stuck | started   | Rules                                                                  |
 | ---- | ------------------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | --------- | ---------------------------------------------------------------------- |
@@ -543,7 +508,7 @@ Setup: running 13; `.status.default` = 14; no pin; targeted at 14 by the default
 
 #### T18: The same release targeted twice
 
-Setup: running 13; `.status.default` = 14; targeted at 14 by the default. During a healthy soak, SRE pins 13, then changes the pin to 14 before the rollback starts.
+The cluster upgrades from 13 to the default, 14. During the soak, SRE pins 13, then changes the pin to 14 before the rollback starts.
 
 | Time | Event                                                      | Conditions                               | Slot | stuck | soak_stuck | started   | Rules                                                                                                                       |
 | ---- | ---------------------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -556,7 +521,7 @@ Setup: running 13; `.status.default` = 14; targeted at 14 by the default. During
 
 #### T19: Pin names an unknown release
 
-Setup: as T1; SRE pins 4.20.99, which no channel lists.
+The cluster starts as in T1. SRE pins 4.20.99, which no channel lists.
 
 | Time | Event                                       | Conditions                               | Slot | stuck | soak_stuck | started | Rules                                                  |
 | ---- | ------------------------------------------- | ---------------------------------------- | ---- | ----- | ---------- | ------- | ------------------------------------------------------ |
@@ -568,7 +533,7 @@ Setup: as T1; SRE pins 4.20.99, which no channel lists.
 
 ### Slot order examples
 
-**Illustrative setting:** `unhealthyUpgradeWarnAfter` = 7 days. Each row has one free slot. Cluster IDs sort as a < b < c < d < e.
+Each row assumes one free slot and `unhealthyUpgradeWarnAfter` = 7 days. Cluster IDs sort as a < b < c < d < e.
 
 | #   | Waiting clusters, with time waited                                       | Gets the slot                                   | Rules                           |
 | --- | ------------------------------------------------------------------------ | ----------------------------------------------- | ------------------------------- |
@@ -582,150 +547,114 @@ Setup: as T1; SRE pins 4.20.99, which no channel lists.
 
 ## Part 3: Installs, channel changes and end of life
 
-A cluster gets its channel at install. The channel then changes in three ways:
-
-- the customer requests it
-- SRE overrides it
-- the EOL controller moves the cluster off a dying channel
-
-Installs and all three changes require a selectable channel. Part 2 then upgrades the cluster to its channel target. This part writes full versions.
+At install, the customer selects a channel. Later, the customer can request a change, SRE can override the channel or the end-of-life (EOL) controller can move the cluster off a retiring channel. In each case the destination must be selectable. Changing the channel sets the target for a subsequent upgrade (Part 2). The examples in this part use full version numbers.
 
 ### Terms
 
-- **Running minor:** the minor of the release the cluster runs.
-- **Distance:** the target channel's minor minus the running minor. It is undefined when the majors differ.
-- **Intermediate channel:** for a two-minor EUS move, the stable channel of the minor in between. For eus-4.20 → eus-4.22 it is stable-4.21.
-- **Dying channel:** a channel with `eolDate` set.
-- **Next channel:** for a dying channel, the channel of the same group one minor up, or two minors up for EUS. For example, stable-4.20 → stable-4.21 and eus-4.20 → eus-4.22.
+- The **running minor** is the minor version of the release the cluster runs.
+- The **distance** is the destination channel's minor minus the running minor. It is undefined when the major versions differ.
+- The **intermediate channel** is the stable channel between two minors in a two-step EUS upgrade. For `eus-4.20` to `eus-4.22`, it is `stable-4.21`.
+- A **retiring channel** has an `eolDate`.
+- The **next channel** is in the same group as the retiring channel, one minor ahead or two for EUS. For example, `stable-4.20` moves to `stable-4.21` and `eus-4.20` moves to `eus-4.22`.
 
 ### Controls and circumstances
 
-| Input                      | Set by                              | Circumstances, with examples                                                                                                                                                       | Rules          |
-| -------------------------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| Install request            | customer, or an internal account    | channel only (A1) · no channel (A2) · raw image (A3–A5) · pin at creation (A6, A7) · raw image and pin (A8) · disable upgrades (A10)                                               | N1–N4          |
-| Changes after install      | customer, or an internal account    | pin changed through the API (A12) · pin attempted by a customer account (A13) · unknown pin (A14) · upgrades disabled later (T17)                                                  | N3             |
-| Target channel             | customer, SRE override, or EOL flip | same channel (M1) · same minor (M2) · next minor (M4) · two minors to EUS (M12) · two minors to non-EUS (M11) · lower minor (M16) · more than two minors (M17) · other major (M18) | C2, C3         |
-| Target channel state       | Channel controller, GitOps          | selectable (M4) · no Default Z (M3) · feature gate missing (M9) · installs closed (M10)                                                                                            | C1             |
-| Intermediate channel state | Channel controller, GitOps          | has a Default Z (M12) · no Default Z (M13) · installs closed (M15)                                                                                                                 | C5             |
-| Acknowledgements           | customer                            | all given (M4) · one missing (M5) · skipped by an SRE override or an EOL flip (M20, F1)                                                                                            | C4, C5, C9, E5 |
-| Node pool versions         | customer                            | within two minors (M4) · three minors behind (M6, M14) · no version reported (M7) · no node pools (M8) · not checked at an EOL flip (F8)                                           | C6, E5, E6     |
-| Upgrade in flight          | Part 2                              | yes (M19, F4)                                                                                                                                                                      | C7, E5         |
-| `installsClosedDate`       | GitOps                              | passed (T21)                                                                                                                                                                       | E1, E2         |
-| `eolDate`                  | GitOps                              | set (T21) · passed (F11)                                                                                                                                                           | E3–E7          |
-| Customer notice            | notification service                | delivered on time (T21) · delivered late (T22) · not delivered (F9)                                                                                                                | E3, E4, E7     |
-| Pin                        | SRE                                 | set on a cluster of a dying channel (T23, F5)                                                                                                                                      | E2, E5, E7     |
+| Input                      | Set by                                        | Circumstances, with examples                                                                                                                                                       | Rules          |
+| -------------------------- | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| Install request            | customer, or an internal account              | channel only (A1) · no channel (A2) · raw image (A3–A5) · pin at creation (A6, A7) · raw image and pin (A8) · disable upgrades (A10)                                               | N1–N4          |
+| Changes after install      | customer, or an internal account              | pin changed through the API (A12) · pin attempted by a customer account (A13) · unknown pin (A14) · upgrades disabled later (T17)                                                  | N3             |
+| Target channel             | customer, SRE override, or EOL channel change | same channel (M1) · same minor (M2) · next minor (M4) · two minors to EUS (M12) · two minors to non-EUS (M11) · lower minor (M16) · more than two minors (M17) · other major (M18) | C2, C3         |
+| Target channel state       | Channel controller, GitOps                    | selectable (M4) · no Default Z (M3) · feature gate missing (M9) · installs closed (M10)                                                                                            | C1             |
+| Intermediate channel state | Channel controller, GitOps                    | has a Default Z (M12) · no Default Z (M13) · installs closed (M15)                                                                                                                 | C5             |
+| Acknowledgements           | customer                                      | all given (M4) · one missing (M5) · skipped by an SRE override or an EOL channel change (M20, F1)                                                                                  | C4, C5, C9, E5 |
+| Node pool versions         | customer                                      | within two minors (M4) · three minors behind (M6, M14) · no version reported (M7) · no node pools (M8) · not checked at an EOL channel change (F8)                                 | C6, E5, E6     |
+| Upgrade in flight          | Part 2                                        | yes (M19, F4)                                                                                                                                                                      | C7, E5         |
+| `installsClosedDate`       | GitOps                                        | passed (T21)                                                                                                                                                                       | E1, E2         |
+| `eolDate`                  | GitOps                                        | set (T21) · passed (F11)                                                                                                                                                           | E3–E7          |
+| Customer notice            | notification service                          | delivered on time (T21) · delivered late (T22) · not delivered (F9)                                                                                                                | E3, E4, E7     |
+| Pin                        | SRE                                           | set on a cluster on a retiring channel (T23, F5)                                                                                                                                   | E2, E5, E7     |
 
 ### Rules
 
-**N1. Channel required.** Every install names a channel, and the channel must be selectable for the account (C1). This holds even when an internal control supplies the release.
+**N1. Channel required.** Every install request must name a channel that the account can select (C1), even when an internal control supplies the release.
 
-**N2. Release.** The cluster installs its channel's Default Z, unless an internal control (N3) supplies the release.
+**N2. Release.** The cluster installs the channel's Default Z unless an internal control (N3) supplies the release.
 
-**N3. Internal controls.** Each control is an API field with its own feature gate. Gates are granted per AWS account, and only to internal, non-production accounts. A request that uses a control without its gate is rejected. Customer accounts have none of these gates; SRE pins their clusters through a ZOA TA instead.
+**N3. Internal controls.** Each control has its own API field and feature gate. Only internal, non-production AWS accounts can receive these gates. The API rejects a request that uses a control without the corresponding gate. For customer accounts, SRE can set a pin through a ZOA Trusted Action.
 
-- **Raw image, at install:** the cluster installs the given image instead of the Default Z, without validation. Afterwards it upgrades like any other cluster on its channel.
-- **Pin, at install and afterwards:** at install, the cluster installs the pinned release. Afterwards, setting, changing or removing the pin works exactly like an SRE pin (L6, L7, L10). A pin naming an unknown release is rejected.
-- **Disable upgrades, at install and afterwards:** the cluster starts no attempt towards its channel target, but pin-driven attempts still start (L10).
+- **Raw image.** At install, the cluster uses the supplied image without validation. After install, it follows the usual upgrade rules for its channel.
+- **Pin.** At install, the cluster uses the pinned release. After install, setting, changing or removing a pin has the same effect as an SRE pin (L6, L7, L10). The API rejects unknown releases.
+- **Disable upgrades.** An internal account can disable automatic upgrades at install or later. A pin can still start an attempt (L10).
 
-**N4. One release source.** A request that supplies both a raw image and a pin is rejected.
+**N4. One release source.** The API rejects an install request that supplies both a raw image and a pin.
 
-**C1. Selectable target.** A channel change is rejected unless the target channel is selectable for the cluster's account. That means all of these hold:
+**C1. Selectable destination.** A cluster can change to a channel only if the channel exists, is enabled (G3) and has a Default Z (D8). The account must have all the channel's required feature gates. The channel must still be open to new installs (E1).
 
-- the channel exists and is enabled (G3)
-- the account has its feature gates
-- its `installsClosedDate` has not passed
-- it has a Default Z (D8)
+**C2. Same channel.** A request to set the current channel leaves the cluster unchanged.
 
-**C2. Same channel.** Setting the channel the cluster already has changes nothing.
+**C3. Distance.** Compare the destination minor with the running minor.
 
-**C3. Distance.** The distance decides which checks apply:
+- For the same minor, accept the change without further checks.
+- For the next minor, apply C4.
+- For a destination two minors ahead, require an EUS channel and apply C5.
+- Reject any earlier minor, different major, non-EUS destination two minors ahead or destination more than two minors ahead.
 
-- 0: a same-minor switch, accepted with no further checks
-- 1: a minor move (C4)
-- 2, when the target is an EUS channel: an EUS move (C5)
-- anything else is rejected: a lower minor, a different major, two minors to a non-EUS channel, or more than two minors
+**C4. Next minor.** The customer must provide all acknowledgements required by the destination channel. The cluster must pass the node pool version skew check (C6) for the destination minor.
 
-**C4. Minor move.** It is rejected if the request lacks an acknowledgement the target channel requires, or if the skew check (C6) fails for the target minor.
+**C5. Two-step EUS upgrade.** The intermediate channel must have a Default Z. It can be closed to new installs because the customer selects only the destination channel. Check both the intermediate and destination minor versions for required customer acknowledgements and node pool version skew (C6).
 
-**C5. EUS move.** It is rejected if any of these holds:
+**C6. Version skew.** The check fails if any node pool reports no version, runs a different major version or would be three or more minors behind the control plane. A cluster with no node pools passes.
 
-- the intermediate channel has no Default Z
-- the request lacks an acknowledgement required by the intermediate channel or the target channel
-- the skew check (C6) fails for the intermediate minor or the target minor
+**C7. Upgrades in progress.** A customer or SRE can change the channel during an upgrade. The current attempt keeps its target (L7). The new channel applies to the next attempt. An EOL channel change waits for the current attempt to end (E5).
 
-The intermediate channel does not need to be selectable, because an EUS move may walk through a minor whose installs have closed.
+**C8. Channel target.** The Upgrade controller uses the distance to the cluster's selected channel to determine the target for the next attempt (L10).
 
-**C6. Skew check.** The check fails for a minor when any node pool does one of these:
+- At distance 0 or 1, use the selected channel's Default Z.
+- At distance 2 with an EUS destination, use the intermediate channel's Default Z. Once the cluster runs the intermediate minor, the distance is 1.
+- In all other cases, there is no channel target.
 
-- runs a release three or more minors below it
-- runs a different major
-- reports no version
+For alerts under D8, count a cluster that needs the intermediate channel as using that channel.
 
-A cluster with no node pools passes.
+**C9. Who can change the channel.** Customer requests through the API must pass C1–C6. SRE can use the channel override ZOA Trusted Action to skip the acknowledgements. All other checks still apply to that override. The EOL controller follows E5.
 
-**C7. In-flight upgrades.** A channel change may be made while an upgrade is in flight. The attempt continues unchanged (L7), and the new channel applies when the next attempt starts.
+**E1. Install closure.** Starting on `installsClosedDate`, the channel's `Selectable` condition is `False` with reason `InstallsClosed` unless another reason takes precedence (G4). The API rejects new installs and requests to switch to the channel. The Channel controller still computes the Default Z and clusters already on the channel keep upgrading.
 
-**C8. Channel target.** The channel target is the release Part 2 upgrades the cluster to (L10):
+**E2. Pin alerts.** Each pinned cluster raises a warning for SRE. The warning becomes a page as soon as the channel has an `installsClosedDate` or an `eolDate`, even if that date is in the future.
 
-- distance 0 or 1: the channel's Default Z
-- distance 2 (EUS): the intermediate channel's Default Z. Once the cluster runs the intermediate minor, the distance is 1.
-- any other distance: none
+**E3. Notice.** GitOps sets the minimum notice period (`eolNoticeLeadTime`) and how far before EOL to schedule the channel change (`eolFlipMargin`).
 
-For D8, a cluster walking through an intermediate channel counts as using it.
+Starting at `eolDate − eolFlipMargin − eolNoticeLeadTime`, the notification service sends the customer one notice per cluster on the retiring channel. The notice gives the scheduled time of the channel change. The service retries failed deliveries until each notice arrives.
 
-**C9. Who may change the channel.**
-
-- The customer, through the API, subject to C1–C6.
-- SRE, through the channel-override ZOA TA, subject to the same checks except acknowledgements.
-- The EOL controller, as E5 describes.
-
-**E1. Installs closed.** From `installsClosedDate`, the channel's `Selectable` condition is False with reason `InstallsClosed`. When other reasons also apply, G4 decides which one it reports. The Default Z is still computed, and clusters on the channel keep upgrading.
-
-**E2. EOL-scheduled channels.** A channel is EOL-scheduled once `installsClosedDate` or `eolDate` is set. Every pinned cluster raises an alert: it warns, and it pages while the cluster's channel is EOL-scheduled.
-
-**E3. Notice.** Two GitOps settings shape the schedule:
-
-- `eolNoticeLeadTime`: how long before its flip a customer must be told
-- `eolFlipMargin`: how long before `eolDate` flips are scheduled
-
-From `eolDate − eolFlipMargin − eolNoticeLeadTime`, every cluster on the dying channel is sent one notice giving its flip time. A failed delivery is retried until it succeeds.
-
-**E4. Flip time.** A cluster's flip time is the later of these two times:
+**E4. Scheduled time.** A cluster has no scheduled time until the customer receives the notice. The earliest time the controller can change the channel is the later of two times.
 
 - `eolDate − eolFlipMargin`
-- the time its notice was delivered, plus `eolNoticeLeadTime`
+- The time the customer received the notice plus `eolNoticeLeadTime`
 
-A cluster whose notice has not been delivered has no flip time.
+**E5. EOL channel change.** At or after the scheduled time, the EOL controller moves a cluster from the retiring channel to the next channel when all of these conditions hold.
 
-**E5. Flip.** From its flip time, a cluster on the dying channel is moved to the next channel when all of these hold:
+- The cluster has no pin and no upgrade in progress.
+- The retiring channel has a Default Z and the cluster runs that release or a newer one.
+- The next channel is selectable (C1) and within the allowed version range (C3).
+- For a two-step EUS upgrade, the intermediate channel has a Default Z (C5).
 
-- it has no pin
-- it is not in flight
-- it runs the dying channel's Default Z or a newer release
-- the next channel is selectable (C1)
-- the distance to it is admissible (C3)
-- for an EUS move, the intermediate channel has a Default Z (C5)
+The EOL controller skips the administrator acknowledgement and node pool version skew checks in C4 and C5. It updates `.spec.channel`. The Upgrade controller then upgrades the cluster to the channel target (C8) under the rules in Part 2.
 
-The acknowledgement and skew checks that C4 and C5 would otherwise apply are not run for a flip.
+**E6. Pins, release checks and node pools.** Pins, release exclusions and CI requirements still apply at EOL. If any requirement blocks the change, the cluster stays on the retiring channel even after `eolDate`.
 
-The flip sets `.spec.channel` to the next channel. Part 2 then upgrades the cluster to its channel target (C8).
+Customers upgrade their own node pools. The notice (E3) gives them time to upgrade before the channel changes. The EOL controller proceeds even if the node pools would be three or more minors behind the new control plane. The platform never changes node pool versions.
 
-**E6. Guardrails.** EOL never bypasses a pin, an exclusion, or CI. A cluster that cannot be moved stays on the dying channel, also after `eolDate`. The platform does not upgrade node pools, and does not hold the flip back for them: a cluster whose node pools are outside the new minor's skew is still moved. The notice (E3) is what gives the customer the lead time to move them first.
+**E7. Escalation.** SRE receives a page for each cluster still on the retiring channel while any of these conditions holds.
 
-**E7. Escalation.** SRE is paged for a cluster on a dying channel while any of these holds:
+- The scheduled time falls after `eolDate`.
+- The notice is still undelivered after `eolDate − eolNoticeLeadTime`.
+- At or after the scheduled time, the cluster is pinned, the retiring channel has no Default Z or the destination fails a required check.
+- The cluster remains on the channel at or after `eolDate`.
 
-- its flip time is after `eolDate`, or it has no flip time and `eolDate − eolNoticeLeadTime` has passed
-- its flip time has passed, and it cannot be moved because it is pinned, the dying channel has no Default Z, or the move fails a check
-- `eolDate` has passed
-
-Before `eolDate`, two situations do not page: being in flight, and still upgrading towards the dying channel's Default Z.
+Before `eolDate`, an upgrade in progress or a wait to reach the retiring channel's Default Z does not by itself trigger a page.
 
 ### Install examples
 
-Unless a row says otherwise:
-
-- stable-4.20 is selectable, and its Default Z is 4.20.15
-- the account has none of the internal feature gates
+Unless a row says otherwise, the account has no internal feature gates and can select `stable-4.20`, whose Default Z is `4.20.15`.
 
 | #   | Request                                                                                               | Result                                                                | Rules       |
 | --- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------- |
@@ -746,12 +675,7 @@ Unless a row says otherwise:
 
 ### Channel change examples
 
-Unless a row says otherwise:
-
-- the cluster runs 4.20.13
-- every channel exists, is selectable and has a Default Z
-- the request includes every required acknowledgement
-- all node pools run 4.20
+Unless a row says otherwise, the cluster runs `4.20.13` and all node pools run `4.20`. Every channel exists, is selectable and has a Default Z. The request includes every required acknowledgement.
 
 | #   | Running | From        | To          | Situation                                           | Result                                          | Rules                                               |
 | --- | ------- | ----------- | ----------- | --------------------------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
@@ -777,9 +701,9 @@ Unless a row says otherwise:
 | M20 | 4.20.13 | stable-4.20 | stable-4.21 | SRE override; a required acknowledgement is missing | accepted                                        | C9                                                  |
 | M21 | 4.20.13 | stable-4.20 | stable-4.21 | SRE override; a node pool runs 4.18                 | rejected                                        | C9, C6                                              |
 
-#### T20: EUS walk after M12
+#### T20: Two-step EUS upgrade after M12
 
-Setup: stable-4.21's Default Z is 4.21.7; eus-4.22's Default Z is 4.22.1. Times are illustrative.
+The Default Z is `4.21.7` for `stable-4.21` and `4.22.1` for `eus-4.22`. Times are illustrative.
 
 | Time | Event                   | Channel target           | Running | Slot | Rules                         |
 | ---- | ----------------------- | ------------------------ | ------- | ---- | ----------------------------- |
@@ -791,18 +715,13 @@ Setup: stable-4.21's Default Z is 4.21.7; eus-4.22's Default Z is 4.22.1. Times 
 
 ### End of life examples
 
-**Illustrative settings:** `eolNoticeLeadTime` = 30 days, `eolFlipMargin` = 10 days. D is `eolDate`.
+In these examples, D is `eolDate`, `eolNoticeLeadTime` is 30 days and `eolFlipMargin` is 10 days.
 
-Unless a row says otherwise:
-
-- the cluster is on stable-4.20, whose Default Z is 4.20.15
-- the next channel is stable-4.21, whose Default Z is 4.21.7
-- `installsClosedDate` is D − 60d
-- node pools run 4.20
+Unless a row says otherwise, the cluster uses `stable-4.20` with a Default Z of `4.20.15`. The next channel is `stable-4.21` with a Default Z of `4.21.7`. The retiring channel closes to new installs (`installsClosedDate`) at D − 60d. Node pools run `4.20`.
 
 #### Flip decisions
 
-Each row describes the cluster at its flip time. The notice was delivered, the cluster is not pinned, and it is not in flight, unless the row says otherwise.
+The test tables call the EOL channel change a “flip” (E5). Unless a row says otherwise, assess the cluster at the scheduled time. Assume the customer received the notice and the cluster is unpinned with no upgrade in progress.
 
 | #   | Situation                                                                                    | Outcome                                        | SRE  | Rules                                             |
 | --- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---- | ------------------------------------------------- |
@@ -832,7 +751,7 @@ Each row describes the cluster at its flip time. The notice was delivered, the c
 
 #### T22: Late notice
 
-Setup: as T21; notifications are down until D − 20d.
+The cluster starts as in T21. The notification service is unavailable until D − 20d.
 
 | Time    | Event                             | `.spec.channel` | Running | Notice    | SRE  | Rules                                    |
 | ------- | --------------------------------- | --------------- | ------- | --------- | ---- | ---------------------------------------- |
@@ -843,7 +762,7 @@ Setup: as T21; notifications are down until D − 20d.
 
 #### T23: Pinned cluster
 
-Setup: as T21; the cluster is pinned to 4.20.13.
+The cluster starts as in T21 with a pin to 4.20.13.
 
 | Time    | Event                                    | `.spec.channel` | Running | Notice                     | SRE  | Rules                                                        |
 | ------- | ---------------------------------------- | --------------- | ------- | -------------------------- | ---- | ------------------------------------------------------------ |
@@ -855,7 +774,7 @@ Setup: as T21; the cluster is pinned to 4.20.13.
 
 ## Part 4: CI results
 
-A payload's CI result decides whether it can become a Default Z (D2, D7). This part defines how that result is produced.
+The Channel controller uses the CI result for a release image to decide whether that release can become the Default Z (D2, D7).
 
 ### Controls and circumstances
 
@@ -868,16 +787,13 @@ A payload's CI result decides whether it can become a Default Z (D2, D7). This p
 
 ### Rules
 
-**V1. Matrix.** A CI run tests one payload, the target. When the run starts, it fixes its source releases: every release, other than the target, that is running or pinned in any region on the target's minor. For a candidate that is a Y+1 target, the sources also include those on the minor below. Nightly runs use sources on the target's minor only. Each pairing installs the source, upgrades it to the target, and runs the e2e suite. The run also installs the target directly.
+**V1. Test matrix.** Each run tests one target release image. At the start of the run, CI identifies every release on the target minor that a cluster runs or has pinned in any region. It excludes the target itself. For a candidate for the next minor (Y+1), CI also includes releases running or pinned on the preceding minor. Nightly runs cover only the target minor.
 
-**V2. Run result.** A run fails as soon as any pairing fails, and passes when every pairing has passed. Until then it is pending. A failed nightly run triggers a revert request to OCP.
+For each source release, CI installs the source, upgrades it to the target and runs the end-to-end tests. CI also tests a fresh install of the target.
 
-**V3. Payload result.** A payload's CI result is the result of its most recent run that passed or failed.
+**V2. Run result.** A run fails as soon as any source and target pair fails. It passes when every pair has passed. Until then it is pending. A failed nightly run triggers a revert request to OCP.
 
-- A newer finished run always replaces an older one, whichever way either went.
-- A pending run changes nothing.
-- Results never expire.
-- A payload with no finished run has no result, which is not a pass (D2).
+**V3. Image result.** The most recent completed run determines the CI result for the release image. A new pass replaces an older failure and a new failure replaces an older pass. Pending runs leave the result unchanged. Results never expire. If no run has finished, the image has no result and does not meet D2.
 
 ### Examples
 
@@ -903,36 +819,36 @@ The fleet across all regions runs 4.20.13, 4.21.3 and 4.21.5, and one cluster is
 
 ## Part 5: Invariants
 
-These follow from the rules and must hold at all times. Randomized fleet simulations check them.
+Randomized fleet simulations check that these rules hold at all times.
 
-| #   | Invariant                                                                                                                                                 | Follows from   |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
-| I1  | The number of clusters in flight in a region never exceeds `MAX_CONCURRENT_UPGRADES`.                                                                     | L1, L6, L10    |
-| I2  | A cluster holds a slot exactly while it is in flight, and never more than one.                                                                            | L1, L9         |
-| I3  | No timeout frees a slot. Only soaking, a pin, or a deletion request ends an attempt.                                                                      | L9             |
-| I4  | Unless SRE sets or changes a pin, an in-flight cluster's target never changes.                                                                            | L6, L7         |
-| I5  | Without a pin, a cluster is never targeted at a release older than the one it runs.                                                                       | L10            |
-| I6  | The stuck and soak-stuck metrics are never both 1 for the same attempt.                                                                                   | L3, L5         |
-| I7  | `seaplane_channel_upgrades_started` never decreases.                                                                                                      | L5             |
-| I8  | A controller restart changes no state, condition or metric value.                                                                                         | L2, L5, L7     |
-| I9  | The default depends only on the current inputs, except that it keeps its value while a source cannot be read.                                             | D1, D9         |
-| I10 | The default is never an excluded release.                                                                                                                 | D2, D7         |
-| I11 | The default never has a failed CI result, and it lacks a CI pass only when it is the floor release.                                                       | D2, D7         |
-| I12 | When `minVersion` is set, the default is at or above it, or SRE is paged.                                                                                 | D6, D7         |
-| I13 | Without `minVersion`, the default is never above the landing point.                                                                                       | D5, D6         |
-| I14 | Without `minVersion`, the default is always aged.                                                                                                         | D5, D6         |
-| I15 | With the same inputs apart from the day-offset, a region with a larger day-offset never has a newer default.                                              | D3, D5, D7     |
-| I16 | The SLO breach alert never changes the default.                                                                                                           | D9             |
-| I17 | A channel without a default is never selectable.                                                                                                          | D8             |
-| I18 | A channel change never lowers a cluster's minor or changes its major.                                                                                     | C3             |
-| I19 | When a customer or SRE move is admitted, every node pool is within two minors of each control-plane minor the move passes through. An EOL flip is exempt. | C4, C5, C6, E5 |
-| I20 | EOL never moves a pinned cluster, and never bypasses an exclusion or CI.                                                                                  | E5, E6         |
-| I21 | Every customer is notified at least `eolNoticeLeadTime` before their cluster is flipped.                                                                  | E3, E4, E5     |
-| I22 | From `eolDate`, every cluster still on a dying channel pages SRE.                                                                                         | E7             |
-| I23 | A disabled channel never has a default and is never selectable.                                                                                           | G3             |
-| I24 | Every cluster is installed on a channel that was selectable at the time.                                                                                  | N1             |
-| I25 | Without a pin, an unhealthy cluster never starts an attempt.                                                                                              | L11            |
-| I26 | A waiting pinned cluster is never passed over for an unpinned one.                                                                                        | L12            |
-| I27 | A payload's CI result always comes from its most recent finished run.                                                                                     | V3             |
-| I28 | A cluster with upgrades disabled is never upgraded except through its pin.                                                                                | L10, N3        |
-| I29 | No upgrade, including an EOL flip, ever changes a node pool's version.                                                                                    | E6             |
+| #   | Invariant                                                                                                                                                                                                 | Follows from |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
+| I1  | The number of clusters in flight in a region never exceeds `MAX_CONCURRENT_UPGRADES`.                                                                                                                     | L1, L6, L10  |
+| I2  | A cluster holds a slot exactly while it is in flight, and never more than one.                                                                                                                            | L1, L9       |
+| I3  | No timeout frees a slot. Only soaking, a pin, or a deletion request ends an attempt.                                                                                                                      | L9           |
+| I4  | Only a pin set or changed by SRE or an internal account with the required feature gate can replace an upgrade target during an attempt.                                                                   | L6, L7, N3   |
+| I5  | Without a pin, a cluster is never targeted at a release older than the one it runs.                                                                                                                       | L10          |
+| I6  | The stuck and soak-stuck metrics are never both 1 for the same attempt.                                                                                                                                   | L3, L5       |
+| I7  | `seaplane_channel_upgrades_started` never decreases.                                                                                                                                                      | L5           |
+| I8  | A controller restart changes no state, condition or metric value.                                                                                                                                         | L2, L5, L7   |
+| I9  | The default depends only on the current inputs, except that it keeps its value while a source cannot be read.                                                                                             | D1, D9       |
+| I10 | The default is never an excluded release.                                                                                                                                                                 | D2, D7       |
+| I11 | The default never has a failed CI result, and it lacks a CI pass only when it is the floor release.                                                                                                       | D2, D7       |
+| I12 | When `minVersion` is set, the default is at or above it, or SRE is paged.                                                                                                                                 | D6, D7       |
+| I13 | Without `minVersion`, the default is never above the upper bound (D4).                                                                                                                                    | D5, D6       |
+| I14 | Without `minVersion`, the default always meets the region's minimum age requirement.                                                                                                                      | D5, D6       |
+| I15 | With the same inputs apart from the day-offset, a region with a larger day-offset never has a newer default.                                                                                              | D3, D5, D7   |
+| I16 | The SLO breach alert never changes the default.                                                                                                                                                           | D9           |
+| I17 | A channel without a default is never selectable.                                                                                                                                                          | D8           |
+| I18 | A channel change never lowers a cluster's minor or changes its major.                                                                                                                                     | C3           |
+| I19 | A customer or SRE request to move to a later minor must pass the node pool version skew check for the destination and any intermediate minor. Same-minor changes and EOL channel changes skip this check. | C3–C6, E5    |
+| I20 | An EOL channel change respects pins, release exclusions and CI requirements.                                                                                                                              | E5, E6       |
+| I21 | The controller waits at least `eolNoticeLeadTime` after the customer receives notice before changing the channel at EOL.                                                                                  | E3, E4, E5   |
+| I22 | From `eolDate`, SRE receives a page for every cluster still on the retiring channel.                                                                                                                      | E7           |
+| I23 | A disabled channel never has a default and is never selectable.                                                                                                                                           | G3           |
+| I24 | Every cluster is installed on a channel that was selectable at the time.                                                                                                                                  | N1           |
+| I25 | Without a pin, an unhealthy cluster never starts an attempt.                                                                                                                                              | L11          |
+| I26 | Waiting pinned clusters get free slots before unpinned clusters.                                                                                                                                          | L12          |
+| I27 | The most recent completed run determines the CI result for a release image.                                                                                                                               | V3           |
+| I28 | A cluster with upgrades disabled is never upgraded except through its pin.                                                                                                                                | L10, N3      |
+| I29 | The platform leaves node pool versions unchanged during upgrades and EOL channel changes.                                                                                                                 | E6           |
