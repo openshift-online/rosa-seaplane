@@ -71,7 +71,7 @@ resource "aws_iam_role_policy" "platform_api_login_signing" {
       Action   = "kms:Sign"
       Resource = one(module.regional_login_oidc[*].signing_key_arn)
       Condition = {
-        StringEquals = { "kms:SigningAlgorithm" = "ECDSA_SHA_256" }
+        StringEquals = { "kms:SigningAlgorithm" = "RSASSA_PKCS1_V1_5_SHA_256" }
       }
     }]
   })

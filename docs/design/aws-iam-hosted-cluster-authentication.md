@@ -60,7 +60,7 @@ Central signing keeps a single evaluation path at the cost of putting the Platfo
 
 Every cluster in a region trusts the same issuer and JWKS, and each token names its cluster in `aud`.
 
-Keys are AWS KMS asymmetric (`ECC_NIST_P256`, ES256), **generated in KMS and never imported**, so there is no export path and no key material in memory, on disk or in backups.
+Keys are AWS KMS asymmetric (`RSA_2048`, RS256), **generated in KMS and never imported**, so there is no export path and no key material in memory, on disk or in backups.
 
 ### Cedar Model
 
@@ -118,7 +118,7 @@ sequenceDiagram
     GW->>API: X-Amz-Caller-Arn, X-Amz-Account-Id
     API->>Cedar: ClusterAuthenticate on Cluster
     Cedar-->>API: allow
-    API->>KMS: Sign(ES256, regional login key)
+    API->>KMS: Sign(RS256, regional login key)
     KMS-->>API: signature
     API-->>CLI: JWT (≤15 min)
     CLI-->>User: ExecCredential {token, expirationTimestamp}
@@ -136,7 +136,7 @@ A Cedar denial returns 403 and no token, so a principal without access cannot au
 JOSE header, where `kid` is what a verifier uses to select the key from the JWKS during rotation:
 
 ```json
-{ "alg": "ES256", "kid": "<key id>" }
+{ "alg": "RS256", "kid": "<key id>" }
 ```
 
 Claims:
@@ -183,7 +183,7 @@ The creator expression is the only place privilege is assigned outside RBAC, and
 
 The operator renders this configuration, taking the issuer URL from its regional configuration, so changing the issuer is a configuration change that reconciles onto every cluster. The Platform API signs tokens for the same issuer URL, and both are configured from the same regional output.
 
-The hosted kube-apiserver accepts ES256 tokens and evaluates the CEL creator expression; both were verified end to end against a hosted cluster.
+The hosted external OIDC webhook requires RS256 signatures. The hosted AWS IAM authentication lifecycle test verifies that a token issued by the Platform API can authenticate to the hosted kube-apiserver and access the API with the creator's permissions.
 
 ### Issuer Documents
 
