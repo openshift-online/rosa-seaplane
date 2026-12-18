@@ -32,9 +32,12 @@ RUN microdnf install -y \
       postgresql \
       python3 \
       python3-pip \
+      python3.12 \
+      python3.12-pip \
       gnupg2 \
       skopeo && \
     pip3 install --no-cache-dir boto3==1.35.86 pyyaml==6.0.2 && \
+    python3.12 -m pip install --no-cache-dir boto3==1.35.86 pyyaml==6.0.2 && \
     microdnf clean all && \
     rm -rf /var/cache/yum
 
