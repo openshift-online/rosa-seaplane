@@ -7,7 +7,7 @@ seaplane-operator:
   image:
     registry: ""
     repository: rosa-seaplane-operator
-    tag: "282bcf5b4ee15dba78b23a2080ee67e401d2fe3b@sha256:f84b724f90aa90ec2c204a9d85b573b68d5feda6af336a772925f6c5534db745"
+    tag: "f3824d3ef70c1193c5ca44110bbd21c067228aa0@sha256:f5a50ea8a14892a99b70a6c1c417f5cd606c6ab1d254152507ab87207ae067d9"
     pullPolicy: Always
 
   installerRole:
