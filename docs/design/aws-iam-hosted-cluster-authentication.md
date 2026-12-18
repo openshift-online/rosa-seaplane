@@ -44,7 +44,7 @@ Hosted clusters authenticate users with their AWS IAM identities through a Seapl
 
 Only alternatives 3 and 4 avoid the token webhook, and the difference between them is who issues the token. Owning the issuer keeps a console path open, removes the customer-side AWS setup, and makes who may authenticate a control we own. In exchange we hold signing keys and sit in the login path (see [Risks](#risks)).
 
-For JWT validation through structured authentication configuration, the kube-apiserver fetches only `/.well-known/openid-configuration` and the `jwks_uri` it names. It never calls an authorization or token endpoint. The OIDC surface we publish is therefore two static JSON documents, and `terraform/modules/regional-oidc` already serves exactly this shape for the service-account issuer: private S3 behind CloudFront with Origin Access Control, and zero CloudFront cache TTL so publishing updated issuer documents needs no CDN invalidation. The token exchange is an ordinary SigV4 route alongside the existing cluster routes in `seaplane-api/pkg/server/server.go`, and the authorization decision reuses `seaplane-api/pkg/authz`.
+For JWT validation through structured authentication configuration, the kube-apiserver fetches only `/.well-known/openid-configuration` and the `jwks_uri` it names. It never calls an authorization or token endpoint. The OIDC surface we publish is therefore two static JSON documents, and `terraform/modules/regional-oidc` already serves exactly this shape for the service-account issuer: private S3 behind CloudFront with Origin Access Control, and zero CloudFront cache TTL. The token exchange is an ordinary SigV4 route alongside the existing cluster routes in `seaplane-api/pkg/server/server.go`, and the authorization decision reuses `seaplane-api/pkg/authz`.
 
 ### Issuer Placement
 
@@ -189,9 +189,7 @@ The hosted kube-apiserver accepts ES256 tokens and evaluates the CEL creator exp
 
 The discovery document and JWKS are regional infrastructure rather than runtime state: one pair per region, identical for every cluster, changing only when the signing key changes. They are published by Terraform alongside the key and the bucket, so there is no runtime writer and no publishing logic in the Platform API. The Platform API only checks Cedar and calls `kms:Sign`.
 
-KMS does not rotate asymmetric keys, so we rotate them ourselves as an automated action: create a new key, publish a JWKS carrying both public keys, switch signing to the new `kid`, then drop the old one once the maximum token lifetime has passed (see **R2** and Operability).
-
-The issuing route sets a 15-minute token lifetime. Someone with direct `kms:Sign` access can choose a later expiry. Revoking that access stops further signing. To reject tokens already signed with a compromised key, remove the key from the published JWKS and clear the caches of the hosted kube-apiserver replicas that trust the issuer (see Operability).
+The issuing route sets a 15-minute token lifetime. Suspected unauthorized signing, which can bypass that limit, calls for emergency key revocation.
 
 ## Consequences
 
@@ -232,8 +230,7 @@ This is the main downside compared to the AWS-native alternative, which kept Sea
 
 - **Exposure**: we become an identity provider. We own the signing keys that mint cluster credentials, and with them key generation, rotation, revocation, access logging and incident response for key compromise.
 - **What limits it**: private keys never leave AWS KMS, so there is no key material in Platform API memory, on disk, or in backups. Every `Sign` call is recorded in CloudTrail, giving an independent record of every token minted.
-- **What does not limit it**: KMS does not rotate asymmetric keys itself.
-- **Required follow-up**: rotation is automated in the platform, on a regular schedule and on demand. For planned rotation, overlap the old and new keys until the last token issued with the old key expires. For a compromised key, rehearse emergency revocation across every hosted cluster that trusts the regional issuer. Revocation completes when all affected kube-apiserver replicas reject new authentication attempts using the old key.
+- **Mitigation**: the platform manages scheduled and on-demand rotation of asymmetric KMS keys. See [Operability](#operability) for planned rotation and emergency revocation.
 
 ### R3: OCPSTRAT-2375 is an unscheduled external dependency
 
@@ -274,8 +271,7 @@ This is the main downside compared to the AWS-native alternative, which kept Sea
 ### Performance
 
 - A KMS `Sign` call adds roughly 10–20 ms to token issuance. At one issuance per user per 15 minutes this is immaterial.
-- The kube-apiserver caches JWKS, so steady-state validation is local signature verification. The [OpenShift 4.21 OIDC verifier](https://github.com/openshift/kubernetes/blob/release-4.21/vendor/github.com/coreos/go-oidc/jwks.go#L104-L140) can keep using a cached key as long as it verifies the signature. Cache expiry controls when a failed verification can trigger a JWKS fetch. A removed key therefore has no fixed eviction deadline.
-- Zero CloudFront TTL means every JWKS fetch reaches S3. The kube-apiserver maintains its own cache. At this request volume the origin fetches are negligible, as with the service-account issuer.
+- The kube-apiserver caches the JWKS independently of CloudFront. A verifier can keep accepting signatures from a cached key after it is removed from the published JWKS, as in [OpenShift 4.21](https://github.com/openshift/kubernetes/blob/release-4.21/vendor/github.com/coreos/go-oidc/jwks.go#L104-L140).
 
 ### Cost
 
@@ -285,8 +281,8 @@ This is the main downside compared to the AWS-native alternative, which kept Sea
 
 ### Operability
 
-- **Planned key rotation**: create a new KMS key, publish both public keys in the regional JWKS, and switch issuance to the new `kid`. Wait at least 15 minutes after the last token was issued with the old key before removing its public key. Planned rotation requires no kube-apiserver restart.
-- **Emergency key revocation**: stop signing with the compromised key, revoke access to it, and serve the replacement JWKS without that key. After confirming the updated JWKS is reachable, roll every kube-apiserver replica in every hosted cluster that trusts the regional issuer. The rollout clears the cached JWKS and token authentication results. Confirm that tokens signed with the old key are rejected and tokens signed with the replacement still work.
+- **Planned key rotation**: publish both public keys and switch issuance to the replacement. Remove the old public key after all platform-issued tokens signed with the old key have expired.
+- **Emergency key revocation**: revoke signing access to the compromised key, publish the replacement JWKS without it, and switch issuance to the replacement key. Once the updated JWKS is reachable, roll every kube-apiserver replica that trusts the regional issuer to clear cached keys.
 - **Deployment**: a bucket, distribution, signing key and published issuer documents per region, all in Terraform. The Platform API's only addition is `kms:Sign` on its existing EKS Pod Identity role, with the key ARN and issuer URL as configuration. The operator is configured with the same issuer URL.
 - **Debugging a failed login**: check the Platform API denial log for the Cedar provenance, then confirm the discovery document and JWKS are reachable at the issuer URL, then confirm the HostedCluster's `audiences` matches the cluster UID in the token.
 - **Fleet impact**: once a region has a login issuer, every cluster gains AWS IAM login on its next reconcile. Configuring the issuer, or changing it, restarts each hosted kube-apiserver once as it reconciles, and during a change a cluster that has not yet reconciled rejects newly issued tokens.
