@@ -6,7 +6,7 @@ locals {
   issuer_url    = "https://${aws_cloudfront_distribution.issuer.domain_name}"
   discovery_key = ".well-known/openid-configuration"
   jwks_key      = "keys.json"
-  algorithm     = "ES256"
+  algorithm     = "RS256"
 
   tags = {
     Name      = local.name
@@ -18,7 +18,7 @@ locals {
 
 resource "aws_kms_key" "signing" {
   description              = "AWS IAM login token signing key for ${var.regional_id}"
-  customer_master_key_spec = "ECC_NIST_P256"
+  customer_master_key_spec = "RSA_2048"
   key_usage                = "SIGN_VERIFY"
   deletion_window_in_days  = 7
 
@@ -63,8 +63,8 @@ data "aws_kms_public_key" "signing" {
   key_id = aws_kms_key.signing.key_id
 }
 
-data "external" "public_key_coordinates" {
-  program = ["python3", "${path.module}/p256_coordinates.py"]
+data "external" "rsa_jwk" {
+  program = ["python3", "${path.module}/rsa_jwk.py"]
 
   query = {
     public_key = data.aws_kms_public_key.signing.public_key
@@ -202,13 +202,12 @@ resource "aws_s3_object" "jwks" {
 
   content = jsonencode({
     keys = [{
-      kty = "EC"
+      kty = "RSA"
       use = "sig"
-      crv = "P-256"
       alg = local.algorithm
       kid = aws_kms_key.signing.key_id
-      x   = data.external.public_key_coordinates.result.x
-      y   = data.external.public_key_coordinates.result.y
+      n   = data.external.rsa_jwk.result.n
+      e   = data.external.rsa_jwk.result.e
     }]
   })
 }
