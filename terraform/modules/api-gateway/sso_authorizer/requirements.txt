@@ -1,5 +1,2 @@
 cryptography==51.0.1
 PyJWT[crypto]==2.15.1
-# Pin transitive dependencies too, so fresh builds resolve the same package.
-cffi==2.1.1
-pycparser==3.12
