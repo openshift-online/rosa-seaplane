@@ -36,7 +36,7 @@ deployment_name: "{{ aws_region }}"
 # @doc platform_image Platform container image, built by Konflux from terraform/modules/platform-image/Dockerfile and shared from ECR. Runs the RC/MC CodeBuild projects and the ECS bootstrap, bastion, and log-collection tasks.
 # @used-by platform_image pipeline-provisioner-inputs/management-cluster.json.j2
 # @used-by platform_image pipeline-provisioner-inputs/regional-cluster.json.j2
-platform_image: "669421954122.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-ci:73edae04747b6a448843db403fc938060aac4bca"
+platform_image: "669421954122.dkr.ecr.us-east-1.amazonaws.com/rosa-seaplane-ci:26f6dcb8c154c216b1def5bef48b1f70aacd2733"
 
 aws:
   # @doc aws.account_id Regional AWS account ID.
