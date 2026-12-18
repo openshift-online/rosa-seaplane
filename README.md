@@ -47,9 +47,9 @@ See [Provision a New Environment](docs/environment-provisioning.md) for the full
 
 For local development and testing, use the ephemeral workflow to provision a short-lived environment in a shared dev account. See [Provisioning a Development Environment](docs/development-environment.md) for a quick-start guide, or run `make help` for all available targets.
 
-### Staging hosted cluster
+### Hosted clusters
 
-To create a hosted cluster on staging with your own AWS account, follow [Create a hosted cluster on staging](docs/staging-hosted-cluster.md).
+For integration or staging, follow the [ROSA Seaplane HCP quick start](docs/staging-hosted-cluster.md). For developer provisioning, including ephemeral environments, see [Provision a Hosted Cluster](docs/hostedcluster-provisioning.md).
 
 ## CI
 

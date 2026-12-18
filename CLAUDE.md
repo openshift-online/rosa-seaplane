@@ -111,8 +111,8 @@ docs/
 ├── FAQ.md                        # Architecture decisions Q&A
 ├── design/                       # ADRs (Architecture Decision Records)
 ├── environment-provisioning.md
-├── hostedcluster-provisioning.md # User-facing: create & access a hosted cluster
-├── staging-hosted-cluster.md     # Create a hosted cluster on staging
+├── hostedcluster-provisioning.md # Developer provisioning, including ephemeral environments
+├── staging-hosted-cluster.md     # User quick start for integration and staging
 ├── hostedcluster-teardown.md     # Admin-only: manual teardown & force cleanup
 ├── development-environment.md
 ├── adding-alerting-rules.md      # Developer guide for adding alerting rules
