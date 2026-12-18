@@ -3744,6 +3744,26 @@ class TestPlatformAPIChart:
         assert env["AWS_REGION"]["value"] == "us-east-1"
         assert env["INSTALLER_ROLE_CONFIG_FILE"]["value"] == "/etc/platform-api/installer-role/config.yaml"
 
+    def test_aws_iam_login_uses_the_same_issuer_in_both_workloads(self, tmp_path):
+        issuer = "https://login.us-east-1.example.com"
+        key = "arn:aws:kms:us-east-1:111111111111:key/11111111-2222-3333-4444-555555555555"
+        values = {
+            "seaplane-api": {"clusterToken": {"issuerURL": issuer, "signingKeyARN": key}},
+            "seaplane-operator": {"awsIAMLogin": {"issuerURL": issuer}},
+        }
+
+        resources, _ = _helm_platform(tmp_path, values)
+        deployment = _resource(resources, "Deployment", "platform-api")
+        api = deployment["spec"]["template"]["spec"]["containers"][0]
+        assert {"name": "AWS_IAM_LOGIN_ISSUER_URL", "value": issuer} in api["env"]
+        assert {"name": "AWS_IAM_LOGIN_SIGNING_KEY_ARN", "value": key} in api["env"]
+
+        resources, _ = _helm_seaplane_operator(tmp_path, values)
+        statefulset = _resource(resources, "StatefulSet", "seaplane-operator")
+        operator = statefulset["spec"]["template"]["spec"]["containers"][0]
+        assert {"name": "AWS_IAM_LOGIN_ISSUER_URL", "value": issuer} in operator["env"]
+        assert all(entry["name"] != "AWS_IAM_LOGIN_SIGNING_KEY_ARN" for entry in operator["env"])
+
     def test_authz_table_names_and_globals_render_in_dependency(self, tmp_path):
         tables = {
             "policies": "policies-eu-west-2",
@@ -3782,7 +3802,7 @@ class TestPlatformAPIChart:
         assert chart["name"] == "seaplane-api"
         assert chart["dependencies"][0]["name"] == source["name"] == "platform-api"
         assert chart["dependencies"][0]["alias"] == "seaplane-api"
-        assert chart["dependencies"][0]["version"] == source["version"] == "0.2.0"
+        assert chart["dependencies"][0]["version"] == source["version"] == "0.3.0"
         assert len(source["revision"]) == 40
         assert not list((SEAPLANE_API_CHART / "templates").glob("*.yaml"))
 
