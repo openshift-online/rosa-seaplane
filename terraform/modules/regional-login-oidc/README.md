@@ -8,11 +8,9 @@ See [AWS IAM Authentication for Hosted Clusters](../../../docs/design/aws-iam-ho
 
 The key policy lets account administrators manage the key but **denies `kms:Sign` to everyone except `signer_role_arns`**. The explicit deny is the control: with only the usual root statement, any sufficiently privileged principal in the account could mint cluster credentials.
 
-## Why there is a Python script
+## Public signing key
 
-`rsa_jwk.py` decodes the DER public key from KMS and encodes its modulus (`n`) and exponent (`e`) as unpadded base64url for the JWKS. Terraform's `base64decode` requires UTF-8 input after decoding, so it cannot read DER directly.
-
-It runs through `data.external` and needs `python3`, which both the provisioning image (`terraform/modules/platform-image/Dockerfile`) and the CI image (`ci/Containerfile`) provide.
+KMS returns the public key as a base64-encoded DER SubjectPublicKeyInfo. For the RSA-2048 key used here, Terraform checks the expected header and exponent (65537), then publishes the modulus and exponent as unpadded base64url in the JWKS. An unexpected layout stops publication of the JWKS.
 
 ## Inputs and outputs
 
