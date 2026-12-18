@@ -1,6 +1,6 @@
 # regional-login-oidc
 
-The OIDC issuer that hosted kube-apiservers validate AWS IAM login tokens against: a P-256 signing key in KMS, a private S3 bucket behind CloudFront, and the two static documents an issuer serves (`/.well-known/openid-configuration` and `/keys.json`).
+The OIDC issuer that hosted kube-apiservers validate AWS IAM login tokens against: an RSA-2048 signing key in KMS, a private S3 bucket behind CloudFront, and the two static documents an issuer serves (`/.well-known/openid-configuration` and `/keys.json`).
 
 See [AWS IAM Authentication for Hosted Clusters](../../../docs/design/aws-iam-hosted-cluster-authentication.md).
 
@@ -8,11 +8,9 @@ See [AWS IAM Authentication for Hosted Clusters](../../../docs/design/aws-iam-ho
 
 The key policy lets account administrators manage the key but **denies `kms:Sign` to everyone except `signer_role_arns`**. The explicit deny is the control: with only the usual root statement, any sufficiently privileged principal in the account could mint cluster credentials.
 
-## Why there is a Python script
+## Public signing key
 
-`p256_coordinates.py` turns the DER public key KMS returns into the `x` and `y` coordinates a JWK needs. HCL cannot do it: there is no byte-slicing function, `base64decode` rejects non-UTF-8 input, and the 32-byte coordinate boundary does not fall on base64's 3-byte group boundary, so the encoded form cannot be split with `substr` either.
-
-It runs through `data.external` and needs `python3`, which both the provisioning image (`terraform/modules/platform-image/Dockerfile`) and the CI image (`ci/Containerfile`) provide.
+Terraform derives the JWKS directly from the base64-encoded KMS public key. The extraction assumes the RSA-2048 DER layout and public exponent 65537 used by this module.
 
 ## Inputs and outputs
 
