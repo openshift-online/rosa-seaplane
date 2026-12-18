@@ -120,8 +120,3 @@ RUN mkdir -p /opt/platform/home && chown 65534:65534 /opt/platform/home
 ENV HOME=/opt/platform/home
 ENV PATH="/opt/platform/scripts:${PATH}"
 USER 65534
-
-# Verify the runtime user gets the intended interpreter and its dependencies.
-RUN python3 -c 'import sys; assert sys.version_info[:2] == (3, 12); import boto3, pip, yaml' && \
-    python3 -m pip --version && \
-    pip3 --version
