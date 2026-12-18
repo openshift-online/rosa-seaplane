@@ -32,7 +32,7 @@ seaplane-api:
     idleTimeoutSeconds: 60
 seaplane-operator:
   baseDomain: us-east-1.eph-dev0.rosa.devshift.org
-  hcpSlotCount: 4
+  hcpSlotCount: 8
   ecrMirror:
     enabled: true
   upgradeReleaseCatalog:
