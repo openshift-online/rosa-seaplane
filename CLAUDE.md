@@ -107,15 +107,22 @@ argocd/
 └── rosa_seaplane_weekly_security_report.md      # Weekly consolidated adversary scan across all repos
 
 docs/
-├── README.md                 # Architecture overview
-├── FAQ.md                   # Architecture decisions Q&A
-├── design/                  # ADRs (Architecture Decision Records)
+├── README.md                     # Architecture overview and documentation index
+├── FAQ.md                        # Architecture decisions Q&A
+├── design/                       # ADRs (Architecture Decision Records)
 ├── environment-provisioning.md
-├── hostedcluster-provisioning.md  # User-facing: create & access a hosted cluster
+├── hostedcluster-provisioning.md # User-facing: create & access a hosted cluster
+├── staging-hosted-cluster.md     # Create a hosted cluster on staging
 ├── hostedcluster-teardown.md     # Admin-only: manual teardown & force cleanup
 ├── development-environment.md
-├── adding-component-pre-merge.md
-└── sop/                     # Standard operating procedures
+├── adding-alerting-rules.md      # Developer guide for adding alerting rules
+├── adding-component-pre-merge.md # Cross-component e2e testing
+├── platform-api-authorization.md # Cedar authorization for Platform API
+├── zero-egress-ecr-mirror.md     # ECR image mirror for zero-egress MCs
+├── sop/                          # Standard operating procedures
+│   └── break-glass/              # Break-glass troubleshooting SOPs
+├── blog/                         # Engineering blog posts
+└── process/                      # Team process docs (IC, etc.)
 ```
 
 ### Development Workflow

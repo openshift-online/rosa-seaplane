@@ -51,25 +51,41 @@ Detailed architecture and rationale for key technical decisions:
 | [Testing Strategy](design/testing-strategy.md)                                       | Ephemeral and long-lived test environments                                        |
 | [Thanos Metrics Infrastructure](design/thanos-metrics-infrastructure.md)             | Thanos S3 storage, operator, and Pod Identity setup                               |
 | [ZOA Architecture](design/zoa-architecture.md)                                       | Zero Operator Access — Lambda architecture, Terraform modules, security           |
+| [AWS Discovery Design](design/aws-discovery-design.md)                               | AWS discovery API design for installer-role and account access                    |
+| [AWS Preflight Design](design/aws-preflight-design.md)                               | Preflight check flows for installer-role verification                             |
+| [Cluster Upgrades](design/cluster-upgrades.md)                                       | Channel-based cluster upgrade lifecycle and rules                                 |
+| [Cluster Upgrades Examples](design/cluster-upgrades-examples.md)                     | Upgrade rules and examples companion to cluster upgrades design                   |
+| [Customer AWS Access](design/installer-role-account-link.md)                         | Customer AWS account linking and installer role configuration                     |
+| [SSO Lambda Authorizer](design/rosa-seaplane-sso-lambda-authorizer.md)               | Red Hat SSO authorizer for Platform API                                           |
 | [C4 Architecture Model](design/c4/README.md)                                         | Interactive Structurizr C4 model of the regional architecture                     |
 
 ### How-To Guides
 
-| Document                                                                    | Topic                                                                                  |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [Provision a New Environment](environment-provisioning.md)                  | Pipeline-based environment provisioning                                                |
-| [Provisioning a Development Environment](development-environment.md)        | Ephemeral dev environments                                                             |
-| [Environment Promotion](sop/environment-promotion.md)                       | Promote a revision from int to stage (gates, verification, rollback)                   |
-| [Provision a Hosted Cluster](hostedcluster-provisioning.md)                 | Create a ROSA HCP cluster on integration                                               |
-| [Create a hosted cluster on staging](staging-hosted-cluster.md)             | Bring your own AWS account: enrollment request, create, kube-apiserver request         |
-| [Hosted Cluster Teardown](hostedcluster-teardown.md)                        | Admin-only manual teardown and force cleanup                                           |
-| [Adding Alerting Rules](adding-alerting-rules.md)                           | Platform alerting and recording rules                                                  |
-| [Platform API Authorization](platform-api-authorization.md)                 | Configure Cedar authorization for Platform API                                         |
-| [Regional Chart Ownership Migration](regional-chart-ownership-migration.md) | Transfer existing regional workloads from child Applications to direct chart ownership |
-| [Konflux onboarding](konflux-onboarding.md)                                 | Onboard Seaplane images to Konflux CI/CD                                               |
-| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)            | Logging operand pin; Grafana `rhel10/grafana`                                          |
-| [Argo CD Red Hat images](argocd-redhat-images.md)                           | GitOps 1.22 pin on argo-helm 10.9.6                                                    |
-| [Midstream images](midstream-images.md)                                     | AWS-built exceptions and leftover unused chart helpers                                 |
+| Document                                                             | Topic                                                                          |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [Provision a New Environment](environment-provisioning.md)           | Pipeline-based environment provisioning                                        |
+| [Provisioning a Development Environment](development-environment.md) | Ephemeral dev environments                                                     |
+| [Environment Promotion](sop/environment-promotion.md)                | Promote a revision from int to stage (gates, verification, rollback)           |
+| [Provision a Hosted Cluster](hostedcluster-provisioning.md)          | Create a ROSA HCP cluster on integration                                       |
+| [Create a hosted cluster on staging](staging-hosted-cluster.md)      | Bring your own AWS account: enrollment request, create, kube-apiserver request |
+| [Hosted Cluster Teardown](hostedcluster-teardown.md)                 | Admin-only manual teardown and force cleanup                                   |
+| [Adding Alerting Rules](adding-alerting-rules.md)                    | Platform alerting and recording rules                                          |
+| [Platform API Authorization](platform-api-authorization.md)          | Configure Cedar authorization for Platform API                                 |
+| [Adding Component Pre-Merge Testing](adding-component-pre-merge.md)  | Cross-component e2e testing for component repos                                |
+| [Zero-Egress ECR Image Mirror](zero-egress-ecr-mirror.md)            | ECR image mirror for zero-egress management clusters                           |
+| [Konflux onboarding](konflux-onboarding.md)                          | Onboard Seaplane images to Konflux CI/CD                                       |
+| [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)     | Logging operand pin; Grafana `rhel10/grafana`                                  |
+| [Argo CD Red Hat images](argocd-redhat-images.md)                    | GitOps 1.22 pin on argo-helm 10.9.6                                            |
+| [Midstream images](midstream-images.md)                              | AWS-built exceptions and leftover unused chart helpers                         |
+
+### Standard Operating Procedures
+
+| Document                                                        | Topic                                                        |
+| --------------------------------------------------------------- | ------------------------------------------------------------ |
+| [Rebuild Integration](sop/rebuild-integration.md)               | Tear down and re-provision the integration environment       |
+| [SRE UI Access](sop/sre-ui-access.md)                           | Browser access to Grafana, ArgoCD, Prometheus via SRE UI ALB |
+| [Break-Glass Access](sop/break-glass/README.md)                 | Break-glass troubleshooting SOPs                             |
+| [ArgoCD Status (Break-Glass)](sop/break-glass/argocd-status.md) | ArgoCD status troubleshooting via break-glass                |
 
 ### Reference
 
