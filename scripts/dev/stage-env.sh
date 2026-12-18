@@ -249,6 +249,8 @@ cmd_account_allowlist() {
 cmd_seed_authz() {
     [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
 
+    [[ -z "${CALLER_ARN+x}" || -n "${CALLER_ARN:-}" ]] || die "CALLER_ARN must be nonempty when supplied"
+
     setup_aws_config
     write_stage_container_config
 
@@ -263,6 +265,7 @@ cmd_seed_authz() {
         -w /workspace \
         -e "AWS_DEFAULT_REGION=$STAGE_REGION" \
         -e "AWS_REGION=$STAGE_REGION" \
+        -e CALLER_ARN \
         "$CI_IMAGE" \
         scripts/dev/seed-authz-grants.sh "$ACCOUNT_ID" "$STAGE_REGION"
     echo "==> seeded authz grants for $ACCOUNT_ID: done"
