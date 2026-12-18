@@ -38,6 +38,61 @@ export -f aws awscurl
                                 LOG=str(log), REPO_ROOT=str(ROOT), **env)
         return result, log.read_text().splitlines() if log.exists() else []
 
+    def test_candidate_grant_only_for_disposable_accounts(self):
+        script = """aws() {
+  if [[ "$*" == *rrp-customer* ]]; then echo 222222222222; else echo 111111111111; fi
+}
+awscurl() {
+  if [[ "$*" == *"/api/v0/feature_gate" ]]; then
+    account=111111111111
+    if [[ "$AWS_PROFILE" == rrp-customer ]]; then account=222222222222; fi
+    jq --arg ns "account-$account" '.metadata.name = "features" | .metadata.namespace //= $ns' <<<"$GATE"
+    return
+  fi
+  printf '%s %s\\n' "$AWS_PROFILE" "$*" >> "$LOG"
+}
+export -f aws awscurl
+ci/e2e-hooks/seed-upgrade-channels.sh
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            log = tmp / "grants"
+            endpoint = "https://example.test"
+            (tmp / "eph-prefix").write_text("eph-abcxyz")
+            (tmp / "regional-terraform-outputs.json").write_text(json.dumps({
+                "deployment_name": {"value": "us-east-1-eph-abcxyz"},
+                "api_gateway_invoke_url": {"value": endpoint},
+            }))
+            env = dict(SHARED_DIR=directory, CREDS_DIR=directory, LOG=str(log), RC_AWS_PROFILE="rrp-rc",
+                       AWS_DEFAULT_REGION="us-east-1", BASE_URL=endpoint, E2E_ACCOUNT_ID="111111111111",
+                       E2E_CUSTOMER_ACCOUNT_ID="222222222222",
+                       GATE='{"metadata":{"name":"features"},"spec":{"featureSet":"Default"}}')
+            result = self.run_shell(script, **env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            grants = log.read_text().splitlines()
+            self.assertEqual(len(grants), 2)
+            for request, account in zip(grants, ("111111111111", "222222222222")):
+                self.assertTrue(request.startswith("rrp-rc "))
+                self.assertTrue(request.endswith("/account_feature_gates/" + account))
+                self.assertIn("-X POST", request)
+                self.assertIn('"featureGates":{"PrivateUpgradeChannels":true}', request)
+            log.unlink()
+            for overrides, success in [
+                ({"BASE_URL": "https://standing.test"}, True),
+                ({"E2E_ACCOUNT_ID": "333333333333"}, False),
+                ({"GATE": '{"metadata":{"namespace":"account-999999999999"},"spec":{"featureSet":"Default"}}'}, False),
+                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":true}}}'}, True),
+                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":false}}}'}, False),
+                ({"GATE": '{"metadata":{"uid":"exists"},"spec":{"featureGates":{"Other":true}}}'}, False),
+            ]:
+                result = self.run_shell(script, **{**env, **overrides})
+                self.assertEqual(result.returncode == 0, success, result.stderr)
+                self.assertFalse(log.exists(), overrides)
+            (tmp / "api_url").write_text(endpoint)
+            result = self.run_shell(script, **env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(log.exists())
+
     def run_seed_script(self, directory, role_name=None, user_name=None):
         """Run the direct seed script against a fake AWS CLI and return its write payloads."""
         directory = Path(directory)

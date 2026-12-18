@@ -7,5 +7,5 @@ appVersion: "0.1.0"
 dependencies:
   - name: platform-api
     alias: seaplane-api
-    version: 0.2.0
+    version: 0.3.0
     repository: git+https://github.com/openshift-online/rosa-seaplane-api.git

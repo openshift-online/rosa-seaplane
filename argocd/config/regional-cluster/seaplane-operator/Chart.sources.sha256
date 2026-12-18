@@ -1,2 +1,2 @@
 # SHA-256 of the normalized uncompressed tar payload (gzip output can vary by toolchain).
-fb1d8b03d32585324203b068d28979acf2225a170065e1e94cf8df845b46e2a9  charts/seaplane-operator-0.1.0.tgz
+a976d95efa2c985e878410c0a76cc807d2955d855ff51fc4e1b743c52dcb44e9  charts/seaplane-operator-0.2.0.tgz

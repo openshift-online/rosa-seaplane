@@ -240,6 +240,7 @@ for _account in "${_accounts[@]}"; do
   "${REPO_ROOT}/scripts/dev/seed-authz-grants.sh" "${_account}" "${_authz_prefix}"
 done
 "${REPO_ROOT}/scripts/dev/seed-platform-feature-gate-grant.sh" "${_rc_account}" "${_authz_prefix}"
+RC_AWS_PROFILE=rrp-rc "${REPO_ROOT}/ci/e2e-hooks/seed-upgrade-channels.sh"
 
 platform_rc=0
 hcp_rc=0

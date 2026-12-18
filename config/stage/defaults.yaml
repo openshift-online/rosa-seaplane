@@ -43,6 +43,23 @@ regional_cluster:
 
 applications:
   regional-cluster:
+    seaplane-api:
+      app:
+        clusterUpgradeTestControls: true
+    seaplane-operator:
+      upgradeReleaseCatalog:
+        cincinnatiURL: https://api.openshift.com
+        # Managed ingress DNS and DNS01 certificates require 5.1.0-ec.2 or newer.
+        minimumReleaseVersion: 5.1.0-ec.2
+        discoveryChannels: [candidate-5.1]
+        # ROSAENG-75491 will supply CI results for release selection.
+        allowMissingCIEvidence: true
+        regionalDayOffset: 0
+        rules:
+          - match: 'candidate-5\.1'
+            zOffset: 0
+      upgrades:
+        maxConcurrent: 1
     thanos:
       receive:
         replicas: 3

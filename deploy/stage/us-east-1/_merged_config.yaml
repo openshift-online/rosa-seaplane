@@ -396,6 +396,7 @@ applications:
           # @doc applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration Maps cluster_lifecycle.default_expiration into the platform-api --default-cluster-expiration flag.
           # @used-by applications.regional-cluster.seaplane-api.app.args.defaultClusterExpiration _context
           defaultClusterExpiration: "{{ cluster_lifecycle.default_expiration }}"
+        clusterUpgradeTestControls: true
       limits:
         # @doc applications.regional-cluster.seaplane-api.limits HTTP server limits passed as env vars to the platform-api binary. Values shown are the binary defaults; set explicitly so environments can override without knowing the binary default.
         # @used-by applications.regional-cluster.seaplane-api.limits _context
@@ -419,6 +420,19 @@ applications:
         # environments but the mirror is not yet active. Set enabled: true per
         # environment (e.g. config/integration/defaults.yaml) and re-bootstrap to activate.
         enabled: false
+      upgradeReleaseCatalog:
+        cincinnatiURL: https://api.openshift.com
+        # Managed ingress DNS and DNS01 certificates require 5.1.0-ec.2 or newer.
+        minimumReleaseVersion: 5.1.0-ec.2
+        discoveryChannels: [candidate-5.1]
+        # ROSAENG-75491 will supply CI results for release selection.
+        allowMissingCIEvidence: true
+        regionalDayOffset: 0
+        rules:
+        - match: 'candidate-5\.1'
+          zOffset: 0
+      upgrades:
+        maxConcurrent: 1
     pagerduty:
       # @doc applications.regional-cluster.pagerduty.enabled Enable PagerDuty alerting in the monitoring stack.
       # @used-by applications.regional-cluster.pagerduty.enabled _context
