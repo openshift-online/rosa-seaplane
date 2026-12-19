@@ -1,6 +1,10 @@
 # Git source pins for dependencies packaged into charts/*.tgz. Helm itself
 # does not fetch Git repositories; the repository's `make helm-deps` handles
 # the git+ source marker in Chart.yaml and vendors these pinned chart paths.
+#
+# The vendored manager template also renders manager.env (upstream values
+# already declare it). Re-apply that after `make helm-deps` until the
+# operator chart ships the same snippet.
 sources:
   - name: thanos-operator
     repository: https://github.com/thanos-community/thanos-operator.git
