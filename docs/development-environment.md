@@ -307,15 +307,16 @@ Example commands:
 
 ## Explore the integration API
 
-Run `make int-openapi-ui` and open the [cluster console](http://127.0.0.1:8282). You need Go, `jq`, `uv`, a valid Kerberos ticket for SAML refresh, and sibling checkouts of `rosa-seaplane-internal` and `rosa-seaplane-api`. Set `SEAPLANE_API_DIR` if the API checkout is elsewhere.
+The [local console](http://127.0.0.1:8282/) requires Go, Make and a sibling checkout of [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api). Set `SEAPLANE_API_DIR` if the API checkout is elsewhere. Run one of these commands from the root of `rosa-seaplane`.
 
-The local server signs requests as the shared integration customer (`rrp-int-customer`) by default. To use your own enrolled customer, run `make int-openapi-ui CUSTOMER_PROFILE=my-profile CUSTOMER_ACCOUNT_ID=123456789012`. This uses your local AWS profile and checks the account with STS before starting. Check the account and role in the header before making changes.
+- **Shared integration customer** — `make int-openapi-ui` uses `rrp-int-customer`. You also need `jq`, `uv`, a valid Kerberos ticket for SAML refresh and a sibling checkout of `rosa-seaplane-internal`.
+- **Your own AWS account** — `make int-openapi-ui CUSTOMER_PROFILE=my-profile CUSTOMER_ACCOUNT_ID=123456789012` uses your local AWS profile and checks its account ID with STS. Replace both values with your own. Managing clusters and OIDC configs requires enrollment and Cedar grants. Where AWS discovery is enabled, [Account → VPCs](http://127.0.0.1:8282/account#vpcs) uses IAM directly and requires a registered installer role to list VPCs.
 
-Select a cluster or node pool to inspect its saved configuration, raw JSON and rendered HyperShift snapshot. Use **Edit** to review and apply a PATCH. The refresh menu controls automatic updates. The API checkout's `hack/openapi-ui/README.md` lists the available controls.
+Check the endpoint and caller ARN in the header. Open [Account](http://127.0.0.1:8282/account) to list OIDC configs or manage DNS reservations. To investigate an access denial, open [Access → Attachments](http://127.0.0.1:8282/access#attachments) and select **My caller**. Listing attachments requires its own grants. [Features](http://127.0.0.1:8282/features) lists all console controls and their limitations.
 
-Choose **Create cluster** or **Create OIDC config** on the cluster list, or **Create node pool** on a cluster’s **Node pools** tab. The form generates the request JSON as you type. Use **Edit JSON** to adjust it or paste a create request. Choose **Review request** to check the body and target before sending. The final **Create** button sends a real POST. A successful response confirms creation of the API resource. Provisioning also requires the [AWS network and IAM prerequisites](hostedcluster-provisioning.md).
+In [Clusters](http://127.0.0.1:8282/), select a cluster or node pool to inspect its saved configuration, raw JSON and rendered HyperShift snapshot. Choose **Edit** to review a PATCH or **Create cluster** on the cluster list to generate a POST. Use **Edit JSON** to adjust the request, then **Review request** to check the body and target. Confirming sends a real write. Provisioning also requires the [AWS network and IAM prerequisites](hostedcluster-provisioning.md).
 
-Open [API Explorer](http://127.0.0.1:8282/swagger) to use the full API through Swagger UI. To test connectivity, expand **GET /live**, select **Try it out**, then **Execute**. Stop the server with Ctrl+C.
+Open [API Explorer](http://127.0.0.1:8282/swagger) to try operations from the local OpenAPI spec. To test connectivity, expand **GET /live**, select **Try it out**, then **Execute**. This sends the request immediately. Stop the server with Ctrl+C.
 
 ## Bastion Access
 

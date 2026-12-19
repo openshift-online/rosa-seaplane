@@ -15,7 +15,7 @@ class ShellTests(unittest.TestCase):
         return subprocess.run(["bash", "-euc", script], cwd=cwd, capture_output=True, text=True,
                               env={**os.environ, **env})
 
-    def test_int_openapi_ui_uses_only_the_integration_customer(self):
+    def test_int_openapi_ui_defaults_to_the_integration_customer(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "hack/openapi-ui").mkdir(parents=True)
@@ -38,6 +38,25 @@ class ShellTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn("hcp_account_id", result.stderr)
+
+    def test_int_openapi_ui_uses_enrolled_profile_without_shared_account_setup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "hack/openapi-ui").mkdir(parents=True)
+            (root / "Makefile").write_text("""openapi-ui:
+\t@test "$$AWS_PROFILE" = developer && test "$$EXPECTED_ACCOUNT_ID" = 123456789012
+\t@test "$$AWS_REGION" = us-east-1 && test "$$API_URL" = https://api.us-east-1.int0.rosa.devshift.org
+\t@test "$$AWS_CONFIG_FILE" = "$$SEAPLANE_API_DIR/config"
+""")
+            env = dict(SEAPLANE_API_DIR=directory, AWS_CONFIG_FILE=str(root / "config"),
+                       RRP_ACCOUNTS_INT=str(root / "absent.json"), CUSTOMER_PROFILE="", CUSTOMER_ACCOUNT_ID="")
+            command = "make int-openapi-ui CUSTOMER_PROFILE=developer"
+            result = self.run_shell(command + " CUSTOMER_ACCOUNT_ID=123456789012", **env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for args in ("", " CUSTOMER_ACCOUNT_ID=123"):
+                result = self.run_shell(command + args, **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Set CUSTOMER_PROFILE and a 12-digit CUSTOMER_ACCOUNT_ID together", result.stderr)
 
     def ci_block(self):
         source = (ROOT / "ci/e2e-tests.sh").read_text()
