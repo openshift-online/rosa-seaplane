@@ -340,7 +340,7 @@ int-shell: ## Interactive shell for Platform API access (int)
 	@./scripts/dev/int-env.sh shell
 
 .PHONY: int-openapi-ui
-int-openapi-ui: ## Explore the integration API as the default customer at http://127.0.0.1:8282
+int-openapi-ui: ## Explore integration at http://127.0.0.1:8282 (optional CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID)
 	@./scripts/dev/int-env.sh openapi-ui
 
 int-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)

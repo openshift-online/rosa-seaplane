@@ -219,14 +219,24 @@ cmd_openapi_ui() {
     [[ -d "$api_dir/hack/openapi-ui" ]] \
         || die "OpenAPI UI not found in $api_dir. Check out rosa-seaplane-api alongside this repo or set SEAPLANE_API_DIR."
 
-    setup_aws_config
-    [[ "$CUSTOMER_ACCOUNT" =~ ^[0-9]{12}$ ]] || die "Missing or invalid ${INT_REGION}.hcp_account_id for integration"
+    local profile expected
+    if [[ -n "${CUSTOMER_PROFILE:-}" || -n "${CUSTOMER_ACCOUNT_ID:-}" ]]; then
+        [[ -n "${CUSTOMER_PROFILE:-}" && "${CUSTOMER_ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] \
+            || die "Set CUSTOMER_PROFILE and a 12-digit CUSTOMER_ACCOUNT_ID together"
+        profile="$CUSTOMER_PROFILE"
+        expected="$CUSTOMER_ACCOUNT_ID"
+    else
+        setup_aws_config
+        [[ "$CUSTOMER_ACCOUNT" =~ ^[0-9]{12}$ ]] || die "Missing or invalid ${INT_REGION}.hcp_account_id for integration"
+        profile=rrp-int-customer
+        expected="$CUSTOMER_ACCOUNT"
+    fi
 
     # Keep the temporary credential_process config alive for SDK refresh. Don't
     # pass parent make overrides for the endpoint or credentials to the child.
     unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS
-    MAKEFLAGS= AWS_PROFILE=rrp-int-customer AWS_REGION="$INT_REGION" \
-        API_URL="$INT_API_URL" EXPECTED_ACCOUNT_ID="$CUSTOMER_ACCOUNT" \
+    MAKEFLAGS= AWS_PROFILE="$profile" AWS_REGION="$INT_REGION" \
+        API_URL="$INT_API_URL" EXPECTED_ACCOUNT_ID="$expected" \
         make -C "$api_dir" openapi-ui
 }
 
@@ -614,9 +624,12 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 case "${1:-help}" in
     openapi-ui)
-        for tool in jq uv go; do
-            command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
-        done
+        command -v go >/dev/null 2>&1 || die "Missing required tool: go"
+        if [[ -z "${CUSTOMER_PROFILE:-}" ]]; then
+            for tool in jq uv; do
+                command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
+            done
+        fi
         ;;
     bastion|dump-env)
         for tool in jq uv aws; do
