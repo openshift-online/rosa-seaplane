@@ -305,6 +305,12 @@ Example commands:
 {"status":"ok"}
 ```
 
+## Explore the integration API
+
+Run `make int-openapi-ui` and open [Swagger UI](http://127.0.0.1:8282). You need Go, `jq`, `uv`, a valid Kerberos ticket for SAML refresh, and sibling checkouts of `rosa-seaplane-internal` and `rosa-seaplane-api`. Set `SEAPLANE_API_DIR` if the API checkout is elsewhere.
+
+The local server signs requests as the shared integration customer (`rrp-int-customer`). Check the account and role in the banner before making changes. To test connectivity, expand **GET /live**, select **Try it out**, then **Execute**. Stop the server with Ctrl+C.
+
 ## Bastion Access
 
 Connect to a bastion ECS task to access the Kubernetes API of the ephemeral environment's Regional Cluster (RC) or Management Cluster (MC). The bastion runs inside the cluster's VPC and has `kubectl` pre-configured with cluster-admin access.

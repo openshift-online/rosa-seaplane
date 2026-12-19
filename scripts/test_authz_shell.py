@@ -15,6 +15,30 @@ class ShellTests(unittest.TestCase):
         return subprocess.run(["bash", "-euc", script], cwd=cwd, capture_output=True, text=True,
                               env={**os.environ, **env})
 
+    def test_int_openapi_ui_uses_only_the_integration_customer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "hack/openapi-ui").mkdir(parents=True)
+            (root / "Makefile").write_text("""openapi-ui:
+\t@test "$$AWS_PROFILE" = rrp-int-customer && test "$$AWS_REGION" = us-east-1
+\t@test "$$API_URL" = https://api.us-east-1.int0.rosa.devshift.org
+\t@test "$$EXPECTED_ACCOUNT_ID" = 333333333333
+\t@grep -q 'role_arn = arn:aws:iam::333333333333:role/rosa-seaplane-account-admin' "$$AWS_CONFIG_FILE"
+""")
+            accounts = root / "accounts.json"
+            region = {"rc_account_id": "111111111111", "mc_account_ids": {"mc01": "222222222222"}}
+            env = dict(SEAPLANE_API_DIR=directory, RRP_ACCOUNTS_INT=str(accounts))
+            command = "make int-openapi-ui AWS_PROFILE=other AWS_REGION=us-west-2 API_URL=https://other.example"
+            for customer in (None, "333333333333"):
+                region["hcp_account_id"] = customer
+                accounts.write_text(json.dumps({"control_account_id": "444444444444", "us-east-1": region}))
+                result = self.run_shell(command, **env)
+                if customer:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("hcp_account_id", result.stderr)
+
     def ci_block(self):
         source = (ROOT / "ci/e2e-tests.sh").read_text()
         start = source.index("# Enrollment never supplies")

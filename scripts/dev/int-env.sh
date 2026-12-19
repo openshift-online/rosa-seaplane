@@ -37,6 +37,7 @@ usage() {
     echo ""
     echo "Commands:"
     echo "  shell           Interactive shell for Platform API access"
+    echo "  openapi-ui      Run the local OpenAPI UI as the integration customer"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
     echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
@@ -211,6 +212,22 @@ cmd_shell() {
             echo "Example commands:"
             echo "  awscurl --service execute-api \$API_URL/api/v0/live"
             exec bash'
+}
+
+cmd_openapi_ui() {
+    local api_dir="${SEAPLANE_API_DIR:-${REPO_ROOT}/../rosa-seaplane-api}"
+    [[ -d "$api_dir/hack/openapi-ui" ]] \
+        || die "OpenAPI UI not found in $api_dir. Check out rosa-seaplane-api alongside this repo or set SEAPLANE_API_DIR."
+
+    setup_aws_config
+    [[ "$CUSTOMER_ACCOUNT" =~ ^[0-9]{12}$ ]] || die "Missing or invalid ${INT_REGION}.hcp_account_id for integration"
+
+    # Keep the temporary credential_process config alive for SDK refresh. Don't
+    # pass parent make overrides for the endpoint or credentials to the child.
+    unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS
+    MAKEFLAGS= AWS_PROFILE=rrp-int-customer AWS_REGION="$INT_REGION" \
+        API_URL="$INT_API_URL" EXPECTED_ACCOUNT_ID="$CUSTOMER_ACCOUNT" \
+        make -C "$api_dir" openapi-ui
 }
 
 # Allowlist (POST) or revoke (DELETE) a customer account.
@@ -596,6 +613,11 @@ cmd_dump_env() {
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 case "${1:-help}" in
+    openapi-ui)
+        for tool in jq uv go; do
+            command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
+        done
+        ;;
     bastion|dump-env)
         for tool in jq uv aws; do
             command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
@@ -616,6 +638,7 @@ esac
 
 case "${1:-help}" in
     shell)          cmd_shell ;;
+    openapi-ui)     cmd_openapi_ui ;;
     post-account)   cmd_account_allowlist POST ;;
     delete-account) cmd_account_allowlist DELETE ;;
     seed-authz)     cmd_seed_authz ;;
