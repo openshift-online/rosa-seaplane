@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import yaml
+from helm_chart_licenses import collect_archive_licenses
 
 
 def helm_dependency_metadata(dependency: dict) -> dict:
@@ -74,6 +75,108 @@ def run(*args: str, stdout=None) -> str:
     return ""
 
 
+def packaged_chart_license(source_tar: Path, chart_name: str) -> tuple[str, bytes] | None:
+    """Return a license already present at the chart root in the source tar."""
+    with tarfile.open(source_tar, mode="r:") as archive:
+        for member in archive.getmembers():
+            if (
+                len(PurePosixPath(member.name).parts) == 2
+                and PurePosixPath(member.name).parts[0] == chart_name
+                and re.fullmatch(
+                    r"(?i)license(?:[._-].*)?", PurePosixPath(member.name).name
+                )
+                and member.isfile()
+            ):
+                content = archive.extractfile(member)
+                if content is not None:
+                    return PurePosixPath(member.name).name, content.read()
+    return None
+
+
+def packaged_chart_notice(source_tar: Path, chart_name: str) -> tuple[str, bytes] | None:
+    """Return a NOTICE already present at the chart root in the source tar."""
+    with tarfile.open(source_tar, mode="r:") as archive:
+        for member in archive.getmembers():
+            if (
+                len(PurePosixPath(member.name).parts) == 2
+                and PurePosixPath(member.name).parts[0] == chart_name
+                and re.fullmatch(
+                    r"(?i)notices?(?:[._-].*)?", PurePosixPath(member.name).name
+                )
+                and member.isfile()
+            ):
+                content = archive.extractfile(member)
+                if content is not None:
+                    return PurePosixPath(member.name).name, content.read()
+    return None
+
+
+def repository_license(clone: Path, revision: str, chart_name: str) -> tuple[str, bytes] | None:
+    """Read a source repository's root license at the pinned revision."""
+    result = subprocess.run(
+        ["git", "-C", str(clone), "ls-tree", "-z", revision],
+        check=True,
+        capture_output=True,
+    )
+    candidates = []
+    for entry in result.stdout.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_name = entry.split(b"\t", 1)
+        mode, object_type, _object_id = metadata.decode("ascii").split()
+        name = os.fsdecode(raw_name)
+        if mode in {"100644", "100755"} and object_type == "blob" and re.fullmatch(
+            r"(?i)license(?:[._-].*)?", name
+        ):
+            candidates.append((name.lower() != "license", name))
+
+    if not candidates:
+        print(f"No root LICENSE file found for {chart_name}; packaging chart as-is")
+        return None
+
+    _sort_after_exact_license, license_name = min(candidates)
+    content = subprocess.run(
+        ["git", "-C", str(clone), "show", f"{revision}:{license_name}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    print(f"Found source repository license {license_name} for {chart_name}")
+    return license_name, content
+
+
+def repository_notice(clone: Path, revision: str, chart_name: str) -> tuple[str, bytes] | None:
+    """Read a source repository's root NOTICE at the pinned revision."""
+    result = subprocess.run(
+        ["git", "-C", str(clone), "ls-tree", "-z", revision],
+        check=True,
+        capture_output=True,
+    )
+    candidates = []
+    for entry in result.stdout.split(b"\0"):
+        if not entry:
+            continue
+        metadata, raw_name = entry.split(b"\t", 1)
+        mode, object_type, _object_id = metadata.decode("ascii").split()
+        name = os.fsdecode(raw_name)
+        if mode in {"100644", "100755"} and object_type == "blob" and re.fullmatch(
+            r"(?i)notices?(?:[._-].*)?", name
+        ):
+            candidates.append((name.lower() != "notice", name))
+
+    if not candidates:
+        print(f"No root NOTICE file found for {chart_name}")
+        return None
+
+    _sort_after_exact_notice, notice_name = min(candidates)
+    content = subprocess.run(
+        ["git", "-C", str(clone), "show", f"{revision}:{notice_name}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    print(f"Found source repository NOTICE {notice_name} for {chart_name}")
+    return notice_name, content
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: vendor-git-helm-chart.py CHART_DIR")
@@ -93,7 +196,7 @@ def main() -> None:
     if len(source_by_name) != len(sources):
         raise SystemExit("Chart.sources.yaml contains duplicate dependency names")
 
-    prepared: list[tuple[str, Path, str]] = []
+    prepared: list[tuple[str, Path, str, dict[str, bytes]]] = []
     with tempfile.TemporaryDirectory(prefix="helm-git-vendor-") as temp:
         temp_dir = Path(temp)
 
@@ -140,6 +243,13 @@ def main() -> None:
                     stdout=output,
                 )
 
+            license_file = packaged_chart_license(source_tar, name)
+            if license_file is None:
+                license_file = repository_license(clone, resolved, name)
+            notice_file = packaged_chart_notice(source_tar, name)
+            if notice_file is None:
+                notice_file = repository_notice(clone, resolved, name)
+
             archive_name = f"{name}-{expected_version}.tgz"
             packaged = temp_dir / archive_name
             run(
@@ -163,7 +273,10 @@ def main() -> None:
 
             with gzip.open(packaged, "rb") as packaged_tar:
                 digest = hashlib.sha256(packaged_tar.read()).hexdigest()
-            prepared.append((archive_name, packaged, digest))
+            license_sidecars = collect_archive_licenses(
+                packaged, license_file, notice_file
+            )
+            prepared.append((archive_name, packaged, digest, license_sidecars))
 
         # Validate and prepare every dependency before changing the lock or
         # charts/ contents. This prevents a failed fetch/package from leaving a
@@ -171,13 +284,24 @@ def main() -> None:
         sync_chart_lock(chart_dir, dependencies)
         charts_dir = chart_dir / "charts"
         charts_dir.mkdir(parents=True, exist_ok=True)
-        expected_archives = {archive_name for archive_name, _, _ in prepared}
+        expected_archives = {archive_name for archive_name, _, _, _ in prepared}
+        expected_sidecars = {
+            sidecar_name
+            for _, _, _, sidecars in prepared
+            for sidecar_name in sidecars
+        }
         for existing in charts_dir.glob("*.tgz"):
             if existing.name not in expected_archives:
                 existing.unlink()
+        for existing in charts_dir.glob("*.LICENSE"):
+            if existing.name not in expected_sidecars:
+                existing.unlink()
+        for existing in charts_dir.glob("*.NOTICE"):
+            if existing.name not in expected_sidecars:
+                existing.unlink()
 
         checksums = []
-        for archive_name, packaged, digest in prepared:
+        for archive_name, packaged, digest, license_sidecars in prepared:
             archive = charts_dir / archive_name
             existing_digest = None
             if archive.exists():
@@ -193,6 +317,13 @@ def main() -> None:
                 staged_archive = archive.with_name(f".{archive.name}.tmp")
                 shutil.copyfile(packaged, staged_archive)
                 os.replace(staged_archive, archive)
+
+            for sidecar_name, content in license_sidecars.items():
+                license_sidecar = charts_dir / sidecar_name
+                staged_license = license_sidecar.with_name(f".{license_sidecar.name}.tmp")
+                staged_license.write_bytes(content)
+                os.replace(staged_license, license_sidecar)
+                print(f"Wrote sidecar {license_sidecar.name}")
 
             checksums.append(f"{digest}  charts/{archive_name}")
             print(f"Vendored {archive_name} (sha256:{digest})")

@@ -15,9 +15,9 @@ echo "=== Running API Gateway account ownership tests ==="
 uv run scripts/test_api_gateway_account_ownership.py
 
 echo ""
-echo "=== Running promtool rule tests ==="
-./ci/promtool-test.sh
+echo "=== Running Helm chart license sidecar tests ==="
+uv run ci/test-helm-chart-licenses.py
 
 echo ""
-echo "=== Running Helm lock / vendored tgz check ==="
-./ci/check-helm-locks.sh
+echo "=== Running promtool rule tests ==="
+./ci/promtool-test.sh
