@@ -39,7 +39,7 @@ usage() {
     echo "  shell           Interactive shell for Platform API access"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
-    echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
+    echo "  seed-authz      Seed an enrolled account's first authz grants (optional CALLER_ARN)"
     echo "  bastion         Connect to RC/MC bastion"
     echo "  port-forward    Forward ports through RC/MC bastion"
     echo "  e2e             Run e2e tests"
@@ -247,6 +247,8 @@ cmd_account_allowlist() {
 cmd_seed_authz() {
     [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
 
+    [[ -z "${CALLER_ARN+x}" || -n "${CALLER_ARN:-}" ]] || die "CALLER_ARN must be nonempty when supplied"
+
     setup_aws_config
     write_int_container_config
 
@@ -261,6 +263,7 @@ cmd_seed_authz() {
         -w /workspace \
         -e "AWS_DEFAULT_REGION=$INT_REGION" \
         -e "AWS_REGION=$INT_REGION" \
+        -e CALLER_ARN \
         -e "ROLE_NAME=${ROLE_NAME:-}" \
         -e "USER_NAME=${USER_NAME:-}" \
         "$CI_IMAGE" \

@@ -93,7 +93,7 @@ ci/e2e-hooks/seed-upgrade-channels.sh
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse(log.exists())
 
-    def run_seed_script(self, directory, role_name=None, user_name=None):
+    def run_seed_script(self, directory, role_name=None, user_name=None, caller_arn=None):
         """Run the direct seed script against a fake AWS CLI and return its write payloads."""
         directory = Path(directory)
         fake_bin = directory / "bin"
@@ -108,6 +108,9 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
 """)
         fake_aws.chmod(0o755)
         env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "SEED_LOG": str(log)}
+        env.pop("CALLER_ARN", None)
+        if caller_arn is not None:
+            env["CALLER_ARN"] = caller_arn
         env.pop("ROLE_NAME", None)
         env.pop("USER_NAME", None)
         if role_name is not None:
@@ -330,6 +333,27 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
             rerun_ids = [json.loads(call.split(" ", 1)[1])["TransactItems"][0]["Put"]["Item"]["sk"]["S"]
                          for call in rerun_calls]
             self.assertEqual(rerun_ids, first_ids)
+
+    def test_seed_script_targets_caller_arn(self):
+        account = "111111111111"
+        for resource, role in [("iam:user/team/dev", False), ("iam:role/team/dev", True),
+                               ("sts:assumed-role/dev/session", False)]:
+            service, path = resource.split(":")
+            arn = f"arn:aws:{service}::{account}:{path}"
+            key = f"ACCOUNT#{account}#" + (f"ROLE#aws/{account}/dev" if role else f"EXACT#{arn}")
+            suffix = hashlib.sha256(arn.encode()).hexdigest()
+            with self.subTest(arn=arn), tempfile.TemporaryDirectory() as directory:
+                result, calls = self.run_seed_script(directory, caller_arn=arn)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_principal_seed(calls, arn, key, (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}"))
+
+    def test_seed_script_rejects_invalid_caller_arn_before_writing(self):
+        for arn in ["arn:aws:iam::222222222222:role/dev", "arn:aws:iam::111111111111:root",
+                    "arn:aws:iam::111111111111:user/*", "dev"]:
+            with self.subTest(arn=arn), tempfile.TemporaryDirectory() as directory:
+                result, calls = self.run_seed_script(directory, caller_arn=arn)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(calls, [])
 
     def test_seed_script_rejects_invalid_role_name(self):
         with tempfile.TemporaryDirectory() as directory:
