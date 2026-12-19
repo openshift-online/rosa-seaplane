@@ -47,6 +47,10 @@ See [Provision a New Environment](docs/environment-provisioning.md) for the full
 
 For local development and testing, use the ephemeral workflow to provision a short-lived environment in a shared dev account. See [Provisioning a Development Environment](docs/development-environment.md) for a quick-start guide, or run `make help` for all available targets.
 
+### Local Platform API console
+
+Run `make int-openapi-ui`, `make stage-openapi-ui` or `make ephemeral-openapi-ui ID=1234` from this repository. See [Explore the Platform API locally](docs/development-environment.md#explore-the-platform-api-locally) for prerequisites, environment selection and using your own AWS account.
+
 ### Hosted clusters
 
 For integration or staging, follow the [ROSA Seaplane HCP quick start](docs/staging-hosted-cluster.md). For developer provisioning, including ephemeral environments, see [Provision a Hosted Cluster](docs/hostedcluster-provisioning.md).
