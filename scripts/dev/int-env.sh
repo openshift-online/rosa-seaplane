@@ -37,6 +37,7 @@ usage() {
     echo ""
     echo "Commands:"
     echo "  shell           Interactive shell for Platform API access"
+    echo "  openapi-ui      Run the local OpenAPI UI as the integration customer"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
     echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
@@ -616,6 +617,7 @@ esac
 
 case "${1:-help}" in
     shell)          cmd_shell ;;
+    openapi-ui)     run_openapi_ui rrp-int-customer "$INT_REGION" "$INT_API_URL" ;;
     post-account)   cmd_account_allowlist POST ;;
     delete-account) cmd_account_allowlist DELETE ;;
     seed-authz)     cmd_seed_authz ;;

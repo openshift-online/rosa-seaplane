@@ -2,12 +2,13 @@
 #
 # Shared utilities for ROSA Seaplane dev environment scripts.
 #
-# Sourced by ephemeral-env.sh and int-env.sh. Not executable on its own.
+# Sourced by ephemeral-env.sh, int-env.sh and stage-env.sh. Not executable on its own.
 #
 # Functions provided:
 #   die                   — Print error and exit
 #   resolve_creds         — Resolve AWS profile to static credentials
 #   ensure_image          — Build CI container image if not present
+#   run_openapi_ui        — Launch the local signed console as a customer
 #   init_aws_config       — Create temp AWS config dir + EXIT trap
 #   container_aws_role_session_name_flags — podman -e for AWS_ROLE_SESSION_NAME in e2e containers
 #   write_container_config — Resolve profiles to static creds for container mount
@@ -118,6 +119,38 @@ init_aws_config() {
     touch "$AWS_SHARED_CREDENTIALS_FILE"
 
     trap 'rm -rf "${_aws_config_dir:-}" "${_CONTAINER_CONFIG:-}"' EXIT
+}
+
+# The environment script supplies its shared customer and endpoint. Personal
+# profiles skip the internal checkout, SAML setup and container dependencies.
+run_openapi_ui() {
+    local profile="$1" region="$2" api_url="$3" expected tool
+    command -v go >/dev/null 2>&1 || die "Missing required tool: go"
+    local api_dir="${SEAPLANE_API_DIR:-${REPO_ROOT}/../rosa-seaplane-api}"
+    [[ -d "$api_dir/hack/openapi-ui" ]] \
+        || die "OpenAPI UI not found in $api_dir. Check out rosa-seaplane-api alongside this repo or set SEAPLANE_API_DIR."
+
+    if [[ -n "${CUSTOMER_PROFILE:-}" || -n "${CUSTOMER_ACCOUNT_ID:-}" ]]; then
+        [[ -n "${CUSTOMER_PROFILE:-}" && "${CUSTOMER_ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] \
+            || die "Set CUSTOMER_PROFILE and a 12-digit CUSTOMER_ACCOUNT_ID together"
+        profile="$CUSTOMER_PROFILE"
+        expected="$CUSTOMER_ACCOUNT_ID"
+    else
+        for tool in jq uv; do
+            command -v "$tool" >/dev/null 2>&1 || die "Missing required tool: $tool"
+        done
+        setup_aws_config
+        [[ "${CUSTOMER_ACCOUNT:-}" =~ ^[0-9]{12}$ ]] \
+            || die "Missing or invalid hcp_account_id for $profile. Set CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID to use your own account."
+        expected="$CUSTOMER_ACCOUNT"
+    fi
+
+    # Keep the temporary credential_process config alive for SDK refresh. Don't
+    # pass parent make overrides for the endpoint or credentials to the child.
+    unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS
+    MAKEFLAGS= AWS_PROFILE="$profile" AWS_REGION="$region" \
+        API_URL="$api_url" EXPECTED_ACCOUNT_ID="$expected" \
+        make -C "$api_dir" openapi-ui
 }
 
 # Podman/Docker -e flags so in-container e2e (including ephemeral-zoa-e2e) use the
