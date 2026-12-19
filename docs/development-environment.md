@@ -309,9 +309,11 @@ Example commands:
 
 Run `make int-openapi-ui` and open the [cluster console](http://127.0.0.1:8282). You need Go, `jq`, `uv`, a valid Kerberos ticket for SAML refresh, and sibling checkouts of `rosa-seaplane-internal` and `rosa-seaplane-api`. Set `SEAPLANE_API_DIR` if the API checkout is elsewhere.
 
-The console is read-only. Select a cluster to inspect its preflight checks, conditions, node pools, and raw JSON. The refresh menu controls automatic updates.
+The local server signs requests as the shared integration customer (`rrp-int-customer`). Check the account and role in the header before making changes. Select a cluster to inspect its preflight checks, conditions, node pools, and raw JSON. The refresh menu controls automatic updates.
 
-Open [API Explorer](http://127.0.0.1:8282/swagger) to send requests through Swagger UI, including writes. The local server signs requests as the shared integration customer (`rrp-int-customer`). Check the account and role in the header before making changes. To test connectivity, expand **GET /live**, select **Try it out**, then **Execute**. Stop the server with Ctrl+C.
+Choose **Create cluster** or **Create OIDC config** on the cluster list, or **Create node pool** on a cluster’s **Node pools** tab. The form generates the request JSON as you type. Use **Edit JSON** to adjust it or paste a create request. Choose **Review request** to check the body and target before sending. The final **Create** button sends a real POST. A successful response confirms creation of the API resource. Provisioning also requires the [AWS network and IAM prerequisites](hostedcluster-provisioning.md).
+
+Open [API Explorer](http://127.0.0.1:8282/swagger) to use the full API through Swagger UI. To test connectivity, expand **GET /live**, select **Try it out**, then **Execute**. Stop the server with Ctrl+C.
 
 ## Bastion Access
 
