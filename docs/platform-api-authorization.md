@@ -85,106 +85,39 @@ as `global.management_clusters`; the RC pipeline waits for the API.
 
 ## Seed the first grants
 
-Temporary pre-production seeding until SSO org-admin linking. After enrollment,
-`ci/e2e-tests.sh` runs `scripts/dev/seed-authz-grants.sh`, which writes each
-account's first grants straight into the authz tables with `rrp-rc`, before resource suites and cleanup; failure stops the run.
-All tables live in the RC account, so one profile seeds the RC and customer
-accounts. Tables are `<deployment_name>-authz-*` (`ZOA_DEPLOYMENT_NAME`, else the
-region). Rows follow the API storage contract. For each account,
-`rosa-seaplane-account-admin` gets these grants by default:
+After enrollment, `ci/e2e-tests.sh` uses `rrp-rc` to seed two grants for
+`rosa-seaplane-account-admin` in the RC's `<deployment_name>-authz-*` tables
+(`ZOA_DEPLOYMENT_NAME` or the region).
 
-- `e2e-policy-admin`: every authz management action.
-- `e2e-all-actions` permits customer resource actions except requests that write
-  the `authz-deny-probe` label, so the monitoring suite can test denial.
+- `e2e-all-actions` grants `AllActions` for customer resources except requests that write the `authz-deny-probe` label.
+- `e2e-policy-admin` grants `PolicyAdmin` to manage policies and grant or revoke access for others.
 
-For a local/pre-production principal, set `ROLE_NAME` or `USER_NAME` to replace
-the default recipient (not both). The seed builds the corresponding IAM ARN from
-`ACCOUNT_ID`. Role sessions with the same account and role name inherit a role
-grant; a user grant matches only that exact IAM user. Explicit-principal IDs are
-deterministic and unique to the principal, so they do not collide with the default
-role's records.
-
-### Staging
-
-For [staging access requests](staging-hosted-cluster.md#authorization), ask for
-the `Account` and `Arn` from `aws sts get-caller-identity` with the same credentials
-as `rosa`. From this repository, enroll the approved account once, then run **one**
-seed command matching the caller. Replace the example values with the caller's details.
-
-```sh
-make stage-post-account-shell ACCOUNT_ID=123456789012  # skip if already enrolled
-
-# arn:aws:iam::123456789012:user/developer
-make stage-seed-authz-shell ACCOUNT_ID=123456789012 USER_NAME=developer
-
-# arn:aws:sts::123456789012:assumed-role/DeveloperRole/session-name
-make stage-seed-authz-shell ACCOUNT_ID=123456789012 ROLE_NAME=DeveloperRole
-```
-
-Pass `USER_NAME`, `ROLE_NAME` and `SEED_POLICY_ADMIN` as Make arguments. The stage
-target rejects inherited values, so unset any of these variables exported in
-your shell first. Use the bare name. A role grant covers all sessions of that
-role. The helper cannot target an IAM user with a path.
-
-Omitting both names targets `rosa-seaplane-account-admin` and seeds both policies
-by default. Use `SEED_POLICY_ADMIN=false` to skip the admin grant for that role.
-
-Named stage principals get `AllActions` by default, including `ListOIDCConfigs`.
-Add `SEED_POLICY_ADMIN=true` to the same command only for an account administrator
-who should also be able to delegate and revoke permissions. These global attachments
-apply in the account on this deployment. Neither grant gives AWS IAM permissions
-or platform feature-gate administration. Rerunning without the flag preserves any
-existing `PolicyAdmin` attachment.
-
-Check the ARN in the seed output. Have the caller retry `./bin/rosa list oidc-config`
-with the same credentials. `AUTH-002` means the enrollment check failed.
-`AUTHZ-DENIED-001` means the caller passed enrollment and the requested action was denied.
-
-### Ephemeral and integration
-
-To seed an enrolled account in an ephemeral environment:
+To target a different caller, pass either `USER_NAME` for an exact IAM user or
+`ROLE_NAME` for all sessions of a role. Use the bare IAM name without a path.
+Enroll once per account and environment, then seed the intended caller.
 
 ```sh
 make ephemeral-post-account-shell ACCOUNT_ID=<12-digit-id> [ID=<env-id>]
 make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> [ID=<env-id>]
 
-# Seed a specific role instead of rosa-seaplane-account-admin:
-make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> \
-  ROLE_NAME=<role-name> [ID=<env-id>]
-
-# Or seed an exact IAM user:
-make ephemeral-seed-authz-shell ACCOUNT_ID=<12-digit-id> \
-  USER_NAME=<user-name> [ID=<env-id>]
-```
-
-For Integration, use the corresponding target and supply either a role or user
-name (not both):
-
-```sh
-make int-post-account-shell ACCOUNT_ID=<12-digit-id> # if not already enrolled
+make int-post-account-shell ACCOUNT_ID=<12-digit-id>
 make int-seed-authz-shell ACCOUNT_ID=<12-digit-id> USER_NAME=<user-name>
-# Or use ROLE_NAME=<role-name> instead of USER_NAME.
+
+make stage-post-account-shell ACCOUNT_ID=<12-digit-id>
+make stage-seed-authz-shell ACCOUNT_ID=<12-digit-id> USER_NAME=<user-name>
+# Or grant access to a role
+make stage-seed-authz-shell ACCOUNT_ID=<12-digit-id> ROLE_NAME=<role-name>
 ```
 
-### Direct seeding and grant lifecycle
+**On stage**, specifying `USER_NAME` or `ROLE_NAME` grants only `AllActions`.
+Add `SEED_POLICY_ADMIN=true` on the Make command line to include `PolicyAdmin`.
+Omitting both names seeds both grants for `rosa-seaplane-account-admin`.
+Integration and ephemeral targets seed both grants by default.
 
-Elsewhere, with `rrp-rc` credentials, run
+To seed directly with `rrp-rc` credentials, run
 `scripts/dev/seed-authz-grants.sh <account-id> <deployment_name>`.
-Set either `ROLE_NAME` or `USER_NAME` to a bare IAM name without a path.
-The direct script, integration and ephemeral targets grant both policies by
-default. Set `SEED_POLICY_ADMIN=false` when invoking the script directly to seed
-only resource access.
-
-These are broad pre-production grants. `PolicyAdmin` includes `CreatePolicy`,
-`ListPolicies`, `DescribePolicy`, `UpdatePolicy`, `DeletePolicy`,
-`CreateAttachment`, `ListAttachments`, `DeleteAttachment`,
-`CreateAttachmentRegional`, `ListAttachmentsRegional`, and
-`DeleteAttachmentRegional`. It lets the selected principal change authorization
-policies and attach or remove grants for other principals in the account, so it can
-delegate and revoke permissions. `AllActions` is separate and grants resource
-actions, except requests that write the deny-probe label. A direct IAM user does not inherit
-a grant attached to a role; use `USER_NAME` to grant that user directly, or run
-the CLI with credentials for the named role.
+Set `SEED_POLICY_ADMIN=false` to skip policy administration. Rerunning the seed
+never revokes existing grants.
 
 Each policy and each attachment is a separate conditional write with a fixed ID,
 so a rerun skips existing records and recreates deleted ones. Changing a seeded

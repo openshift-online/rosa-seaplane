@@ -49,7 +49,7 @@ Whoever handles the request enrolls the account and attaches the policy below. E
 
 Enrollment records the AWS account. Each caller also needs a grant. Ask for `AllActions` on your staging account to manage OIDC configs, clusters, machine pools and other Seaplane resources. Leave off `PolicyAdmin`, which lets the caller grant or revoke access for others.
 
-The [operator instructions](platform-api-authorization.md#staging) explain how to grant access to the IAM user or role from `aws sts get-caller-identity`. A grant to the default `rosa-seaplane-account-admin` role does not cover an IAM user in the same account.
+The [operator instructions](platform-api-authorization.md#seed-the-first-grants) explain how to grant access to the IAM user or role from `aws sts get-caller-identity`. A grant to the default `rosa-seaplane-account-admin` role does not cover an IAM user in the same account.
 
 Wait for confirmation, then check that you are still using the same account and IAM user or role. An assumed role's session name can change.
 
