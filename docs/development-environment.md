@@ -305,12 +305,21 @@ Example commands:
 {"status":"ok"}
 ```
 
-## Explore the integration API
+## Explore the Platform API locally
 
-The [local console](http://127.0.0.1:8282/) requires Go, Make and a sibling checkout of [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api). Set `SEAPLANE_API_DIR` if the API checkout is elsewhere. Run one of these commands from the root of `rosa-seaplane`.
+The [local console](http://127.0.0.1:8282/) requires Go, Make and a sibling checkout of [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api). Set `SEAPLANE_API_DIR` if the API checkout is elsewhere. From the root of `rosa-seaplane`, choose a target.
 
-- **Shared integration customer** — `make int-openapi-ui` uses `rrp-int-customer`. You also need `jq`, `uv`, a valid Kerberos ticket for SAML refresh and a sibling checkout of `rosa-seaplane-internal`.
-- **Your own AWS account** — `make int-openapi-ui CUSTOMER_PROFILE=my-profile CUSTOMER_ACCOUNT_ID=123456789012` uses your local AWS profile and checks its account ID with STS. Replace both values with your own. Managing clusters and OIDC configs requires enrollment and Cedar grants. Where AWS discovery is enabled, [Account → VPCs](http://127.0.0.1:8282/account#vpcs) uses IAM directly and requires a registered installer role to list VPCs.
+| Command                             | Default customer         |
+| ----------------------------------- | ------------------------ |
+| `make int-openapi-ui`               | `rrp-int-customer`       |
+| `make stage-openapi-ui`             | `rrp-stage-customer`     |
+| `make ephemeral-openapi-ui ID=1234` | `rrp-ephemeral-customer` |
+
+Replace `1234` with a ready environment ID from `make ephemeral-list`. Omitting `ID` requires `fzf`, even when the picker automatically selects a single ready environment. The launcher reads the signing region and API Gateway URL from `.ephemeral-envs`. Environments without a Platform API endpoint cannot run the console.
+
+The shared customers require `jq`, `uv`, a valid Kerberos ticket for SAML refresh and a sibling checkout of `rosa-seaplane-internal`. Ephemeral environments use the shared customer from the `us-east-1` entry in the `eph-dev` account file, including when the API runs in another region. If you set `RRP_AWS_PROFILES_PRESET`, specify your own profile and account ID below.
+
+To use **your own AWS account**, add both `CUSTOMER_PROFILE` and `CUSTOMER_ACCOUNT_ID` to any command, for example `make stage-openapi-ui CUSTOMER_PROFILE=my-profile CUSTOMER_ACCOUNT_ID=123456789012`. Replace both values with your own. This skips shared account setup. The console checks the account with STS before starting. Managing clusters and OIDC configs requires enrollment and Cedar grants. Where AWS discovery is enabled, [Account → VPCs](http://127.0.0.1:8282/account#vpcs) uses IAM directly and requires a registered installer role to list VPCs.
 
 Check the endpoint and caller ARN in the header. Open [Account](http://127.0.0.1:8282/account) to list OIDC configs or manage DNS reservations. To investigate an access denial, open [Access → Attachments](http://127.0.0.1:8282/access#attachments) and select **My caller**. Listing attachments requires its own grants. [Features](http://127.0.0.1:8282/features) lists all console controls and their limitations.
 
