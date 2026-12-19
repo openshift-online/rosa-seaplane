@@ -47,18 +47,11 @@ Whoever handles the request enrolls the account and attaches the policy below. E
 
 ## Authorization
 
-Enrollment records the AWS account. It authorizes no action on any resource.
+Enrollment records the AWS account. Each caller also needs a grant. Ask for `AllActions` on your staging account to manage OIDC configs, clusters, machine pools and other Seaplane resources. Leave off `PolicyAdmin`, which lets the caller grant or revoke access for others.
 
-Authorization is a separate policy on the caller ARN. The default seed attaches its policies only to `role/rosa-seaplane-account-admin`, which a bring-your-own account does not have. See [Seed the first grants](platform-api-authorization.md#seed-the-first-grants).
+The [operator instructions](platform-api-authorization.md#staging) explain how to grant access to the IAM user or role from `aws sts get-caller-identity`. A grant to the default `rosa-seaplane-account-admin` role does not cover an IAM user in the same account.
 
-For the commands in this guide, attach:
-
-- Actions: create, list, and delete clusters and machine pools. The seed's resource policy is `AllActions`, which includes those actions and the rest of the resource API, and skips resources tagged `authz-deny-probe`.
-- Resources: the enrolled account, in `us-east-1`.
-
-Leave off `PolicyAdmin`. That action lets the caller create and attach further policies.
-
-Wait until the request is confirmed. `aws sts get-caller-identity` must still show the same account and ARN.
+Wait for confirmation, then check that you are still using the same account and IAM user or role. An assumed role's session name can change.
 
 ## Create a cluster
 
@@ -75,7 +68,7 @@ CLUSTER_NAME=<pick-a-name>
 ./bin/rosa list clusters
 ```
 
-`whoami` must show the enrolled account and caller ARN.
+`whoami` must show the enrolled account and expected caller. A successful `login` saves the API URL without checking resource permissions. If a list command returns `AUTH-002`, ask the operator to check enrollment. For `AUTHZ-DENIED-001`, send the operator the account and ARN from the same AWS profile so they can check the grant.
 
 ```bash
 ./bin/rosa create oidc-config --managed --mode auto

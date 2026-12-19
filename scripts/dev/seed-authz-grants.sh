@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes an account's first grants straight into the authz tables, in the API storage
 # contract format: by default the account-admin role may manage authz and run every
-# resource action except on deny-probe-tagged resources. ROLE_NAME or USER_NAME can
+# resource action except requests writing the deny-probe label. ROLE_NAME or USER_NAME can
 # target another principal in the account. All tables live in the RC account, so
 # rrp-rc writes every account's rows. Each record (a policy, or the two rows for an
 # attachment) is written conditionally, matching what the management API deletes,
@@ -10,12 +10,15 @@
 #
 # Usage: seed-authz-grants.sh <account-id> <table-prefix> [aws-profile]
 # Optional: ROLE_NAME=<role-name> or USER_NAME=<user-name> to seed that principal.
+# Set SEED_POLICY_ADMIN=false to skip PolicyAdmin. This never revokes existing grants.
 # The table prefix is the RC deployment_name: the region outside ephemeral.
 # aws-profile defaults to rrp-rc (the RC identity that owns the authz tables).
 set -euo pipefail
 
 [[ $# -ge 2 && $# -le 3 && "$1" =~ ^[0-9]{12}$ && -n "$2" ]] || { echo "usage: $0 <12-digit-account-id> <table-prefix> [aws-profile]" >&2; exit 2; }
 account=$1 prefix=$2 profile="${3:-rrp-rc}"
+policy_admin=${SEED_POLICY_ADMIN-true}
+[[ "$policy_admin" == true || "$policy_admin" == false ]] || { echo "ERROR: SEED_POLICY_ADMIN must be true or false" >&2; exit 2; }
 
 principal_data=$(python3 - "$account" "${ROLE_NAME:-}" "${USER_NAME:-}" <<'PY'
 import hashlib
@@ -79,12 +82,13 @@ transactions=$(jq -nc \
   --arg principal "${principal_arn}" \
   --arg principal_key "${principal_lookup_key}" \
   --arg all_actions_id "${all_actions_id}" \
+  --argjson include_admin "$policy_admin" \
   --arg policy_admin_id "${policy_admin_id}" '
   def put($t; $pk; $sk; $rev; $rec): {Put: {TableName: $t, ConditionExpression: "attribute_not_exists(pk)",
     Item: {pk: {S: $pk}, sk: {S: $sk}, revision: {S: $rev}, record: {S: ($rec | tojson)}}}};
   "ACCOUNT#\($a)" as $key
   | [[$all_actions_id, "permit(principal, action in Seaplane::Action::\"AllActions\", resource) unless { context.requestLabels.hasTag(\"authz-deny-probe\") };"],
-     [$policy_admin_id, "permit(principal, action in Seaplane::Action::\"PolicyAdmin\", resource);"]]
+     (if $include_admin then [$policy_admin_id, "permit(principal, action in Seaplane::Action::\"PolicyAdmin\", resource);"] else empty end)]
   | to_entries[] | .key as $index | .value[0] as $id | .value[1] as $content
   | $ARGS.positional[2 * $index] as $policyRev | $ARGS.positional[2 * $index + 1] as $attachmentRev
   | {Policy: {ID: $id, Kind: "custom"}, PrincipalARN: $principal, Scope: "global",

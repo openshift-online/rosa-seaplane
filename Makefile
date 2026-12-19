@@ -381,8 +381,10 @@ stage-shell: ## Interactive shell for Platform API access (stage)
 stage-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh post-account
 
-stage-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
-	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh seed-authz
+# Make exports command-line variables. Reject stale shell exports that could change the principal or grant.
+stage-seed-authz-shell: ## Grant stage access (ACCOUNT_ID required, [USER_NAME=...|ROLE_NAME=...] [SEED_POLICY_ADMIN=true]). Omit both names for the default admin role.
+	$(foreach var,USER_NAME ROLE_NAME SEED_POLICY_ADMIN,$(if $(filter environment,$(origin $(var))),$(error Pass $(var) on the make command line or unset it)))
+	@./scripts/dev/stage-env.sh seed-authz
 
 stage-bastion-rc: ## Connect to RC bastion in stage env
 	@./scripts/dev/stage-env.sh bastion --cluster-type regional

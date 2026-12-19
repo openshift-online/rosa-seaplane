@@ -39,7 +39,7 @@ usage() {
     echo "  shell           Interactive shell for Platform API access"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
-    echo "  seed-authz      Seed an enrolled account's first authz grants"
+    echo "  seed-authz      Grant AllActions to USER_NAME or ROLE_NAME (SEED_POLICY_ADMIN=true adds PolicyAdmin). Omit both names for the default admin role."
     echo "  bastion         Connect to RC/MC bastion"
     echo "  port-forward    Forward ports through RC/MC bastion"
     echo "  e2e             Run e2e tests"
@@ -249,8 +249,16 @@ cmd_account_allowlist() {
 cmd_seed_authz() {
     [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
 
+    # Keep the original account-admin bootstrap only when no selector was supplied.
+    local policy_admin=false
+    if [[ -z "${USER_NAME+x}" && -z "${ROLE_NAME+x}" ]]; then
+        policy_admin=true
+    elif [[ -z "${USER_NAME:-}" && -z "${ROLE_NAME:-}" ]]; then
+        die "USER_NAME or ROLE_NAME must be nonempty when supplied"
+    fi
+
     setup_aws_config
-    write_stage_container_config
+    write_container_config "rrp-stage-rc rrp-rc ${STAGE_REGION}"
 
     echo "Seeding authz grants for account ${ACCOUNT_ID}..."
     echo "  REGION:       $STAGE_REGION"
@@ -263,6 +271,9 @@ cmd_seed_authz() {
         -w /workspace \
         -e "AWS_DEFAULT_REGION=$STAGE_REGION" \
         -e "AWS_REGION=$STAGE_REGION" \
+        -e "USER_NAME=${USER_NAME:-}" \
+        -e "ROLE_NAME=${ROLE_NAME:-}" \
+        -e "SEED_POLICY_ADMIN=${SEED_POLICY_ADMIN-$policy_admin}" \
         "$CI_IMAGE" \
         scripts/dev/seed-authz-grants.sh "$ACCOUNT_ID" "$STAGE_REGION"
     echo "==> seeded authz grants for $ACCOUNT_ID: done"

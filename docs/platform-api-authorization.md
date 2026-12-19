@@ -94,8 +94,8 @@ region). Rows follow the API storage contract. For each account,
 `rosa-seaplane-account-admin` gets these grants by default:
 
 - `e2e-policy-admin`: every authz management action.
-- `e2e-all-actions`: every resource action except on `authz-deny-probe` tagged
-  resources, so the monitoring suite can test denial.
+- `e2e-all-actions` permits customer resource actions except requests that write
+  the `authz-deny-probe` label, so the monitoring suite can test denial.
 
 For a local/pre-production principal, set `ROLE_NAME` or `USER_NAME` to replace
 the default recipient (not both). The seed builds the corresponding IAM ARN from
@@ -103,6 +103,44 @@ the default recipient (not both). The seed builds the corresponding IAM ARN from
 grant; a user grant matches only that exact IAM user. Explicit-principal IDs are
 deterministic and unique to the principal, so they do not collide with the default
 role's records.
+
+### Staging
+
+For [staging access requests](staging-hosted-cluster.md#authorization), ask for
+the `Account` and `Arn` from `aws sts get-caller-identity` with the same credentials
+as `rosa`. From this repository, enroll the approved account once, then run **one**
+seed command matching the caller. Replace the example values with the caller's details.
+
+```sh
+make stage-post-account-shell ACCOUNT_ID=123456789012  # skip if already enrolled
+
+# arn:aws:iam::123456789012:user/developer
+make stage-seed-authz-shell ACCOUNT_ID=123456789012 USER_NAME=developer
+
+# arn:aws:sts::123456789012:assumed-role/DeveloperRole/session-name
+make stage-seed-authz-shell ACCOUNT_ID=123456789012 ROLE_NAME=DeveloperRole
+```
+
+Pass `USER_NAME`, `ROLE_NAME` and `SEED_POLICY_ADMIN` as Make arguments. The stage
+target rejects inherited values, so unset any of these variables exported in
+your shell first. Use the bare name. A role grant covers all sessions of that
+role. The helper cannot target an IAM user with a path.
+
+Omitting both names targets `rosa-seaplane-account-admin` and seeds both policies
+by default. Use `SEED_POLICY_ADMIN=false` to skip the admin grant for that role.
+
+Named stage principals get `AllActions` by default, including `ListOIDCConfigs`.
+Add `SEED_POLICY_ADMIN=true` to the same command only for an account administrator
+who should also be able to delegate and revoke permissions. These global attachments
+apply in the account on this deployment. Neither grant gives AWS IAM permissions
+or platform feature-gate administration. Rerunning without the flag preserves any
+existing `PolicyAdmin` attachment.
+
+Check the ARN in the seed output. Have the caller retry `./bin/rosa list oidc-config`
+with the same credentials. `AUTH-002` means the enrollment check failed.
+`AUTHZ-DENIED-001` means the caller passed enrollment and the requested action was denied.
+
+### Ephemeral and integration
 
 To seed an enrolled account in an ephemeral environment:
 
@@ -128,12 +166,14 @@ make int-seed-authz-shell ACCOUNT_ID=<12-digit-id> USER_NAME=<user-name>
 # Or use ROLE_NAME=<role-name> instead of USER_NAME.
 ```
 
-The seed helper accepts a bare IAM name, not a name with an IAM path.
+### Direct seeding and grant lifecycle
 
 Elsewhere, with `rrp-rc` credentials, run
 `scripts/dev/seed-authz-grants.sh <account-id> <deployment_name>`.
-Set either `ROLE_NAME` or `USER_NAME` in the environment to target that principal
-there as well.
+Set either `ROLE_NAME` or `USER_NAME` to a bare IAM name without a path.
+The direct script, integration and ephemeral targets grant both policies by
+default. Set `SEED_POLICY_ADMIN=false` when invoking the script directly to seed
+only resource access.
 
 These are broad pre-production grants. `PolicyAdmin` includes `CreatePolicy`,
 `ListPolicies`, `DescribePolicy`, `UpdatePolicy`, `DeletePolicy`,
@@ -142,7 +182,7 @@ These are broad pre-production grants. `PolicyAdmin` includes `CreatePolicy`,
 `DeleteAttachmentRegional`. It lets the selected principal change authorization
 policies and attach or remove grants for other principals in the account, so it can
 delegate and revoke permissions. `AllActions` is separate and grants resource
-actions, except on deny-probe-tagged resources. A direct IAM user does not inherit
+actions, except requests that write the deny-probe label. A direct IAM user does not inherit
 a grant attached to a role; use `USER_NAME` to grant that user directly, or run
 the CLI with credentials for the named role.
 
