@@ -254,8 +254,8 @@ resource "aws_eks_addon" "coredns" {
 }
 
 resource "aws_eks_addon" "metrics_server" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "metrics-server"
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "metrics-server"
   addon_version = local.eks_addon_versions.metrics_server
   tags          = local.common_tags
   depends_on    = [aws_eks_node_group.karpenter_bootstrap]
