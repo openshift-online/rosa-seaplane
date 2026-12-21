@@ -173,7 +173,14 @@ thanos-operator:
       - --log.level=debug
       - --enable-feature=service-monitor
       - --enable-feature=prometheus-rule
-      - --enable-feature=kube-resource-sync
+      # kube-resource-sync injects quay.io/philipgough/kube-resource-sync
+      # (no RH catalog image). Receive hashring ConfigMaps still update via
+      # kubelet. Do not re-enable until that sidecar is a catalog pin.
+      # ThanosRuler config-reloader is CONFIG_RELOADER_IMAGE (same CMO
+      # ose-prometheus-config-reloader-rhel9 pin as kube-prometheus-stack).
+    env:
+      - name: CONFIG_RELOADER_IMAGE
+        value: registry.redhat.io/openshift4/ose-prometheus-config-reloader-rhel9:v4.20.0@sha256:439db56f052595228d47fe82988ebec5539c48a8fe0e7480b6c184c43452a075
     image:
       repository: quay.io/redhat-services-prod/rhobs-mco-tenant/rhobs-thanos-operator
       tag: ba2f60f6dd16a29cab737328e6010c661e013bb1
