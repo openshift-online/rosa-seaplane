@@ -30,7 +30,15 @@ class ShellTests(unittest.TestCase):
   printf 'seed %s %s\\n' "$AWS_PROFILE" "$(jq -c . <<<"$4")" >> "$LOG"
   {transact}
 }}
-awscurl() {{ printf 'enroll %s\\n' "$*" >> "$LOG"; }}
+awscurl() {{
+  if [[ "$*" == *"/api/v0/feature_gate" ]]; then
+    account=111111111111
+    if [[ "$AWS_PROFILE" == rrp-customer ]]; then account=222222222222; fi
+    printf '{{"metadata":{{"name":"features","namespace":"account-%s"}},"spec":{{"featureSet":"Default","featureGates":{{"PrivateUpgradeChannels":true}}}}}}\\n' "$account"
+    return
+  fi
+  printf 'enroll %s\\n' "$*" >> "$LOG"
+}}
 export -f aws awscurl
 """ + self.ci_block() + '\necho suite >> "$LOG"\n'
         env = {"E2E_CUSTOMER_ACCOUNT_ID": "", "E2E_ACCOUNT_ID": "", "ZOA_DEPLOYMENT_NAME": "", **env}
@@ -38,8 +46,9 @@ export -f aws awscurl
                                 LOG=str(log), REPO_ROOT=str(ROOT), **env)
         return result, log.read_text().splitlines() if log.exists() else []
 
-    def test_candidate_grant_only_for_disposable_accounts(self):
+    def test_candidate_grant_for_customer_account(self):
         script = """aws() {
+  if [[ "$1" == configure ]]; then [[ -z "${NO_CUSTOMER:-}" ]]; return; fi
   if [[ "$*" == *rrp-customer* ]]; then echo 222222222222; else echo 111111111111; fi
 }
 awscurl() {
@@ -58,39 +67,22 @@ ci/e2e-hooks/seed-upgrade-channels.sh
             tmp = Path(directory)
             log = tmp / "grants"
             endpoint = "https://example.test"
-            (tmp / "eph-prefix").write_text("eph-abcxyz")
-            (tmp / "regional-terraform-outputs.json").write_text(json.dumps({
-                "deployment_name": {"value": "us-east-1-eph-abcxyz"},
-                "api_gateway_invoke_url": {"value": endpoint},
-            }))
-            env = dict(SHARED_DIR=directory, CREDS_DIR=directory, LOG=str(log), RC_AWS_PROFILE="rrp-rc",
-                       AWS_DEFAULT_REGION="us-east-1", BASE_URL=endpoint, E2E_ACCOUNT_ID="111111111111",
-                       E2E_CUSTOMER_ACCOUNT_ID="222222222222",
+            env = dict(LOG=str(log), RC_AWS_PROFILE="rrp-rc", CUSTOMER_AWS_PROFILE="rrp-customer",
+                       AWS_DEFAULT_REGION="us-east-1", BASE_URL=endpoint,
                        GATE='{"metadata":{"name":"features"},"spec":{"featureSet":"Default"}}')
             result = self.run_shell(script, **env)
             self.assertEqual(result.returncode, 0, result.stderr)
             grants = log.read_text().splitlines()
-            self.assertEqual(len(grants), 2)
-            for request, account in zip(grants, ("111111111111", "222222222222")):
-                self.assertTrue(request.startswith("rrp-rc "))
-                self.assertTrue(request.endswith("/account_feature_gates/" + account))
-                self.assertIn("-X POST", request)
-                self.assertIn('"featureGates":{"PrivateUpgradeChannels":true}', request)
+            self.assertEqual(len(grants), 1)
+            self.assertTrue(grants[0].startswith("rrp-rc "))
+            self.assertTrue(grants[0].endswith("/account_feature_gates/222222222222"))
+            self.assertIn('"featureGates":{"PrivateUpgradeChannels":true}', grants[0])
+
+            # An existing gate is never overwritten.
             log.unlink()
-            for overrides, success in [
-                ({"BASE_URL": "https://standing.test"}, True),
-                ({"E2E_ACCOUNT_ID": "333333333333"}, False),
-                ({"GATE": '{"metadata":{"namespace":"account-999999999999"},"spec":{"featureSet":"Default"}}'}, False),
-                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":true}}}'}, True),
-                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":false}}}'}, False),
-                ({"GATE": '{"metadata":{"uid":"exists"},"spec":{"featureGates":{"Other":true}}}'}, False),
-            ]:
-                result = self.run_shell(script, **{**env, **overrides})
-                self.assertEqual(result.returncode == 0, success, result.stderr)
-                self.assertFalse(log.exists(), overrides)
-            (tmp / "api_url").write_text(endpoint)
-            result = self.run_shell(script, **env)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            existing = '{"metadata":{"uid":"exists"},"spec":{"featureGates":{"Other":true}}}'
+            result = self.run_shell(script, **{**env, "GATE": existing})
+            self.assertNotEqual(result.returncode, 0)
             self.assertFalse(log.exists())
 
     def run_seed_script(self, directory, role_name=None, user_name=None):
