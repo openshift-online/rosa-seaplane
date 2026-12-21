@@ -21,7 +21,9 @@
   "zoa_lambda_api_concurrency": {{ regional_cluster.zoa_lambda_api_concurrency | tojson }},
   "zoa_lambda_worker_concurrency": {{ regional_cluster.zoa_lambda_worker_concurrency | tojson }},
   "zoa_deployment_name": {{ deployment_name | tojson }},
-  "worker_node_ami_id": {% if worker_node_ami %}{{ worker_node_ami.id | tojson }}{% else %}""{% endif %},
+  "worker_node_ami_id": {% if worker_node_ami and worker_node_ami.id %}{{ worker_node_ami.id | tojson }}{% else %}""{% endif %},
+  "worker_node_ami_name": {% if worker_node_ami and worker_node_ami.name is defined %}{{ worker_node_ami.name | tojson }}{% else %}""{% endif %},
+  "worker_node_ami_owners": {% if worker_node_ami and worker_node_ami.owners %}{{ worker_node_ami.owners | tojson }}{% else %}[]{% endif %},
   "worker_node_root_volume_size": {{ worker_node_root_volume_size | tojson }},
   "hcp_slot_count": {{ management_cluster_defaults.hcp_slot_count | tojson }}
 {%- if eph_prefix | default('', true) %},

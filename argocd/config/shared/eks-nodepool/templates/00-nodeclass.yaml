@@ -11,7 +11,21 @@ spec:
   amiFamily: {{ if .Values.eksNodePool.ami }}{{ .Values.eksNodePool.ami.family }}{{ else }}Bottlerocket{{ end }}
   amiSelectorTerms:
     {{- if .Values.eksNodePool.ami }}
+    {{- if .Values.eksNodePool.ami.id }}
     - id: {{ .Values.eksNodePool.ami.id }}
+    {{- else if .Values.eksNodePool.ami.name }}
+    {{- $amiName := .Values.eksNodePool.ami.name }}
+    {{- with .Values.eksNodePool.ami.owners }}
+    {{- range . }}
+    - name: {{ $amiName | quote }}
+      owner: {{ . | quote }}
+    {{- end }}
+    {{- else }}
+    {{- fail "eksNodePool.ami.name requires owners when id is unset (see worker_node_ami @doc in config/defaults.yaml)" }}
+    {{- end }}
+    {{- else }}
+    {{- fail "eksNodePool.ami requires id, or name with owners (see worker_node_ami @doc in config/defaults.yaml)" }}
+    {{- end }}
     {{- else }}
     - name: bottlerocket-aws-k8s-1.37-fips-x86_64-*
     {{- end }}

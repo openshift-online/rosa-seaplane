@@ -94,13 +94,13 @@ terraform_tags:
   # @used-by terraform_tags.cost_center pipeline-regional-cluster-inputs/terraform.json.j2
   cost_center: "000"
 
-# @doc worker_node_ami Pin a specific AMI for all worker nodes across both regional and management clusters. Drives both the Karpenter EC2NodeClass and the Terraform bootstrap node group. Null uses the default bottlerocket FIPS name selector (Karpenter) and the EKS-optimized AL2023 AMI (bootstrap group). When set, both family and id must be provided together (e.g. {family: AL2023, id: ami-0abc123}).
+# @doc worker_node_ami Pinned worker AMI for RC and MC (Karpenter EC2NodeClass and Terraform bootstrap MNG). Effective pin: `id` OR (`name` AND `owners`) — never both modes at once. Render copies this object to ArgoCD `ami` and pipeline `worker_node_ami_*`; Terraform does not pass AMI to ArgoCD. Two mutually exclusive modes: (1) `id` — regional EC2 AMI ID (`ami-…`); wins in Terraform and Karpenter; bump per region under config/<env>/<region>.yaml when IDs differ; optional same-line YAML comment documents the EC2 AMI name build string for humans rotating `id`. (2) No `id` — require both `name` (full EC2 AMI name) and `owners` (e.g. public Marketplace publisher); Terraform uses data.aws_ami, Karpenter uses name+owner. Do not set `name` or `owners` while `id` is set. Null object: Karpenter bottlerocket FIPS name wildcard; bootstrap EKS-managed AL2023.
 # @used-by worker_node_ami _context
 # @used-by worker_node_ami pipeline-management-cluster-inputs/terraform.json.j2
 # @used-by worker_node_ami pipeline-regional-cluster-inputs/terraform.json.j2
 worker_node_ami:
   family: AL2023
-  id: ami-021c3e6039b24a779
+  id: ami-021c3e6039b24a779 # RHEL-EKS-1.36-el10.2_HVM-20261125-x86_64-1795614849
 
 # @doc worker_node_root_volume_size Root EBS volume size (GiB) for worker nodes. Drives both the Karpenter EC2NodeClass and the Terraform bootstrap node group.
 # @used-by worker_node_root_volume_size _context
@@ -324,7 +324,7 @@ applications:
       # @doc applications.management-cluster.eksNodePool.instanceFamilies Instance families for the MC Karpenter NodePool.
       # @used-by applications.management-cluster.eksNodePool.instanceFamilies _context
       instanceFamilies: "{{ management_cluster_defaults.node_instance_families }}"
-      # @doc applications.management-cluster.eksNodePool.ami Pinned AMI for the MC Karpenter EC2NodeClass ({family, id}). Null uses the default bottlerocket FIPS name selector.
+      # @doc applications.management-cluster.eksNodePool.ami worker_node_ami
       # @used-by applications.management-cluster.eksNodePool.ami _context
       ami: "{{ worker_node_ami }}"
       # @doc applications.management-cluster.eksNodePool.rootVolumeSize Root volume size for the MC Karpenter EC2NodeClass when a custom AMI is pinned. Only applied on the custom-AMI path.
@@ -345,7 +345,7 @@ applications:
       # @doc applications.management-cluster.hcpSlots.instanceFamilies Instance families for the HCP slot NodePools.
       # @used-by applications.management-cluster.hcpSlots.instanceFamilies _context
       instanceFamilies: "{{ management_cluster_defaults.node_instance_families }}"
-      # @doc applications.management-cluster.hcpSlots.ami Pinned AMI for the HCP slot EC2NodeClasses ({family, id}). Null uses the default bottlerocket FIPS name selector.
+      # @doc applications.management-cluster.hcpSlots.ami worker_node_ami
       # @used-by applications.management-cluster.hcpSlots.ami _context
       ami: "{{ worker_node_ami }}"
       # @doc applications.management-cluster.hcpSlots.rootVolumeSize Root volume size for the HCP slot EC2NodeClasses when a custom AMI is pinned.
@@ -379,7 +379,7 @@ applications:
       # @doc applications.regional-cluster.eksNodePool.instanceFamilies Instance families for the regional Karpenter NodePool.
       # @used-by applications.regional-cluster.eksNodePool.instanceFamilies _context
       instanceFamilies: "{{ regional_cluster.node_instance_families }}"
-      # @doc applications.regional-cluster.eksNodePool.ami Pinned AMI for the regional Karpenter EC2NodeClass ({family, id}). Null uses the default bottlerocket FIPS name selector.
+      # @doc applications.regional-cluster.eksNodePool.ami worker_node_ami
       # @used-by applications.regional-cluster.eksNodePool.ami _context
       ami: "{{ worker_node_ami }}"
       # @doc applications.regional-cluster.eksNodePool.rootVolumeSize Root volume size for the regional Karpenter EC2NodeClass when a custom AMI is pinned. Only applied on the custom-AMI path.

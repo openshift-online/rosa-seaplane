@@ -172,9 +172,21 @@ variable "zoa_runner_source_image" {
 }
 
 variable "worker_node_ami_id" {
-  description = "Custom AMI ID for the Karpenter bootstrap managed node group. Empty (default) uses the EKS-optimized AL2023 AMI. When set, the node group switches to a CUSTOM AMI and the launch template supplies nodeadm bootstrap user_data (assumes a nodeadm-compatible image, e.g. RHEL/AL2023)."
+  description = "Regional EC2 AMI ID (ami-…) for bootstrap MNG; passed through to eks-cluster. When set, name and owners are ignored. See config/defaults.yaml worker_node_ami @doc."
   type        = string
   default     = ""
+}
+
+variable "worker_node_ami_name" {
+  description = "EC2 AMI name for data.aws_ami when worker_node_ami_id is empty; must be set with worker_node_ami_owners. From config worker_node_ami.name when in name+owner mode."
+  type        = string
+  default     = ""
+}
+
+variable "worker_node_ami_owners" {
+  description = "AMI owner IDs for data.aws_ami when worker_node_ami_id is empty; required when worker_node_ami_name is set. From config worker_node_ami.owners in name+owner mode."
+  type        = list(string)
+  default     = []
 }
 
 variable "worker_node_root_volume_size" {

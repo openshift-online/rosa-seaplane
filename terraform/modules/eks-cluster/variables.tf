@@ -63,9 +63,30 @@ variable "ami_kms_key_arn" {
 }
 
 variable "worker_node_ami_id" {
-  description = "Custom AMI ID for the Karpenter bootstrap managed node group. Empty (default) uses the EKS-optimized AL2023 AMI (ami_type AL2023_x86_64_STANDARD) with EKS-managed bootstrap. When set, the node group uses ami_type CUSTOM and the launch template supplies nodeadm bootstrap user_data, so the AMI must be nodeadm-compatible (e.g. RHEL/AL2023 for EKS)."
+  description = "Regional EC2 AMI ID (ami-…) for the Karpenter bootstrap managed node group. When set, worker_node_ami_name and worker_node_ami_owners are ignored. When empty, use worker_node_ami_name and worker_node_ami_owners together (data.aws_ami). When all unset, uses the EKS-optimized AL2023 AMI. See config/defaults.yaml worker_node_ami @doc."
   type        = string
   default     = ""
+}
+
+variable "worker_node_ami_name" {
+  description = "EC2 AMI name for data.aws_ami when worker_node_ami_id is empty. Must be set together with worker_node_ami_owners (not optional). Ignored when worker_node_ami_id is set. See config/defaults.yaml worker_node_ami @doc."
+  type        = string
+  default     = ""
+}
+
+variable "worker_node_ami_owners" {
+  description = "AMI owner account IDs for data.aws_ami when worker_node_ami_id is empty. Required whenever worker_node_ami_name is set. Ignored when worker_node_ami_id is set. See config/defaults.yaml worker_node_ami @doc."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = (
+      var.worker_node_ami_id != "" ||
+      var.worker_node_ami_name == "" ||
+      length(var.worker_node_ami_owners) > 0
+    )
+    error_message = "worker_node_ami_owners must be set when worker_node_ami_name is set and worker_node_ami_id is empty."
+  }
 }
 
 variable "worker_node_root_volume_size" {

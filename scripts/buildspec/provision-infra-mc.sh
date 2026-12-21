@@ -32,7 +32,7 @@ tf_require_nonempty_json_vars "${DEPLOY_CONFIG_FILE}" "MC core" \
     zoa_boundary_image_tag zoa_boundary_source_image hcp_slot_count
 tf_require_json_vars "${DEPLOY_CONFIG_FILE}" "MC" \
     zoa_lambda_image_tag zoa_runner_image_tag zoa_runner_source_image \
-    worker_node_ami_id worker_node_root_volume_size \
+    worker_node_ami_id worker_node_ami_name worker_node_ami_owners worker_node_root_volume_size \
     zoa_boundary_session_idle_timeout_seconds zoa_boundary_session_stale_creating_seconds \
     zoa_lambda_api_concurrency zoa_lambda_worker_concurrency
 
@@ -53,7 +53,7 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     zoa_lambda_image_tag zoa_runner_image_tag zoa_runner_source_image \
     zoa_boundary_session_idle_timeout_seconds zoa_boundary_session_stale_creating_seconds \
     zoa_lambda_api_concurrency zoa_lambda_worker_concurrency zoa_deployment_name \
-    worker_node_ami_id worker_node_root_volume_size hcp_slot_count \
+    worker_node_ami_id worker_node_ami_name worker_node_ami_owners worker_node_root_volume_size hcp_slot_count \
     enable_zoa endpoint_public_access public_access_cidrs hypershift_oidc_secret_recovery_days
 _ENABLE_ZOA=$(parseBool '.enable_zoa' true "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_image_tag=$(jq -r '.zoa_boundary_image_tag // ""' "$DEPLOY_CONFIG_FILE")

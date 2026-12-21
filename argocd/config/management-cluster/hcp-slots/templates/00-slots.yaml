@@ -15,7 +15,21 @@ spec:
   amiFamily: {{ if $cfg.ami }}{{ $cfg.ami.family }}{{ else }}Bottlerocket{{ end }}
   amiSelectorTerms:
     {{- if $cfg.ami }}
+    {{- if $cfg.ami.id }}
     - id: {{ $cfg.ami.id }}
+    {{- else if $cfg.ami.name }}
+    {{- $amiName := $cfg.ami.name }}
+    {{- with $cfg.ami.owners }}
+    {{- range . }}
+    - name: {{ $amiName | quote }}
+      owner: {{ . | quote }}
+    {{- end }}
+    {{- else }}
+    {{- fail "hcpSlots.ami.name requires owners when id is unset (see worker_node_ami @doc in config/defaults.yaml)" }}
+    {{- end }}
+    {{- else }}
+    {{- fail "hcpSlots.ami requires id, or name with owners (see worker_node_ami @doc in config/defaults.yaml)" }}
+    {{- end }}
     {{- else }}
     - name: bottlerocket-aws-k8s-1.37-fips-x86_64-*
     {{- end }}
