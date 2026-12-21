@@ -12,9 +12,8 @@ eksNodePool:
     consolidateAfter: 60s
   # Node lifetime before Karpenter replaces the node (Karpenter's own default).
   expireAfter: 720h
-  # Pin a specific AMI. When null (default), the bottlerocket FIPS name
-  # selector is used and amiFamily defaults to Bottlerocket.
-  # Example: ami: {family: Bottlerocket, id: ami-0abc123}
+  # Pin a specific AMI. When null (default), the bottlerocket FIPS name selector is used.
+  # Populated from config `worker_node_ami` at render time (see `worker_node_ami` @doc in config/defaults.yaml).
   ami: null
   # Root volume size, applied to the EC2NodeClass when `ami` is set. The default
   # Bottlerocket path uses Karpenter's own device defaults.

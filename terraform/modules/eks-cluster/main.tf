@@ -285,9 +285,9 @@ resource "aws_launch_template" "karpenter_bootstrap" {
   # When a custom AMI is pinned, EKS no longer injects node bootstrap, so the
   # launch template must set the image and supply nodeadm user_data itself.
   # Empty (default) leaves both unset and EKS manages the AL2023 AMI + bootstrap.
-  image_id = var.worker_node_ami_id != "" ? var.worker_node_ami_id : null
+  image_id = local.use_custom_worker_ami ? local.worker_node_ami_id_effective : null
 
-  user_data = var.worker_node_ami_id != "" ? base64encode(templatefile("${path.module}/templates/bootstrap-nodeadm-userdata.tftpl", {
+  user_data = local.use_custom_worker_ami ? base64encode(templatefile("${path.module}/templates/bootstrap-nodeadm-userdata.tftpl", {
     cluster_name          = aws_eks_cluster.main.name
     api_server_endpoint   = aws_eks_cluster.main.endpoint
     certificate_authority = aws_eks_cluster.main.certificate_authority[0].data
@@ -302,7 +302,7 @@ resource "aws_launch_template" "karpenter_bootstrap" {
   # blank volume and requires an explicit size/snapshotId. The AL2023 EKS-optimized
   # AMI roots at /dev/xvda; the pinned RHEL AMI roots at /dev/sda1.
   block_device_mappings {
-    device_name = var.worker_node_ami_id != "" ? "/dev/sda1" : "/dev/xvda"
+    device_name = local.use_custom_worker_ami ? "/dev/sda1" : "/dev/xvda"
     ebs {
       encrypted   = true
       volume_type = "gp3"
@@ -319,7 +319,7 @@ resource "aws_eks_node_group" "karpenter_bootstrap" {
 
   # CUSTOM required when the launch template pins a non-EKS-optimized AMI (e.g. RHEL);
   # otherwise use the EKS-optimized AL2023 AMI managed by the node group.
-  ami_type       = var.worker_node_ami_id != "" ? "CUSTOM" : "AL2023_x86_64_STANDARD"
+  ami_type       = local.use_custom_worker_ami ? "CUSTOM" : "AL2023_x86_64_STANDARD"
   instance_types = ["m7i.xlarge"]
 
   launch_template {

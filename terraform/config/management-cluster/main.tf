@@ -55,6 +55,8 @@ module "management_cluster" {
   vpc_endpoints_security_group_id = module.vpc.vpc_endpoints_security_group_id
 
   worker_node_ami_id           = var.worker_node_ami_id
+  worker_node_ami_name         = var.worker_node_ami_name
+  worker_node_ami_owners       = var.worker_node_ami_owners
   worker_node_root_volume_size = var.worker_node_root_volume_size
 
   hcp_slot_subnet_arns = module.vpc.hcp_slot_subnet_arns

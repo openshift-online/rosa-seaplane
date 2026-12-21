@@ -28,7 +28,7 @@ tf_require_nonempty_json_vars "${DEPLOY_CONFIG_FILE}" "RC core" \
     regional_id environment deployment_name app_code service_phase cost_center
 tf_require_json_vars "${DEPLOY_CONFIG_FILE}" "RC" \
     zoa_lambda_image_tag zoa_runner_image_tag \
-    zoa_lambda_source_image zoa_runner_source_image worker_node_ami_id eph_prefix \
+    zoa_lambda_source_image zoa_runner_source_image worker_node_ami_id worker_node_ami_name worker_node_ami_owners eph_prefix \
     enable_rate_limit_redis seaplane_db_instance_class \
     seaplane_db_skip_final_snapshot seaplane_db_performance_insights_enabled \
     seaplane_db_monitoring_interval worker_node_root_volume_size \
@@ -79,7 +79,7 @@ tf_export_json_vars "${DEPLOY_CONFIG_FILE}" \
     zoa_boundary_session_max_duration_hours zoa_lambda_api_concurrency \
     zoa_lambda_worker_concurrency zoa_lambda_access_concurrency \
     zoa_access_trusted_assumer_role_names zoa_access_trusted_assumer_role_name_suffixes \
-    worker_node_ami_id worker_node_root_volume_size authz_tables authz_dynamodb_deletion_protection \
+    worker_node_ami_id worker_node_ami_name worker_node_ami_owners worker_node_root_volume_size authz_tables authz_dynamodb_deletion_protection \
     enable_regional_platform oidc_bucket_force_destroy
 _REGIONAL_PLATFORM=$(parseBool '.enable_regional_platform' true "$DEPLOY_CONFIG_FILE")
 _zoa_boundary_image_tag=$(jq -r '.zoa_boundary_image_tag // ""' "$DEPLOY_CONFIG_FILE")
