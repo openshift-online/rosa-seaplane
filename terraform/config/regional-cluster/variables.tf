@@ -696,6 +696,12 @@ variable "worker_node_root_volume_size" {
   default     = 50
 }
 
+variable "eks_addon_versions" {
+  description = "Optional managed EKS add-on version overrides for this regional cluster."
+  type        = map(string)
+  default     = {}
+}
+
 # =============================================================================
 # OU Path (Backward-Compatible Read)
 # =============================================================================

@@ -1639,6 +1639,11 @@ class TestMainIntegration:
                     "cost_center": "000",
                     "enable_bastion": False,
                 },
+                "regional_cluster": {
+                    "eks_addon_versions": {
+                        "metrics_server": "v0.9.1-eksbuild.3",
+                    },
+                },
             },
             environments={
                 "staging": {
@@ -1665,6 +1670,9 @@ class TestMainIntegration:
         assert data["region"] == "us-east-1"
         assert data["enable_sso_api"] is False
         assert data["sso_environment"] == "production"
+        assert data["eks_addon_versions"] == {
+            "metrics_server": "v0.9.1-eksbuild.3",
+        }
         assert data["_generated"].startswith("DO NOT EDIT")
 
     def test_pipeline_regional_cluster_inputs_can_enable_sso_api(self, tmp_path):
@@ -1967,7 +1975,11 @@ class TestMainIntegration:
                     "regions": {
                         "us-east-1": {
                             "provision_mcs": {
-                                "mc01": {},
+                                "mc01": {
+                                    "eks_addon_versions": {
+                                        "coredns": "v1.14.7-eksbuild.41",
+                                    },
+                                },
                             },
                         },
                     },
@@ -1988,6 +2000,9 @@ class TestMainIntegration:
         assert data["account_id"] == "111111111111"
         assert data["regional_aws_account_id"] == "999999999999"
         assert data["app_code"] == "infra"
+        assert data["eks_addon_versions"] == {
+            "coredns": "v1.14.7-eksbuild.41",
+        }
 
     def test_mc_only_profile_inherits_and_pipeline_inputs(self, tmp_path):
         """config/mc-only (inherits: ephemeral) layers its flags over the ephemeral

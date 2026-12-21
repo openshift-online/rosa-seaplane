@@ -110,6 +110,9 @@ worker_node_ami:
 worker_node_root_volume_size: 50
 
 regional_cluster:
+  # @doc regional_cluster.eks_addon_versions Per-add-on EKS managed add-on version overrides for this regional cluster. Omitted add-ons use the versions pinned in the EKS module.
+  # @used-by regional_cluster.eks_addon_versions pipeline-regional-cluster-inputs/terraform.json.j2
+  eks_addon_versions: {}
   # @doc regional_cluster.authz_tables Same-account regional authz table names, <deployment_name>-authz-*, created by RC terraform. Null creates no tables and omits the authz-table policy from the Platform API role; Helm rejects it.
   # @used-by regional_cluster.authz_tables _context
   # @used-by regional_cluster.authz_tables pipeline-regional-cluster-inputs/terraform.json.j2
@@ -462,6 +465,9 @@ applications:
 #     # @used-by mc.account_id pipeline-management-cluster-inputs/terraform.json.j2
 #     # @used-by mc.account_id pipeline-provisioner-inputs/management-cluster.json.j2
 #     account_id: "123456789012"
+#     # @doc mc.eks_addon_versions Per-management-cluster EKS add-on version overrides. Omitted add-ons use the EKS module defaults.
+#     # @used-by mc.eks_addon_versions pipeline-management-cluster-inputs/terraform.json.j2
+#     eks_addon_versions: {}
 #     # @doc mc.enable_bastion Per-MC bastion override. Defaults to management_cluster_defaults.enable_bastion.
 #     # @used-by mc.enable_bastion pipeline-management-cluster-inputs/terraform.json.j2
 #     enable_bastion: true

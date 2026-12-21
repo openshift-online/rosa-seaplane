@@ -23,6 +23,7 @@
   "zoa_deployment_name": "us-east-1",
   "worker_node_ami_id": "ami-021c3e6039b24a779",
   "worker_node_root_volume_size": 50,
+  "eks_addon_versions": {},
   "hcp_slot_count": 60,
   "enable_bastion": true,
   "enable_ecr_creds_sync": true

@@ -246,32 +246,30 @@ resource "aws_eks_cluster" "main" {
 # -----------------------------------------------------------------------------
 
 resource "aws_eks_addon" "coredns" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "coredns"
-  tags         = local.common_tags
-  depends_on   = [aws_eks_node_group.karpenter_bootstrap]
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "coredns"
+  addon_version = local.eks_addon_versions.coredns
+  tags          = local.common_tags
+  depends_on    = [aws_eks_node_group.karpenter_bootstrap]
 }
 
 resource "aws_eks_addon" "metrics_server" {
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "metrics-server"
-  # Pinned to work around metrics-server#1868: v0.9.0 corrupts the aggregated
-  # /openapi/v2 schema so protobuf requests return 503 (JSON returns 200). That
-  # 503s the apiserver's merged openapi for all clients and breaks ArgoCD's
-  # cluster-cache sync (gitops-engine loads the v2 schema unconditionally for its
-  # GVKParser), leaving every Application stuck "Unknown". v0.8.1-eksbuild.10 is
-  # unaffected. Remove this pin once EKS ships an addon built on a fixed
-  # metrics-server. https://github.com/kubernetes-sigs/metrics-server/issues/1868
-  addon_version = "v0.8.1-eksbuild.10"
+  # Keep on v0.8.1 while the newer addon has the aggregated OpenAPI schema bug
+  # described in https://github.com/kubernetes-sigs/metrics-server/issues/1868.
+  # This remains configurable through eks_addon_versions for cluster-specific testing/upgrades.
+  addon_version = local.eks_addon_versions.metrics_server
   tags          = local.common_tags
   depends_on    = [aws_eks_node_group.karpenter_bootstrap]
 }
 
 resource "aws_eks_addon" "pod_identity" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "eks-pod-identity-agent"
-  tags         = local.common_tags
-  depends_on   = [aws_eks_node_group.karpenter_bootstrap]
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "eks-pod-identity-agent"
+  addon_version = local.eks_addon_versions.pod_identity
+  tags          = local.common_tags
+  depends_on    = [aws_eks_node_group.karpenter_bootstrap]
 }
 
 # Fixed-size node group for Karpenter + ArgoCD (system-cluster-critical).
@@ -353,9 +351,10 @@ resource "aws_eks_node_group" "karpenter_bootstrap" {
 # -----------------------------------------------------------------------------
 
 resource "aws_eks_addon" "vpc_cni" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "vpc-cni"
-  tags         = local.common_tags
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "vpc-cni"
+  addon_version = local.eks_addon_versions.vpc_cni
+  tags          = local.common_tags
 
   # Each HCP slot has a /24 per AZ. The default (one warm ENI per
   # node, up to 30 IPs on large instances) would exhaust it with a few nodes;
@@ -370,26 +369,29 @@ resource "aws_eks_addon" "vpc_cni" {
 }
 
 resource "aws_eks_addon" "kube_proxy" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "kube-proxy"
-  tags         = local.common_tags
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "kube-proxy"
+  addon_version = local.eks_addon_versions.kube_proxy
+  tags          = local.common_tags
 
   depends_on = [aws_eks_node_group.karpenter_bootstrap]
 }
 
 resource "aws_eks_addon" "ebs_csi" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "aws-ebs-csi-driver"
-  tags         = local.common_tags
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "aws-ebs-csi-driver"
+  addon_version = local.eks_addon_versions.ebs_csi
+  tags          = local.common_tags
 
   depends_on = [aws_eks_node_group.karpenter_bootstrap, aws_eks_addon.pod_identity, aws_eks_pod_identity_association.ebs_csi]
 }
 
 # AWS Secrets Store CSI Driver Provider (e.g. for kube-applier or service secret mounting)
 resource "aws_eks_addon" "aws_secrets_store_csi_driver_provider" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "aws-secrets-store-csi-driver-provider"
-  tags         = local.common_tags
+  cluster_name  = aws_eks_cluster.main.name
+  addon_name    = "aws-secrets-store-csi-driver-provider"
+  addon_version = local.eks_addon_versions.secrets_store_csi
+  tags          = local.common_tags
 
   configuration_values = jsonencode({
     secrets-store-csi-driver = {
