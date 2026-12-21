@@ -22,7 +22,7 @@ git:
   # @used-by git.revision _context
   # @used-by git.revision pipeline-management-cluster-inputs/terraform.json.j2
   # @used-by git.revision pipeline-regional-cluster-inputs/terraform.json.j2
-  revision: 64bf3b59087f8aa47ad161c4750b069696924e9a
+  revision: 713b800f699a983c840314ddaa33163d3edf1399
   # @doc git.bootstrap_revision Pipeline provisioner bootstrap revision.
   # @used-by git.bootstrap_revision _context
   bootstrap_revision: main
