@@ -124,8 +124,8 @@ else
   echo "No rrp-customer profile available — customer-account suites will be skipped"
 fi
 
-# Provision the disposable E2E identities before the suites run in parallel.
-if [[ -n "${E2E_ACCOUNT_ID:-}" && -n "${BASE_URL:-}" ]]; then
+# Grant the customer account private channel access before the suites run.
+if [[ -n "${CUSTOMER_AWS_PROFILE:-}" && -n "${BASE_URL:-}" ]]; then
   "${REPO_ROOT}/ci/e2e-hooks/seed-upgrade-channels.sh" \
     || echo "WARNING: could not initialize private channel access for E2E" >&2
 fi

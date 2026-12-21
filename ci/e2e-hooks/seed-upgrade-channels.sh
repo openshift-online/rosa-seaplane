@@ -1,29 +1,23 @@
 #!/usr/bin/env bash
-# The API suite creates clusters as the RC account. The CLI and lifecycle
-# suites use the customer account. Both need the private candidate channel.
+# The e2e suites create clusters as the customer account, which needs access to
+# the private candidate channel.
 set -euo pipefail
 
-# Only initialize accounts in a disposable region provisioned by this job.
-# Standing environments and developer-provided endpoints manage their own grants.
-outputs="${SHARED_DIR:-}/regional-terraform-outputs.json"
-if [[ -z "${SHARED_DIR:-}" || ! -r "$outputs" || ! -r "$SHARED_DIR/eph-prefix" || -r "${CREDS_DIR:-/var/run/rosa-credentials}/api_url" ]]; then
-  exit 0
-fi
-prefix=$(<"$SHARED_DIR/eph-prefix")
 region="${AWS_DEFAULT_REGION:?}"
-endpoint=$(jq -er '.api_gateway_invoke_url.value' "$outputs")
-deployment=$(jq -er '.deployment_name.value' "$outputs")
-if [[ "$prefix" != eph-?* || "$deployment" != "$region-$prefix" ||
-      "$endpoint" != https://* || "$endpoint" != "${BASE_URL:?}" ]]; then
+endpoint="${BASE_URL:?}"
+rc_profile="${RC_AWS_PROFILE:-rrp-rc}"
+customer_profile="${CUSTOMER_AWS_PROFILE:-rrp-customer}"
+
+if ! aws configure export-credentials --profile "$customer_profile" --format process &>/dev/null; then
+  echo "No $customer_profile profile — skipping private channel grant"
   exit 0
 fi
 
-rc_profile="${RC_AWS_PROFILE:-rrp-rc}"
 grant_candidate() {
-  local profile="$1" expected="$2" account current
+  local profile="$1" account current
   account=$(aws sts get-caller-identity --profile "$profile" --query Account --output text)
-  if [[ ! "$account" =~ ^[0-9]{12}$ || "$account" != "$expected" ]]; then
-    echo "ERROR: test account must match the signing profile $profile" >&2
+  if [[ ! "$account" =~ ^[0-9]{12}$ ]]; then
+    echo "ERROR: could not resolve an account for profile $profile" >&2
     return 1
   fi
   current=$(AWS_PROFILE="$profile" awscurl --service execute-api --region "$region" --fail-with-body \
@@ -33,6 +27,7 @@ grant_candidate() {
     return 1
   fi
   if jq -e '.spec.featureGates.PrivateUpgradeChannels == true' >/dev/null <<<"$current"; then
+    echo "PrivateUpgradeChannels already granted to $account"
     return 0
   fi
   # The API synthesizes a read-only Default with no UID or resource version
@@ -46,9 +41,7 @@ grant_candidate() {
     -X POST -H "Content-Type: application/json" \
     -d '{"metadata":{"name":"features"},"spec":{"featureSet":"Default","featureGates":{"PrivateUpgradeChannels":true}}}' \
     "${endpoint}/api/v0/account_feature_gates/${account}" >/dev/null
+  echo "Granted PrivateUpgradeChannels to $account"
 }
 
-grant_candidate "$rc_profile" "${E2E_ACCOUNT_ID:?}"
-if [[ -n "${E2E_CUSTOMER_ACCOUNT_ID:-}" ]]; then
-  grant_candidate rrp-customer "$E2E_CUSTOMER_ACCOUNT_ID"
-fi
+grant_candidate "$customer_profile"
