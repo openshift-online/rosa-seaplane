@@ -2,5 +2,5 @@ sources:
   - name: seaplane-operator
     version: 0.2.0
     repository: https://github.com/openshift-online/rosa-seaplane-api.git
-    revision: d5249fb43525cc1bfe61e9626c4ad0d49c9aa37d
+    revision: 8432934e7c03acbb7bf21eb41c1b4734cd2a754b
     chartPath: seaplane-operator/charts
