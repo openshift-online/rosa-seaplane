@@ -3,7 +3,7 @@
 # Environment pin: the rosa-seaplane commit stage deploys. "main" tracks HEAD;
 # promotion sets a full commit SHA (see docs/sop/environment-promotion.md).
 git:
-  revision: 66ab50aa8e5b279a6c7e031a8301f9c1c74c04b9
+  revision: 64bf3b59087f8aa47ad161c4750b069696924e9a
 
 aws:
   # Prow nightly-stage assumes central rosa-seaplane-ci via rrp-central.
