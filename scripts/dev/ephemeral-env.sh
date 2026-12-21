@@ -42,6 +42,7 @@ usage() {
     echo "  swap-branch     Swap an ephemeral environment to a different branch"
     echo "  list            List ephemeral environments"
     echo "  shell           Interactive shell for Platform API access"
+    echo "  openapi-ui      Run the local OpenAPI UI as the ephemeral customer"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
     echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
@@ -1110,6 +1111,27 @@ cmd_seed_platform_feature_gate() {
     echo "==> seeded platform feature-gate grant for $ACCOUNT_ID: done"
 }
 
+cmd_openapi_ui() {
+    # Preset profiles skip account discovery, so there is no shared ID to verify.
+    if [[ -n "${RRP_AWS_PROFILES_PRESET:-}" && -z "${CUSTOMER_PROFILE:-}" ]]; then
+        die "Set CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID when using RRP_AWS_PROFILES_PRESET."
+    fi
+    select_env '(^| )STATE=ready( |$)' "Select environment:" "No ready environments found." true
+    # An explicit ID bypasses the picker filter. Verify the selected record
+    # before signing requests, including when a name could match multiple IDs.
+    [[ "$ENV_LINE" == "$BUILD_ID "* && "$ENV_LINE" != *$'\n'* && "$(get_field "$ENV_LINE" STATE)" == ready ]] \
+        || die "Expected one ready environment for ID $BUILD_ID."
+
+    local region api_url
+    region=$(get_field "$ENV_LINE" REGION)
+    api_url=$(get_field "$ENV_LINE" API_URL)
+    [[ "$region" =~ ^[a-z0-9-]+$ ]] || die "Missing or invalid REGION for ID $BUILD_ID."
+    [[ "$api_url" =~ ^https://[a-z0-9]+\.execute-api\."${region}"\.amazonaws\.com/[a-zA-Z0-9_-]+/?$ ]] \
+        || die "Missing or invalid API_URL for ID $BUILD_ID in $region. Check the API Gateway output."
+
+    run_openapi_ui rrp-ephemeral-customer "$region" "$api_url"
+}
+
 cmd_shell() {
     # Select environment (ready only)
     select_env "STATE=ready" \
@@ -1631,6 +1653,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 # Commands that don't need preflight or container image
 case "${1:-help}" in
     list) cmd_list; exit 0 ;;
+    openapi-ui) cmd_openapi_ui; exit 0 ;;
 esac
 
 cmd_sre_tunnel() {

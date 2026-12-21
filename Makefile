@@ -270,6 +270,10 @@ ephemeral-list: ## List ephemeral environments
 ephemeral-shell: ## Interactive shell for Platform API access (ephemeral)
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh shell
 
+.PHONY: ephemeral-openapi-ui
+ephemeral-openapi-ui: ## Explore a ready ephemeral API locally (optional ID, CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID)
+	@./scripts/dev/ephemeral-env.sh openapi-ui
+
 ephemeral-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh post-account
 
@@ -339,6 +343,10 @@ ephemeral-hc-delete: ## Delete the HostedCluster, its guest infra, OIDC provider
 int-shell: ## Interactive shell for Platform API access (int)
 	@./scripts/dev/int-env.sh shell
 
+.PHONY: int-openapi-ui
+int-openapi-ui: ## Explore integration at http://127.0.0.1:8282 (optional CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID)
+	@./scripts/dev/int-env.sh openapi-ui
+
 int-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh post-account
 
@@ -377,6 +385,10 @@ int-dump-env: ## Dump EKS must-gather and DB state from int env (CLUSTER=rc|mc)
 
 stage-shell: ## Interactive shell for Platform API access (stage)
 	@./scripts/dev/stage-env.sh shell
+
+.PHONY: stage-openapi-ui
+stage-openapi-ui: ## Explore staging at http://127.0.0.1:8282 (optional CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID)
+	@./scripts/dev/stage-env.sh openapi-ui
 
 stage-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh post-account
