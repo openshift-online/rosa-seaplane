@@ -4,7 +4,7 @@
   "service_phase": "stage",
   "cost_center": "732",
   "environment": "stage",
-  "pinned_revision": "64bf3b59087f8aa47ad161c4750b069696924e9a",
+  "pinned_revision": "597436208181885190589431b3abbf52cafbaf03",
   "account_id": "ssm:///infra/us-east-1/rc/account_id",
   "image_registry_account_id": "ssm:///infra/image-registry/account_id",
   "region": "us-east-1",
