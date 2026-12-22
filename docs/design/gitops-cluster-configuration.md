@@ -128,21 +128,20 @@ spec:
                 - path: argocd/config/{{ .metadata.labels.cluster_type }}/*
                 - path: argocd/config/shared/*
               repoURL: "{{ .metadata.annotations.git_repo }}"
-              # Uses the pinned commit from git.revision
-              revision: 826fa76d08fc2ce87c863196e52d5a4fa9259a82
+              revision: "{{ .metadata.annotations.git_revision }}" # From cluster secret
   template:
     spec:
       sources:
-        # Source 1: Charts + default values (pinned to specific commit)
+        # Source 1: Charts + default values
         - path: "{{ .path.path }}"
           helm:
             valueFiles:
-              - values.yaml # Chart defaults from pinned commit
+              - values.yaml # Chart defaults
               - $values/deploy/{{ .metadata.labels.environment }}/{{ .metadata.labels.region_deployment }}/argocd-values-{{ .metadata.labels.cluster_type }}.yaml
           repoURL: "{{ .metadata.annotations.git_repo }}"
-          targetRevision: 826fa76d08fc2ce87c863196e52d5a4fa9259a82 # Pinned commit hash
+          targetRevision: "{{ .metadata.annotations.git_revision }}" # From cluster secret
 
-        # Source 2: Rendered values (still from cluster secret for latest config)
+        # Source 2: Rendered values (from cluster secret for latest config)
         - ref: values
           repoURL: '{{ .metadata.annotations.git_repo | replace "github.com" "github.com:443" }}' # Workaround for duplicate repo
           targetRevision: "{{ .metadata.annotations.git_revision }}" # From cluster secret (latest values)
@@ -150,14 +149,14 @@ spec:
 
 **Key Implementation Details**:
 
-1. **Rendered ApplicationSets**: The [ApplicationSet template](../../config/templates/argocd-bootstrap/applicationset.yaml.j2) uses `git.revision` to pin chart discovery and chart sources when a pin is configured. Caveat: at the pinned tree the baked chart revisions trail the pin — see the known limitation in the [environment pinning design](environment-pinning.md).
+1. **Rendered ApplicationSets**: The [ApplicationSet template](../../config/templates/argocd-bootstrap/applicationset.yaml.j2) resolves chart discovery and chart sources from the cluster secret's `git_revision` annotation, which the ECS bootstrap stamps from `git.revision` on every pipeline run.
 
 2. **Hash Override Mechanism**:
    - **Integration and ephemeral** inherit `git.revision: main` from the [base configuration](../../config/defaults.yaml) and use the cluster secret's `git_revision` annotation.
    - **Stage** (and future production) is pinned: `git.revision` is set to a commit SHA in the environment (or region) configuration, and promotions change it deliberately — see the [environment pinning design](environment-pinning.md) and the [promotion SOP](../sop/environment-promotion.md). See the [rendered stage ApplicationSet](../../deploy/stage/us-east-1/argocd-bootstrap-management-cluster/applicationset.yaml).
 
 3. **Dual Source Strategy**:
-   - **Charts**: Use the configured pin when present and the cluster secret revision by default.
+   - **Charts**: Use the cluster secret revision — a branch when unpinned, the promoted SHA when pinned.
    - **Values**: Always use cluster secret revision for latest environment configuration
 
 4. **GitHub Workaround**: The `replace "github.com" "github.com:443"` in the values source avoids ArgoCD issues with duplicate repository references.
