@@ -14,7 +14,7 @@ locals {
     secrets_store_csi = "v3.2.0-eksbuild.1"
     coredns           = "v1.14.7-eksbuild.42"
     kube_proxy        = "v1.37.0-eksbuild.45"
-    metrics_server    = "v0.8.1-eksbuild.10"
+    metrics_server    = "v0.9.2-eksbuild.1"
   }, var.eks_addon_versions)
 
   common_tags = {
