@@ -116,16 +116,22 @@ the RC and MC pipelines with push triggers disabled.
 
 ### Update CI credentials
 
-The RHOBS API Gateway uses a raw `execute-api` URL that changes on every rebuild (unlike the Platform API, which has a stable custom domain). Update the Prow vault secret so the nightly-integration job can reach Thanos and Loki:
+The RHOBS API Gateway and ZOA Lambda URLs change when their resources are recreated. Read the new values from the rebuilt clusters’ Terraform outputs:
 
-1. Get the new RHOBS API Gateway URL from the Terraform state in the RC account:
+| CI field         | Cluster state | Terraform output       |
+| ---------------- | ------------- | ---------------------- |
+| `rhobs_api_url`  | Regional      | `rhobs_api_url`        |
+| `zoa_rc_api_url` | Regional      | `zoa_api_function_url` |
+| `zoa_mc_api_url` | Management    | `zoa_api_function_url` |
 
-   ```bash
-   aws s3 cp s3://terraform-state-$(aws sts get-caller-identity --query Account --output text)-us-east-1/regional-cluster/regional.tfstate - \
-     | jq -r '.outputs.rhobs_api_url.value'
-   ```
+For example, with credentials for the regional account:
 
-2. Update the `rhobs_api_url` field in the Vault secret `selfservice/cluster-secrets-rosa-regional-platform-int/integration-creds` with the new URL.
+```bash
+aws s3 cp s3://terraform-state-$(aws sts get-caller-identity --query Account --output text)-us-east-1/regional-cluster/regional.tfstate - \
+  | jq '.outputs | {rhobs_api_url: .rhobs_api_url.value, zoa_rc_api_url: .zoa_api_function_url.value}'
+```
+
+Update the three fields in the `integration-creds` group of the `cluster-secrets-rosa-regional-platform-int` collection. Follow the [OpenShift CI secret management guide](https://docs.ci.openshift.org/how-tos/adding-a-new-secret-to-ci-gsm/).
 
 ### Verify the rebuild
 
@@ -149,14 +155,7 @@ The RHOBS API Gateway uses a raw `execute-api` URL that changes on every rebuild
 
    Expected response: `{"status":"ok"}`
 
-3. Trigger the nightly-integration CI job to confirm end-to-end tests pass. Follow the [manual trigger instructions](../../ci/README.md#triggering-the-e2e-job-manually):
-
-   ```bash
-   curl -X POST \
-       -H "Authorization: Bearer $(oc whoami -t)" \
-       'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
-       -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
-   ```
+3. [Trigger `nightly-integration`](../../ci/README.md#triggering-the-e2e-job-manually) and confirm the e2e suites pass.
 
 ## Reference
 

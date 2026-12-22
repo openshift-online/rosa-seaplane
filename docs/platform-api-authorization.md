@@ -85,8 +85,7 @@ as `global.management_clusters`; the RC pipeline waits for the API.
 
 ## Seed the first grants
 
-Temporary pre-production seeding until SSO org-admin linking. After enrollment,
-`ci/e2e-tests.sh` runs `scripts/dev/seed-authz-grants.sh`, which writes each
+In pre-production, the [CI setup hook](../ci/e2e-hooks/before-suites.sh) and local e2e script enroll the account, then run `scripts/dev/seed-authz-grants.sh`, which writes each
 account's first grants straight into the authz tables with `rrp-rc`, before resource suites and cleanup; failure stops the run.
 All tables live in the RC account, so one profile seeds the RC and customer
 accounts. Tables are `<deployment_name>-authz-*` (`ZOA_DEPLOYMENT_NAME`, else the

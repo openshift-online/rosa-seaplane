@@ -271,7 +271,7 @@ CodePipeline V2 glob `file_paths` become CodeBuild regex webhook groups (`**` â†
 4. **SDK provisioner.** Replace terraform-of-pipelines in [scripts/provision-pipelines.sh](../../scripts/provision-pipelines.sh) with idempotent `CreateProject` / `UpdateProject` / `DeleteProject` from `deploy/` JSON plus a project spec. Keep DNS zone terraform and state-bucket bootstrap.
 5. **Central Terraform.** [terraform/modules/pipeline-provisioner](../../terraform/modules/pipeline-provisioner/): delete `aws_codepipeline`; CodeBuild source â†’ CodeConnections; `concurrent_build_limit = 1`; webhook filters. [pipeline-notifications](../../terraform/modules/pipeline-notifications/): EventBridge `aws.codebuild` `FAILED` only.
 6. **Ephemeral CI.** [ci/ephemeral-provider/pipeline.py](../../ci/ephemeral-provider/pipeline.py) / [orchestrator.py](../../ci/ephemeral-provider/orchestrator.py): wait on CodeBuild for the **desired SHA**; ignore skip `SUCCEEDED` and `STOPPED`. Teardown: infra destroy then `DeleteProject`, then bootstrap terraform destroy.
-7. **Docs, SOP, cutover.** [environment-provisioning.md](../environment-provisioning.md), [testing-strategy.md](testing-strategy.md), [rebuild-integration.md](../sop/rebuild-integration.md), [FAQ.md](../FAQ.md), [terraform/config/README.md](../../terraform/config/README.md). Recreate integration. `make pre-push`.
+7. **Docs, SOP, cutover.** [environment-provisioning.md](../environment-provisioning.md), [nightly CI coverage](../../ci/README.md#nightly-coverage), [rebuild-integration.md](../sop/rebuild-integration.md), [FAQ.md](../FAQ.md), [terraform/config/README.md](../../terraform/config/README.md). Recreate integration. `make pre-push`.
 
 ## Future optimizations
 
@@ -285,4 +285,4 @@ CodePipeline V2 glob `file_paths` become CodeBuild regex webhook groups (`**` â†
 
 **Local buildspec testing** using AWS CodeBuild local images, for faster iteration on `check-queue.sh` and combined specs.
 
-Related: [pipeline-based-lifecycle.md](pipeline-based-lifecycle.md), [fully-private-eks-bootstrap.md](fully-private-eks-bootstrap.md), [testing-strategy.md](testing-strategy.md), [environment-provisioning.md](../environment-provisioning.md), [regional-account-minting.md](regional-account-minting.md), [kube-applier-architecture.md](kube-applier-architecture.md).
+Related: [pipeline-based-lifecycle.md](pipeline-based-lifecycle.md), [fully-private-eks-bootstrap.md](fully-private-eks-bootstrap.md), [nightly CI coverage](../../ci/README.md#nightly-coverage), [environment-provisioning.md](../environment-provisioning.md), [regional-account-minting.md](regional-account-minting.md), [kube-applier-architecture.md](kube-applier-architecture.md).

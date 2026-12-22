@@ -5,7 +5,7 @@
 # In CI (Prow), credentials are mounted under CREDS_DIR (default:
 # /var/run/rosa-credentials/). This script expects an "aws_config" file
 # containing named AWS CLI profiles. It sets AWS_CONFIG_FILE so all
-# downstream consumers (aws.py, e2e-tests.sh, load tests) pick them up.
+# downstream tools use the same profiles.
 #
 # Usage:
 #   source ci/setup-aws-profiles.sh
