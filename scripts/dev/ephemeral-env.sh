@@ -44,7 +44,7 @@ usage() {
     echo "  shell           Interactive shell for Platform API access"
     echo "  post-account    Allowlist a customer AWS account with the RC platform API"
     echo "  delete-account  Revoke an allowlisted customer AWS account"
-    echo "  seed-authz      Seed an enrolled account's first authz grants (optional ROLE_NAME or USER_NAME)"
+    echo "  seed-authz      Seed an enrolled account's first authz grants (optional CALLER_ARN)"
     echo "  seed-platform-feature-gate  Grant platform account feature-gate management"
     echo "  bastion         Connect to RC/MC bastion in an ephemeral env"
     echo "  port-forward    Forward ports through RC/MC bastion in an ephemeral env"
@@ -1046,10 +1046,12 @@ cmd_account_allowlist() {
     echo "==> $method account $ACCOUNT_ID: done"
 }
 
-# Seeds an enrolled account's first authz grants. ROLE_NAME or USER_NAME, when set,
-# targets that principal instead of the default rosa-seaplane-account-admin role.
+# Seeds an enrolled account's first authz grants. CALLER_ARN, when set, targets that
+# principal instead of the default rosa-seaplane-account-admin role.
 cmd_seed_authz() {
     [[ "${ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] || die "ACCOUNT_ID must be a 12-digit AWS account ID"
+
+    [[ -z "${CALLER_ARN+x}" || -n "${CALLER_ARN:-}" ]] || die "CALLER_ARN must be nonempty when supplied"
 
     select_env "STATE=ready" \
         "Select environment:" \
@@ -1072,8 +1074,7 @@ cmd_seed_authz() {
         -w /workspace \
         -e "AWS_DEFAULT_REGION=$region" \
         -e "AWS_REGION=$region" \
-        -e "ROLE_NAME=${ROLE_NAME:-}" \
-        -e "USER_NAME=${USER_NAME:-}" \
+        -e CALLER_ARN \
         "$CI_IMAGE" \
         scripts/dev/seed-authz-grants.sh "$ACCOUNT_ID" "$deployment_name"
     echo "==> seeded authz grants for $ACCOUNT_ID: done"
