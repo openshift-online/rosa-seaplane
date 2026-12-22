@@ -48,7 +48,6 @@ Detailed architecture and rationale for key technical decisions:
 | [CodePipeline Cluster Lifecycle](design/codepipeline-cluster-lifecycle.md)           | Per-cluster CodePipeline orchestration with retained CodeBuild workers            |
 | [CodeBuild Provisioning](design/codebuild-optimization.md)                           | Superseded standalone-CodeBuild design                                            |
 | [Terraform Resource Adoption](design/terraform-resource-adoption.md)                 | Idempotent import of auto-created AWS resources into Terraform                    |
-| [Testing Strategy](design/testing-strategy.md)                                       | Ephemeral and long-lived test environments                                        |
 | [Thanos Metrics Infrastructure](design/thanos-metrics-infrastructure.md)             | Thanos S3 storage, operator, and Pod Identity setup                               |
 | [ZOA Architecture](design/zoa-architecture.md)                                       | Zero Operator Access — Lambda architecture, Terraform modules, security           |
 | [AWS Discovery Design](design/aws-discovery-design.md)                               | AWS discovery API design for installer-role and account access                    |
@@ -71,7 +70,8 @@ Detailed architecture and rationale for key technical decisions:
 | [Hosted Cluster Teardown](hostedcluster-teardown.md)                 | Admin-only manual teardown and force cleanup                                   |
 | [Adding Alerting Rules](adding-alerting-rules.md)                    | Platform alerting and recording rules                                          |
 | [Platform API Authorization](platform-api-authorization.md)          | Configure Cedar authorization for Platform API                                 |
-| [Adding Component Pre-Merge Testing](adding-component-pre-merge.md)  | Cross-component e2e testing for component repos                                |
+| [Test a component PR](../ci/adding-component-pre-merge.md)           | Cross-component e2e testing for component repos                                |
+| [Add a Seaplane E2E Suite](../ci/adding-e2e-suite.md)                | Write a suite and enable it in CI                                              |
 | [Zero-Egress ECR Image Mirror](zero-egress-ecr-mirror.md)            | ECR image mirror for zero-egress management clusters                           |
 | [Konflux onboarding](konflux-onboarding.md)                          | Onboard Seaplane images to Konflux CI/CD                                       |
 | [Loki and Grafana Red Hat images](loki-grafana-redhat-images.md)     | Logging operand pin; Grafana `rhel10/grafana`                                  |
@@ -93,7 +93,7 @@ Detailed architecture and rationale for key technical decisions:
 | --------------------------------------------------------- | ----------------------------------------- |
 | [FAQ](FAQ.md)                                             | Architecture Q&A and pending decisions    |
 | [ArgoCD Configuration](../argocd/README.md)               | ArgoCD setup, config modes, adding charts |
-| [CI](../ci/README.md)                                     | E2E testing, ephemeral environments       |
+| [CI](../ci/README.md)                                     | E2E suites and nightly coverage           |
 | [Terraform Configurations](../terraform/config/README.md) | Pipeline architecture and cluster configs |
 
 ### Terraform Module Documentation

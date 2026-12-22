@@ -1,179 +1,99 @@
 # CI
 
-CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system (Prow + ci-operator). The job configuration lives in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
+The [Seaplane CI configs in openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane) define the PR checks and periodic jobs.
 
-## Jobs
+## Run e2e on a PR
 
-| Job                                                                                                                                                                               | Schedule                 | Description                                                                                                                                    |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`check-docs`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-check-docs)                       | Pre-submit               | Checks markdown formatting with [Prettier](https://prettier.io/)                                                                               |
-| [`terraform-validate`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-terraform-validate)       | Pre-submit               | Runs `terraform validate` on all root modules and installer-role PoC plans with mocked AWS providers                                           |
-| [`helm-lint`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-helm-lint)                         | Pre-submit               | Lints Helm charts                                                                                                                              |
-| [`check-rendered-files`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-check-rendered-files)   | Pre-submit               | Verifies rendered deploy files are up to date                                                                                                  |
-| [`unit-tests`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-unit-tests)                       | Pre-submit               | Runs [`ci/run-unit-tests.sh`](run-unit-tests.sh) — render script tests, promtool rule tests, and Helm dependency lock checks                   |
-| [`on-demand-e2e`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/pr-logs/directory/pull-ci-openshift-online-rosa-seaplane-main-on-demand-e2e)                 | Pre-submit (manual)      | End-to-end: provisions ephemeral environment using PR rosa-seaplane branch, runs tests, tears down. Trigger with `/test on-demand-e2e` on a PR |
-| [`nightly-ephemeral`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-ephemeral)                  | Daily at 04:00 UTC       | End-to-end: provisions ephemeral environment using `main` rosa-seaplane branch, runs tests, tears down                                         |
-| [`nightly-integration`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration)              | Daily at 04:00 UTC       | Runs e2e tests against a standing integration environment                                                                                      |
-| [`nightly-stage`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage)                          | Daily at 04:00 UTC       | Runs e2e tests against a standing stage environment                                                                                            |
-| [`e2e-rosa-seaplane` (OCP 5.0)](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-hypershift-release-5.0-periodics-e2e-rosa-seaplane) | Daily at 08:00 UTC       | Cross-repo: HyperShift nightly runs rosa-seaplane e2e against OCP 5.0 nightly release images (config in `openshift/hypershift`)                |
-| [`e2e-rosa-seaplane` (OCP 5.1)](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-hypershift-release-5.1-periodics-e2e-rosa-seaplane) | Daily at 08:00 UTC       | Cross-repo: HyperShift nightly runs rosa-seaplane e2e against OCP 5.1 nightly release images (config in `openshift/hypershift`)                |
-| `nightly-m6i` (planned)                                                                                                                                                           | Mon/Wed/Fri at 05:00 UTC | Nightly ephemeral with `m6i.large` instance types — validates general-purpose Intel machines                                                   |
-| `nightly-c6i` (planned)                                                                                                                                                           | Tue/Thu/Sat at 05:00 UTC | Nightly ephemeral with `c6i.xlarge` instance types — validates compute-optimized Intel machines                                                |
+Post this comment on the rosa-seaplane PR:
 
-> **Note:** `nightly-m6i` and `nightly-c6i` are pending periodic job definitions in [openshift/release](https://github.com/openshift/release). Scripts and override files are ready in this repo.
-
-## Load Testing (Planned)
-
-Load testing scripts are implemented but not yet wired into the Prow workflow. The `rosa-seaplane-load-test` step needs to be added to the `rosa-seaplane-ephemeral-e2e` workflow in [openshift/release](https://github.com/openshift/release).
-
-- **Entrypoint**: `ci/nightly-load-test.sh` (will run as a Prow step after e2e, before teardown)
-- **Scripts**: `ci/load-test/scripts/platform-api-load.js` (API throughput), `ci/load-test/scripts/hcp-lifecycle-load.js` (concurrent HCP creation)
-- **Results**: JSON summaries saved to `${ARTIFACT_DIR}/load-test-results/` (visible in Prow artifacts)
-- **Baseline comparison**: `ci/load-test/compare-baseline.py` checks for regressions against an S3-stored baseline
-
-### Machine-Type Overrides
-
-The `ci/nightly-machine-type.sh` script provisions ephemeral environments with non-default EC2 instance types. Override files in `ci/nightly-overrides/machine-types/` are injected via `--provision-override-file`:
-
-```bash
-# Run locally with a specific machine type
-MACHINE_TYPE_OVERRIDE=m6i-large.yaml ./ci/nightly-machine-type.sh
+```text
+/test on-demand-e2e
 ```
 
-To add a new machine type, create a YAML file in `ci/nightly-overrides/machine-types/` with `regional_cluster.node_instance_types` and `management_cluster_defaults.node_instance_types` overrides.
+Prow provisions an ephemeral environment from the PR, runs the suites, and starts teardown. Open the check on the PR and look for the e2e test summary. Each selected suite has its own `suite.log` in the job artifacts. If CI collects environment logs on failure, the build log gives their S3 location.
 
-## Cross-Component E2E Testing
+## E2e for component repos
 
-Component repos (e.g., `rosa-seaplane-api`) can run the e2e test suite against an ephemeral environment with their PR-built image deployed. See [Enabling Pre-Merge E2E for Component Repos](../docs/adding-component-pre-merge.md) for the full workflow, architecture, and SOP for onboarding new repos.
+To test an image built from a component PR, [set up a pre-merge job in the component repo](adding-component-pre-merge.md). Prow deploys that image in a fresh Seaplane region and runs the existing suites you select.
 
-## Build Image
+If a group of tests needs its own result in Prow, [add an e2e suite in the repo that owns the tests](adding-e2e-suite.md).
 
-The CI image is built from [ci/Containerfile](ci/Containerfile) and includes all required tools:
+## Nightly coverage
 
-| Tool                   | Purpose                                                             |
-| ---------------------- | ------------------------------------------------------------------- |
-| Terraform              | Infrastructure provisioning                                         |
-| Helm                   | Kubernetes chart templating and linting                             |
-| AWS CLI                | AWS account and resource management                                 |
-| session-manager-plugin | SSM port-forward to ephemeral bastion (on-demand e2e silence specs) |
-| Python/uv              | Ephemeral provider and scripting                                    |
-| Prettier               | Markdown formatting checks (`check-docs` job)                       |
-| yq                     | YAML processing                                                     |
-| promtool               | Prometheus rule validation and unit testing                         |
+These jobs run daily. For individual test coverage, see the suite guides in [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api/blob/main/ci/e2e/README.md#suites) and [rosa-seaplane-zoa](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/e2e-testing.md).
 
-These tools are available in all CI job containers and can be used in scripts run by CI jobs.
+| Job history in Prow                                                                                                                                                                                      | Environment under test                                                                      | Tests                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| [`nightly-ephemeral`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-ephemeral)                                         | New single-region environment provisioned for the run                                       | Seaplane e2e suites                                             |
+| [`nightly-integration`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration)                                     | Standing integration environment tracking `main`                                            | Seaplane e2e suites                                             |
+| [`nightly-stage`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage)                                                 | Standing stage environment at the [promoted revision](../docs/sop/environment-promotion.md) | Seaplane e2e suites                                             |
+| [`periodics-e2e-aws-eks-ovn-conformance`](https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs/periodic-ci-openshift-online-rosa-seaplane-main-periodics-e2e-aws-eks-ovn-conformance) | Hosted cluster on an EKS management cluster                                                 | [OpenShift conformance suite](hypershift-conformance/README.md) |
 
-## Ephemeral Environment
+## How Seaplane e2e suites run
 
-The [ci/ephemeral-provider/main.py](ci/ephemeral-provider/main.py) script manages ephemeral environments for CI testing. It supports provision, resume (`--resume`), teardown (`--teardown`), and resync (`--resync`) modes, designed to run as separate CI steps with tests in between.
+| Run                    | Seaplane configuration                                          | Test source                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Seaplane PR            | The proposed platform configuration, deployed in a fresh region | Suite repos at the revisions in the PR’s deployment config                                                                      |
+| Component PR           | A fresh region with the PR-built image                          | For a registered suite repo under test, the PR merged into its base. Other suite repos use the platform’s configured revisions. |
+| Seaplane suite nightly | The environment listed in [Nightly coverage](#nightly-coverage) | The [newest deployed pin](#how-suite-pins-work) for each registered suite repo                                                  |
 
-1. Creates a CI-owned git branch from the source repo/branch and pushes rendered deploy files
-2. Bootstraps the central shared resources and per-cluster CodePipelines pointing at the CI branch
-3. Adopts each new pipeline's automatically started execution; later matching pushes trigger through the CodeStar connection
-4. Waits for RC/MC pipelines to provision infrastructure
-5. (Separate CI step) Runs the testing suite against the provisioned environment
-6. Tears down infrastructure through pipeline executions with `IS_DESTROY=true`
-7. Destroys the per-cluster CodePipelines, CodeBuild projects, and shared bootstrap resources
-8. Deletes the CI branch after successful synchronous teardown; fire-and-forget leaves the branch and pipeline resources available for a later cleanup run
+## How Prow uses the ephemeral provider
 
-### Running locally
+Prow calls the [ephemeral provider](ephemeral-provider/README.md) to create a region, runs the suites, then calls the provider again for teardown. Both calls use the same Prow build ID to find the environment. See the [workflow steps](https://github.com/openshift/release/tree/master/ci-operator/step-registry/rosa-seaplane/ephemeral-e2e).
 
-See [Provisioning a Development Environment](../docs/development-environment.md) for the full guide on running ephemeral environments from your local machine via Make targets.
-
-### Triggering the E2E Job Manually
-
-If authentication or the Gangway URL stops working, use [Triggering ProwJobs via the REST](https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/) for the current cluster login and `/v1/executions` endpoint.
-
-1. Request an API token at <https://oauth-openshift.apps.master.ci.devcluster.openshift.com/oauth/token/request> and select **Red Hat Internal**.
-2. `oc login --token=<token> --server=https://api.master.ci.devcluster.openshift.com:6443`
-3. Start the job:
-
-```bash
-# Trigger nightly-ephemeral
-curl -X POST \
-    -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
-    -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-ephemeral", "job_execution_type": "1"}'
-
-# Trigger nightly-integration
-curl -X POST \
-    -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
-    -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
-
-# Trigger nightly-stage
-curl -X POST \
-    -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
-    -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-stage", "job_execution_type": "1"}'
+```mermaid
+sequenceDiagram
+    participant CI as Prow
+    participant EP as Ephemeral provider
+    participant AWS as AWS CodePipeline
+    CI->>EP: Provision from the job’s Seaplane source
+    EP->>EP: Push rendered config to a temporary CI branch
+    EP->>AWS: Create regional and management cluster pipelines
+    AWS-->>EP: Clusters provisioned from the CI branch
+    EP-->>CI: Save Terraform outputs for the test steps
+    CI->>CI: Resolve endpoints and test commits, then run suites in parallel
+    CI->>EP: Tear down this environment
+    EP->>AWS: Start cluster destruction
 ```
 
-4. Copy the `id` from the response and check the execution to get the Prow URL:
+- **Ephemeral teardown** can run asynchronously. A job configured for full teardown waits for cluster destruction, then removes the pipelines, bootstrap resources, and CI branch.
+- **Integration and stage** skip the provider. Prow reads the standing environment’s endpoints and AWS profiles from its [CI secret group](https://docs.ci.openshift.org/how-tos/adding-a-new-secret-to-ci-gsm/), then runs the suites.
 
-```bash
-curl -X GET \
-    -H "Authorization: Bearer $(oc whoami -t)" \
-    'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions/<id>'
+## How suite pins work
+
+[suite-repos.yaml](e2e-hooks/suite-repos.yaml) lists the image tags and chart revisions to read from the target environment’s deployment config. For each registered repo, the nightly runs tests from the newest pinned commit. Later tests wait until a pin advances. The ROSA CLI suite builds and tests the CLI at the ROSA repo’s configured ref.
+
+```mermaid
+flowchart TD
+    subgraph deployed["Target environment’s deployment config"]
+        api["Platform API image: commit A"]
+        chart["Operator chart: commit A"]
+        operator["seaplane-operator image: commit B"]
+    end
+    api --> checkout
+    chart --> checkout
+    operator --> checkout
+    checkout["Check out rosa-seaplane-api at B"] --> tests["Run the selected suites from B"]
 ```
 
-Open the `job_url` from the response to watch the job in Prow.
+Here the operator pin selects B. A test that needs an API change from B can fail while the API is still at A.
 
-## Accessing Live Job Logs
+Jobs set `E2E_SUITES` or inherit the default from their [runner step](https://github.com/openshift/release/blob/master/ci-operator/step-registry/rosa-seaplane/e2e-run/rosa-seaplane-e2e-run-ref.yaml). Each selected suite runs its `ci/e2e/<suite>/run` script.
 
-When a Prow job is running (e.g. `on-demand-e2e`), you can watch its logs in real time:
+## Triggering the E2E job manually
 
-1. Open the Prow job page (e.g. from the PR status check link or the job history -- see jobs table above).
+Sign in to the [core CI console](https://console.core.ci.openshift.org/), choose **Copy login command** from the user menu, and run it in your shell. Set `job` to a Seaplane job name from the [nightly table](#nightly-coverage) and run the command.
 
-2. In the build log output, look for a line like:
-   ```
-   INFO[2026-03-10T11:41:49Z] Using namespace https://console.xxxxx.ci.openshift.org/k8s/cluster/projects/ci-op-XXXXXXXX
-   ```
-3. Click the namespace link to open the OpenShift console for the CI cluster where the job pods are running. From there you can inspect pod logs, events, and resources in real time.
+```bash
+job=nightly-integration
+curl -fsS -X POST https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions \
+  -H "Authorization: Bearer $(oc whoami -t)" \
+  -H 'Content-Type: application/json' \
+  -d "{\"job_name\":\"periodic-ci-openshift-online-rosa-seaplane-main-${job}\",\"job_execution_type\":\"1\"}"
+```
 
-> **Note:** Access to the namespace is restricted to the person who triggered the job (i.e. the PR author for pre-submit jobs). There is no configuration option to grant access to additional users.
+Open the job’s [Prow history](#nightly-coverage) to follow the run. For API access or execution status, see the [Gangway guide](https://docs.ci.openshift.org/how-tos/triggering-prowjobs-via-rest/).
 
-## AWS Profiles
+## Running locally
 
-All CI scripts and the ephemeral provider use a standard set of named AWS CLI profiles. The profile names are the same across CI and local development so that downstream consumers (Terraform, boto3, e2e tests) work identically in both contexts.
-
-| Profile        | Account          | Purpose                                                |
-| -------------- | ---------------- | ------------------------------------------------------ |
-| `rrp-central`  | Central          | Bootstrap resources, cluster pipelines, SSM parameters |
-| `rrp-rc`       | Regional Cluster | API Gateway auth, regional infra                       |
-| `rrp-mc`       | Management       | Management cluster provisioning                        |
-| `rrp-customer` | Customer         | HCP creation e2e tests                                 |
-
-Not every job needs every profile. The table below shows which profiles each job type requires:
-
-| Job type              | Required profiles                       |
-| --------------------- | --------------------------------------- |
-| `nightly-ephemeral`   | `rrp-central`, `rrp-rc`, `rrp-mc`       |
-| `on-demand-e2e`       | `rrp-central`, `rrp-rc`, `rrp-mc`       |
-| `nightly-integration` | `rrp-central`, `rrp-rc`, `rrp-customer` |
-| `nightly-stage`       | `rrp-central`, `rrp-rc`, `rrp-customer` |
-
-### How profiles are loaded
-
-**CI (Prow):** Each Vault secret contains a pre-built `aws_config` file with the profiles that job type needs. Prow mounts it at `/var/run/rosa-credentials/aws_config`. Scripts source [`ci/setup-aws-profiles.sh`](setup-aws-profiles.sh) which sets `AWS_CONFIG_FILE` to point at this file and exports `AWS_ROLE_SESSION_NAME=seaplane-e2e` (override with `AWS_CI_ROLE_SESSION_NAME`) so assume-role profiles use a stable STS session name across e2e subprocesses (ZOA Access operator attribution).
-
-**Local development:** The dev scripts (`scripts/dev/ephemeral-env.sh`, `scripts/dev/int-env.sh`) read account IDs from `rosa-seaplane-internal` (or a custom path via `RRP_ACCOUNTS_DEV`/`RRP_ACCOUNTS_INT`) and obtain STS credentials via SAML, writing them to a config file with the same `rrp-*` profile names so containers see an identical interface. E2e containers receive the same `AWS_ROLE_SESSION_NAME` via `container_aws_role_session_name_flags` in [`scripts/dev/env-common.sh`](../scripts/dev/env-common.sh); host-side `sts assume-role` for container static creds uses the same session name (`seaplane-e2e` by default).
-
-### CI Vault secrets
-
-CI jobs still use Vault-mounted credentials. These are managed in [Vault](https://vault.ci.openshift.org/ui/vault/secrets/kv/kv/list/selfservice/cluster-secrets-rosa-regional-platform-int/).
-
-Vault **path** (where you edit) and **Prow secret name** (what ci-operator mounts) differ. Each Vault entry sets `secretsync/target-name` to the Prow name; jobs reference that name in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
-
-| Prow secret (ci-operator)                  | Vault path                               | Used by                              | Key fields                                                                                                             |
-| ------------------------------------------ | ---------------------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `rosa-regional-platform-ephemeral-creds`   | `rosa-regional-platform-ephemeral-creds` | `nightly-ephemeral`, `on-demand-e2e` | `aws_config` — `rrp-central`, `rrp-rc`, `rrp-mc` profiles; API/ZOA URLs come from terraform outputs during provision   |
-| `rosa-regional-platform-integration-creds` | `integration-creds`                      | `nightly-integration`                | `aws_config` (`rrp-central`, `rrp-rc`, `rrp-customer`), `api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url` |
-| `rosa-seaplane-stage-creds`                | `stage-creds`                            | `nightly-stage`                      | same keys as integration                                                                                               |
-
-Each `aws_config` field contains a complete AWS CLI config file with only the profiles that job type requires. Ephemeral, integration, and stage `rrp-central` profiles assume the central IAM role `rosa-seaplane-ci` via the `e2e` static user (Vault keys); ephemeral sets invoker trust at RC provision time via the `{% if ci %}` branch in [`config/templates/pipeline-regional-cluster-inputs/terraform.json.j2`](../config/templates/pipeline-regional-cluster-inputs/terraform.json.j2) because `config/ephemeral` is shared between eph-dev and eph-ci pools. Integration and stage list `rosa-seaplane-ci` in [`config/integration/defaults.yaml`](../config/integration/defaults.yaml) / [`config/stage/defaults.yaml`](../config/stage/defaults.yaml) so standing RC applies pick up the same trust without that hack. URL fields (`api_url`, `rhobs_api_url`, `zoa_rc_api_url`, `zoa_mc_api_url`) are configured for integration and stage; update them after a redeploy (same process as `rhobs_api_url` in [`docs/sop/rebuild-integration.md`](../docs/sop/rebuild-integration.md)).
-
-## AWS Account Cleanup (Janitor)
-
-The ephemeral tests create AWS resources across multiple accounts. Teardown relies on `terraform destroy`, which can fail and leak resources. To clean up leaked resources, a CloudFormation-based [aws-nuke-cf](https://github.com/openshift-online/aws-nuke-cf) stack is deployed into each AWS account. It runs aws-nuke on a schedule using an in-account IAM role.
-
-See [ci/janitor/README.md](janitor/README.md) for the nuke configuration, preservation rules, and deployment instructions.
+Use `make ephemeral-e2e`, `make int-e2e`, or `make stage-e2e` for a local run. These targets use the [local test script](e2e-tests.sh). Set `E2E_REF` to choose a `rosa-seaplane-api` branch or tag. See [Run E2E Tests](../docs/development-environment.md#run-e2e-tests) for examples.

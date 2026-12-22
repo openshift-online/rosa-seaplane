@@ -116,7 +116,6 @@ docs/
 ├── hostedcluster-teardown.md     # Admin-only: manual teardown & force cleanup
 ├── development-environment.md
 ├── adding-alerting-rules.md      # Developer guide for adding alerting rules
-├── adding-component-pre-merge.md # Cross-component e2e testing
 ├── platform-api-authorization.md # Cedar authorization for Platform API
 ├── zero-egress-ecr-mirror.md     # ECR image mirror for zero-egress MCs
 ├── sop/                          # Standard operating procedures

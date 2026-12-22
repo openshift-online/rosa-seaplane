@@ -53,6 +53,4 @@ For integration or staging, follow the [ROSA Seaplane HCP quick start](docs/stag
 
 ## CI
 
-CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system (Prow + ci-operator). The job configuration lives in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
-
-For the list of jobs, how to trigger them, AWS credentials setup, and local execution, see [ci/README.md](ci/README.md).
+Comment `/test on-demand-e2e` on a PR to test the change in an ephemeral environment. See [scheduled jobs and Prow results](ci/README.md#nightly-coverage), [run a nightly](ci/README.md#triggering-the-e2e-job-manually), or [add pre-merge tests to a component repo](ci/adding-component-pre-merge.md).

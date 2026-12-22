@@ -19,7 +19,7 @@ Empty environment variables are skipped. Local Make wrappers pass the selected
 token into containers as `SEAPLANE_CI_GITHUB_TOKEN`; if no token variable is set,
 they fetch `/ephemeral-provider/github-token` from SSM Parameter Store.
 
-The provider also expects AWS CLI profiles `rrp-central`, `rrp-rc`, and `rrp-mc` to be available via `AWS_CONFIG_FILE`. See the [AWS Profiles](../README.md#aws-profiles) section in the CI README for details.
+The provider also expects AWS CLI profiles `rrp-central`, `rrp-rc`, and `rrp-mc` to be available via `AWS_CONFIG_FILE`. For local setup, see [AWS account setup](../../docs/development-environment.md#aws-account-setup).
 
 ## Direct Usage
 

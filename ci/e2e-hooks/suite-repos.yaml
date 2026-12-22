@@ -5,7 +5,7 @@
 # Consumed by:
 #   - scripts/check_e2e_pins.py (ci/check-e2e-pins.sh) — presubmit enforcing
 #     the pin rules below
-#   - the rosa-hyperfleet-e2e-env step (ROSAENG-75288) — resolves suite repo
+#   - the rosa-seaplane-e2e-env step — resolves suite repo
 #     checkouts for the parallel e2e runner
 #
 # Pin rules (enforced by check-e2e-pins):

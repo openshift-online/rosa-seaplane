@@ -52,18 +52,11 @@ git merge-base --is-ancestor "${CANDIDATE_HASH}" origin/main && echo "on main"
 ### 2. Nightly passed on int
 
 The [nightly-integration](https://prow.ci.openshift.org/job-history/gs/test-platform-results-public/logs/periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration)
-job runs the e2e suite against int daily at 04:00 UTC. The latest run must
+job runs the e2e suites against int each night. The latest run must
 have **passed** and started after the candidate's merge (merge time is the
 deliberate proxy — int deploys merges within minutes; the stricter form is
 [nightly attribution](#nightly-attribution)). If the nightly predates the
-candidate, wait or trigger it manually (see
-[ci/README.md](../../ci/README.md#triggering-the-e2e-job-manually)):
-
-```bash
-curl -X POST 'https://gangway-ci.apps.master.ci.devcluster.openshift.com/v1/executions' \
-  -H 'Authorization: Bearer <token>' \
-  -d '{"job_name": "periodic-ci-openshift-online-rosa-seaplane-main-nightly-integration", "job_execution_type": "1"}'
-```
+candidate, wait or [trigger `nightly-integration` manually](../../ci/README.md#triggering-the-e2e-job-manually).
 
 ### 3. int and stage are healthy
 
@@ -217,9 +210,8 @@ Or confirm the same in the SRE UI
 
 ### 11. Post-promotion watch
 
-Stage alerting already pages on-call (see the
-[testing strategy](../design/testing-strategy.md)) — **rely on it for the
-first 2 hours** instead of manual polling. If an alert fires, re-check
+Stage alerts page on-call between [nightly runs](../../ci/README.md#nightly-coverage).
+**Rely on those alerts for the first 2 hours.** If an alert fires, re-check
 before deciding on a rollback (the same errors-and-empty rule from step 3
 applies):
 
