@@ -76,44 +76,6 @@ flowchart TD
     H --> I["ArgoCD apps sync argocd/config from sha-B<br/>ArgoCD itself via shared/argocd self-management"]
 ```
 
-### Known limitation — applicationset bake is stale at the pinned tree
-
-The applicationset served to clusters comes from the pinned tree (root
-Application `targetRevision`), but it is rendered at each commit's merge time
-— when the pin still held the **previous** SHA. The render-time bake in
-`config/templates/argocd-bootstrap/applicationset.yaml.j2` carries two
-different kinds of content, with different consequences after a promotion:
-
-- **Per-app helm values, baked into the applicationset**
-  (`spec.template.spec.sources[0].helm.valuesObject`): the rendered
-  application configuration from
-  `deploy/<env>/<region>/argocd-values-<cluster_type>.yaml`. At the pinned
-  tree these are the **candidate's** values — rendered when the candidate
-  merged, delivered to the cluster with the applicationset itself. This is
-  the intended behavior: application configuration does not drift past the
-  pin. The same overlays are also read at sync time via the
-  `$values/deploy/.../argocd-values-<cluster_type>.yaml` valueFile from the
-  `git_revision` annotation revision, so after a promotion the two channels
-  agree on the candidate.
-- **Chart target revisions** (`sources[].targetRevision`, the git-generator
-  revision, and `valuesObject.global.git_revision`): baked to the pin value
-  that was current at the candidate's merge time — the _previous_ pin. This
-  part is a defect: from the second promotion onward the apps' chart sources
-  stay one-or-more promotions behind while their values move to the new pin,
-  and the SOP's post-promotion app-revision check fails.
-
-Planned fix: make the chart revisions annotation-driven (drop the
-targetRevision conditionals, keep the baked values — they are the delivery
-mechanism for the candidate's configuration); the annotation is already
-stamped at the current pin on every run, and with the bake gone every repo
-read above resolves to the current pin. The infrastructure layer (terraform,
-root Application, annotation, the bootstrap task's ArgoCD install) is not
-affected — with one consequence until the fix lands: the self-management
-application generated for `argocd/config/shared/argocd` also reads its chart
-at the baked targetRevision, so between pipeline runs ArgoCD's own
-configuration converges back to the previous pin (selfHeal reverts the
-bootstrap task's freshly installed version).
-
 ### What is versioned by the pin
 
 | Layer                                                          | Source                                               |
