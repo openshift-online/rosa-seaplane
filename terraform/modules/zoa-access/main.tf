@@ -9,7 +9,7 @@
 # with HANDLER_MODE=access. It handles:
 #   - Session lifecycle (start, stop, list, history)
 #   - Target discovery (list targets within a deployment)
-#   - Approval stubs (501 until approval workflow epic)
+#   - Laptop peer approve/reject when catalog requires it (`ZOA_APPROVAL_*` from approval-directory.tf)
 #   - Identity recording (SigV4 caller → DynamoDB)
 #
 # Architecture: SRE laptop → sts:AssumeRole (invoker) → Function URL → Lambda → DynamoDB + ECS
@@ -90,7 +90,7 @@ resource "aws_lambda_function" "access" {
       SESSION_MAX_DURATION_HOURS       = tostring(var.session_max_duration_hours)
       SESSION_IDLE_TIMEOUT_SECONDS     = tostring(var.session_idle_timeout_seconds)
       BREAKGLASS_TABLE                 = var.breakglass_table_name
-    })
+    }, local.approval_directory_env)
   }
 
   tags = merge(local.common_tags, {

@@ -156,6 +156,9 @@ module "zoa_lambda" {
 
   lambda_api_concurrency    = var.zoa_lambda_api_concurrency
   lambda_worker_concurrency = var.zoa_lambda_worker_concurrency
+
+  zoa_approval_directory_central_account_id = var.zoa_approval_directory_central_account_id
+  zoa_approval_root_approver_uids           = var.zoa_approval_root_approver_uids
 }
 
 # =============================================================================

@@ -9,7 +9,7 @@ Deploys ZOA Lambda functions (API + Worker) and **ZOA Boundary** (ECS Fargate) i
 - **Boundary ECS** — Audited SRE sessions via ECS Exec; task env uses this module's API Function URL.
 - **RC only:** shell IAM role for the ZOA Access Lambda (`aws_iam_role.access_lambda`); `module.zoa-access` attaches policies and the function. Boundary trust policies reference that role's ARN in this module.
 
-Terraform layout: `main.tf` (Lambda + SSM), `boundary-*.tf`, `access-trust-role.tf`.
+Terraform layout: `main.tf` (Lambda + SSM), `approval-directory.tf` (conventional central bucket + SSM root UIDs → `ZOA_APPROVAL_*` on **API** env only + `s3:GetObject` on shared `aws_iam_role.lambda`), `boundary-*.tf`, `access-trust-role.tf`. **Access** (`HANDLER_MODE=access`, RC `module.zoa-access`) uses the same env names and S3 IAM on `aws_iam_role.access_lambda` — see [`../zoa-access/approval-directory.tf`](../zoa-access/approval-directory.tf). Pipeline buildspecs load `/infra/zoa/approval-directory/root_approver_uids` with regional platform / `enable_zoa` (`provision-infra-rc.sh` / `provision-infra-mc.sh`).
 
 ### Access execution role vs `zoa-access`
 
@@ -98,6 +98,16 @@ The Worker **`reaper`** route (EventBridge, typically every 5 minutes) enforces 
 | `session_stale_creating_seconds` | `SESSION_STALE_CREATING_SECONDS` | `zoa_boundary_session_stale_creating_seconds`       |
 
 Session **max duration** (`SESSION_MAX_DURATION_HOURS` at Access on `session start`) is configured in **`zoa-access`**, not on the Worker. Runtime env catalog: [ZOA implementation — pkg/config](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/implementation.md#pkgconfig--environment-configuration).
+
+## Approval directory env (API + Worker)
+
+Central SSM `root_approver_uids` + conventional bucket name → **API** `environment` merge when wired (not Worker). **Access** uses the same env names from [`../zoa-access/approval-directory.tf`](../zoa-access/approval-directory.tf).
+
+| Module input / local                                                                    | API Lambda env                                                                                               |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `zoa_approval_directory_central_account_id` (+ fixed `us-east-1` in module bucket name) | `ZOA_APPROVAL_DIRECTORY_BUCKET` (`rosa-seaplane-zoa-approval-directory-<id>-us-east-1-an`, account-regional) |
+| _(fixed)_                                                                               | `ZOA_APPROVAL_DIRECTORY_KEY` (`directory.json`)                                                              |
+| `zoa_approval_root_approver_uids`                                                       | `ZOA_APPROVAL_ROOT_APPROVER_UIDS`                                                                            |
 
 ## EKS Access
 

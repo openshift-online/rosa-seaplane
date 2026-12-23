@@ -162,6 +162,9 @@ locals {
   # the ECS bootstrap task (see module.ecs_bootstrap).
   zoa_db_reader_username = "zoa_ro"
 
+  zoa_approval_directory_central_account_id = var.enable_regional_platform ? data.aws_caller_identity.central.account_id : ""
+  zoa_approval_root_approver_uids           = var.enable_regional_platform ? var.zoa_approval_root_approver_uids : ""
+
   # RDS IAM authentication resource ARN for the ZOA Lambda read role.
   # Format: arn:aws:rds-db:region:account:dbuser:cluster-resource-id/username
   # Allows the zoa_aws_read role to connect as the zoa_ro role via IAM auth.
@@ -657,6 +660,9 @@ module "zoa_lambda" {
 
   lambda_api_concurrency    = var.zoa_lambda_api_concurrency
   lambda_worker_concurrency = var.zoa_lambda_worker_concurrency
+
+  zoa_approval_directory_central_account_id = local.zoa_approval_directory_central_account_id
+  zoa_approval_root_approver_uids           = local.zoa_approval_root_approver_uids
 }
 
 # =============================================================================
@@ -701,6 +707,9 @@ module "zoa_access" {
   session_max_duration_hours   = var.zoa_boundary_session_max_duration_hours
 
   lambda_access_concurrency = var.zoa_lambda_access_concurrency
+
+  zoa_approval_directory_central_account_id = local.zoa_approval_directory_central_account_id
+  zoa_approval_root_approver_uids           = local.zoa_approval_root_approver_uids
 }
 
 # =============================================================================

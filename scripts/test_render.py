@@ -4152,7 +4152,29 @@ preflight_check() { :; }
 config_load() { :; }
 use_mc_account() { :; }
 build_management_clusters_tf_var() { :; }
-aws() { [[ "$1" == "configure" && "$2" == "set" ]]; }
+aws() {
+    if [[ "$1" == "configure" && "$2" == "set" ]]; then
+        return 0
+    fi
+    if [[ "$1" == "ssm" && "$2" == "get-parameter" ]]; then
+        local name="" i=1 arg
+        while [[ $i -le $# ]]; do
+            eval "arg=\\${$i}"
+            if [[ "$arg" == "--name" ]]; then
+                i=$((i + 1))
+                eval "name=\\${$i}"
+                break
+            fi
+            i=$((i + 1))
+        done
+        case "$name" in
+            /infra/zoa/approval-directory/root_approver_uids) echo "test-root" ;;
+            *) return 1 ;;
+        esac
+        return 0
+    fi
+    return 1
+}
 ''')
         (common / "terraform-lib.sh").write_text('''
 source "$REPO_ROOT/scripts/pipeline-common/terraform-lib.sh"

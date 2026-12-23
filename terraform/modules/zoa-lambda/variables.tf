@@ -329,3 +329,23 @@ variable "claude_code_bedrock_primary_model" {
   default     = "us.anthropic.claude-sonnet-5"
 }
 
+# --- ZOA approval directory (bucket name derived; root UIDs from central SSM) ---
+
+variable "zoa_approval_directory_central_account_id" {
+  description = "Central AWS account ID (RC: data.aws_caller_identity.central; MC: pipeline CENTRAL_ACCOUNT_ID). Bucket name derived in approval-directory.tf."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.zoa_approval_directory_central_account_id == "" || var.zoa_approval_root_approver_uids != ""
+    error_message = "When zoa_approval_directory_central_account_id is set, root_approver_uids must also be set."
+  }
+}
+
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs (/infra/zoa/approval-directory/root_approver_uids)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+

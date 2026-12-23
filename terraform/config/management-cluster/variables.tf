@@ -310,6 +310,19 @@ variable "zoa_access_lambda_role_arn" {
   }
 }
 
+variable "zoa_approval_directory_central_account_id" {
+  description = "Central account ID for approval-directory bucket name (MC pipeline: CENTRAL_ACCOUNT_ID)."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs from central SSM /infra/zoa/approval-directory/root_approver_uids."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "oidc_bucket_name" {
   description = "S3 bucket name for regional OIDC discovery documents (read from RC terraform state)"
   type        = string

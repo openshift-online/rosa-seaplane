@@ -684,6 +684,13 @@ variable "zoa_central_deployments_replica_region" {
   default     = "eu-west-1"
 }
 
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs from central SSM /infra/zoa/approval-directory/root_approver_uids."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "worker_node_ami_id" {
   description = "Custom AMI ID for the Karpenter bootstrap managed node group. Empty (default) uses the EKS-optimized AL2023 AMI. When set, the node group switches to a CUSTOM AMI and the launch template supplies nodeadm bootstrap user_data (assumes a nodeadm-compatible image, e.g. RHEL/AL2023)."
   type        = string
