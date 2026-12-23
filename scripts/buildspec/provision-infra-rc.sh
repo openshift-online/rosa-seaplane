@@ -106,7 +106,7 @@ fi
 export TF_VAR_management_clusters
 TF_VAR_management_clusters=$(build_management_clusters_tf_var "$DEPLOY_CONFIG_FILE")
 
-if [[ "${IS_DESTROY:-false}" != "true" && "${_REGIONAL_PLATFORM}" == "true" ]]; then
+if [[ "${_REGIONAL_PLATFORM}" == "true" ]]; then
     export TF_VAR_zoa_approval_root_approver_uids
     TF_VAR_zoa_approval_root_approver_uids=$(get_zoa_approval_root_approver_uids_from_central) || {
         echo "ERROR: missing SSM /infra/zoa/approval-directory/root_approver_uids" >&2

@@ -328,11 +328,11 @@ The Access Lambda execution role (`aws_iam_role.access_lambda`) is **created** i
 
 Pipeline SSM → `zoa_approval_root_approver_uids`; bucket coordinates are computed in `modules/zoa-lambda` / `modules/zoa-access`. Runtime names match [rosa-seaplane-zoa pkg/config](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/platform/implementation.md#pkgconfig--environment-configuration) / approval workflow docs.
 
-| Lambda personality | Terraform module             | `HANDLER_MODE` | Approval env vars (when enabled)                                                                                         |
-| ------------------ | ---------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Lambda personality | Terraform module             | `HANDLER_MODE` | Approval env vars (when enabled)                                                                 |
+| ------------------ | ---------------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
 | **Access**         | `zoa-access` (RC only)       | `access`       | `ZOA_APPROVAL_DIRECTORY_BUCKET`, `ZOA_APPROVAL_DIRECTORY_KEY`, `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
 | **API**            | `zoa-lambda` (API env merge) | `api`          | `ZOA_APPROVAL_DIRECTORY_BUCKET`, `ZOA_APPROVAL_DIRECTORY_KEY`, `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
-| **Worker**         | `zoa-lambda` (`common_env`)  | `worker`       | _(none — peer approval is Access + API)_                                                                                          |
+| **Worker**         | `zoa-lambda` (`common_env`)  | `worker`       | _(none — peer approval is Access + API)_                                                         |
 
 IAM `s3:GetObject` on the central `directory.json` object: **Access** role (`modules/zoa-access/approval-directory.tf` on `lambda_execution_role_name`); **VPC lambda** role (`modules/zoa-lambda/approval-directory.tf` on `aws_iam_role.lambda`, shared by API and Worker today — only API receives `ZOA_APPROVAL_*` env). MC stacks wire only **API + Worker** (`module.zoa_lambda`); Access runs on the RC regional stack. Internal bucket policy scopes **Access** reads to RC account principals and **API/Worker** reads to RC+MC; see **rosa-seaplane-internal** `modules/zoa-approval-directory`.
 

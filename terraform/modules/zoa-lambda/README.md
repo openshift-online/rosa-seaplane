@@ -103,11 +103,11 @@ Session **max duration** (`SESSION_MAX_DURATION_HOURS` at Access on `session sta
 
 Central SSM `root_approver_uids` + conventional bucket name → **API** `environment` merge when wired (not Worker). **Access** uses the same env names from [`../zoa-access/approval-directory.tf`](../zoa-access/approval-directory.tf).
 
-| Module input / local              | API Lambda env                    |
-| --------------------------------- | --------------------------------- |
-| `central_account_id` (+ fixed `us-east-1` in module bucket name) | `ZOA_APPROVAL_DIRECTORY_BUCKET` (`rosa-seaplane-zoa-approval-directory-<id>-us-east-1-an`, account-regional) |
-| _(fixed)_                         | `ZOA_APPROVAL_DIRECTORY_KEY` (`directory.json`) |
-| `zoa_approval_root_approver_uids` | `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
+| Module input / local                                                                    | API Lambda env                                                                                               |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `zoa_approval_directory_central_account_id` (+ fixed `us-east-1` in module bucket name) | `ZOA_APPROVAL_DIRECTORY_BUCKET` (`rosa-seaplane-zoa-approval-directory-<id>-us-east-1-an`, account-regional) |
+| _(fixed)_                                                                               | `ZOA_APPROVAL_DIRECTORY_KEY` (`directory.json`)                                                              |
+| `zoa_approval_root_approver_uids`                                                       | `ZOA_APPROVAL_ROOT_APPROVER_UIDS`                                                                            |
 
 ## EKS Access
 
