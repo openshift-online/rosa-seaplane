@@ -47,12 +47,10 @@ See [Provision a New Environment](docs/environment-provisioning.md) for the full
 
 For local development and testing, use the ephemeral workflow to provision a short-lived environment in a shared dev account. See [Provisioning a Development Environment](docs/development-environment.md) for a quick-start guide, or run `make help` for all available targets.
 
-### Staging hosted cluster
+### Hosted clusters
 
-To create a hosted cluster on staging with your own AWS account, follow [Create a hosted cluster on staging](docs/staging-hosted-cluster.md).
+For integration or staging, follow the [ROSA Seaplane HCP quick start](docs/staging-hosted-cluster.md). For developer provisioning, including ephemeral environments, see [Provision a Hosted Cluster](docs/hostedcluster-provisioning.md).
 
 ## CI
 
-CI is managed through the [OpenShift CI](https://docs.ci.openshift.org/) system (Prow + ci-operator). The job configuration lives in [openshift/release](https://github.com/openshift/release/tree/master/ci-operator/config/openshift-online/rosa-seaplane).
-
-For the list of jobs, how to trigger them, AWS credentials setup, and local execution, see [ci/README.md](ci/README.md).
+Comment `/test on-demand-e2e` on a PR to test the change in an ephemeral environment. See [scheduled jobs and Prow results](ci/README.md#nightly-coverage), [run a nightly](ci/README.md#triggering-the-e2e-job-manually), or [add pre-merge tests to a component repo](ci/adding-component-pre-merge.md).

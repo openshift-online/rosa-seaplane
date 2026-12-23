@@ -1,5 +1,0 @@
-regional_cluster:
-  node_instance_families: ["m6i"]
-
-management_cluster_defaults:
-  node_instance_families: ["m6i"]

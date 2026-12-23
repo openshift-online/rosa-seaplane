@@ -56,6 +56,7 @@ module "management_cluster" {
 
   worker_node_ami_id           = var.worker_node_ami_id
   worker_node_root_volume_size = var.worker_node_root_volume_size
+  eks_addon_versions           = var.eks_addon_versions
 
   hcp_slot_subnet_arns = module.vpc.hcp_slot_subnet_arns
 

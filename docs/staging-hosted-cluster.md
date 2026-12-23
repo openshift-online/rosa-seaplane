@@ -1,12 +1,11 @@
-# Create a hosted cluster on staging
+# Quick Start: creating a ROSA Seaplane HCP (integration/staging)
 
-This guide describes how to provision a ROSA HCP cluster on staging with your own AWS account, and how to ask for access to its kube-apiserver.
-
-You use your own AWS credentials and the `rosa` CLI. Enrollment is requested in Slack.
-
-For the integration and development flow, including self-service enrollment, see [Provision a Hosted Cluster](hostedcluster-provisioning.md).
+Create a hosted cluster in integration or staging using your AWS credentials. For a developer-owned ephemeral environment, see [Provision a Hosted Cluster](hostedcluster-provisioning.md).
 
 ## Prerequisites
+
+> [!WARNING]
+> For staging, use a Red Hat-controlled AWS account.
 
 Use the AWS account where the worker nodes will run. Configure credentials the way you already access that account, then confirm them:
 
@@ -16,7 +15,7 @@ aws sts get-caller-identity
 
 `Account` is the 12-digit account ID. `Arn` is the caller this guide uses for `rosa`. Keep those credentials for every `rosa` command below.
 
-Install [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git), [jq](https://jqlang.org/download/), the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html), [GNU make](https://www.gnu.org/software/make/), and [Go](https://go.dev/doc/install). On macOS, `xcode-select --install` provides `make`. Then build the `seaplane-v2` ROSA CLI. A system `rosa` binary talks to a different API.
+The commands below use `jq`, `awscurl`, and `oc`. Build the `seaplane-v2` ROSA CLI. A system `rosa` binary talks to a different API.
 
 ```bash
 git clone https://github.com/openshift/rosa.git
@@ -25,71 +24,98 @@ git checkout seaplane-v2
 make rosa
 ```
 
-Run the commands in this guide as `./bin/rosa` from that checkout. `make install` copies the binary to `$(go env GOPATH)/bin`.
+Run the commands in this guide as `./rosa` from that checkout.
 
-## Allowlisting
+## Request access
 
-This path is for Red Hat employees using a Red Hat-controlled AWS account. Enrollment is once per account. An account enrolled before the Cedar authorization rollout must be enrolled again.
+Post in `#team-rosa-seaplane` with the `Account` from `aws sts get-caller-identity`. For an IAM user, copy its `Arn`. If it shows an STS assumed-role session, use the full IAM role ARN from IAM, including any path, so the grant covers renewed sessions.
 
-Request enrollment below. Self-service enrollment is in [Provision a Hosted Cluster](hostedcluster-provisioning.md), for people who already follow that development flow.
+> @rosa-seaplane-team-ic Please enroll AWS account `<Account>` in `<integration or staging>` in `us-east-1` and grant `<IAM user or role ARN>` access to provision and log in to hosted clusters. I’m following this SOP: <https://github.com/openshift-online/rosa-seaplane/blob/main/docs/staging-hosted-cluster.md>.
 
-Post in `#team-rosa-seaplane` and mention `@rrp-team-ic`. Include:
+If you want a candidate release, also ask the IC to enable `PrivateUpgradeChannels` for the account.
 
-| Field          | What to send                                                                            |
-| -------------- | --------------------------------------------------------------------------------------- |
-| Environment    | `stage`                                                                                 |
-| Region         | `us-east-1`                                                                             |
-| AWS account ID | 12 digits from `aws sts get-caller-identity`                                            |
-| Caller ARN     | The `Arn` from that command. `rosa` runs as this principal                              |
-| Grants         | Enroll the account, then authorize this caller ARN. See [Authorization](#authorization) |
+The account ID lets the Platform API accept requests from your account. The caller ARN tells Cedar which identity can manage your clusters. Continue once the IC confirms access.
 
-Whoever handles the request enrolls the account and attaches the policy below. Enrollment alone cannot create a cluster.
-
-## Authorization
-
-Enrollment records the AWS account. It authorizes no action on any resource.
-
-Authorization is a separate policy on the caller ARN. The default seed attaches its policies only to `role/rosa-seaplane-account-admin`, which a bring-your-own account does not have. See [Seed the first grants](platform-api-authorization.md#seed-the-first-grants).
-
-For the commands in this guide, attach:
-
-- Actions: create, list, and delete clusters and machine pools. The seed's resource policy is `AllActions`, which includes those actions and the rest of the resource API, and skips resources tagged `authz-deny-probe`.
-- Resources: the enrolled account, in `us-east-1`.
-
-Leave off `PolicyAdmin`. That action lets the caller create and attach further policies.
-
-Wait until the request is confirmed. `aws sts get-caller-identity` must still show the same account and ARN.
+> [!NOTE]
+>
+> <table><tr><td>
+>
+> <details>
+> <summary>IC reference for integration and staging</summary>
+>
+> From the `rosa-seaplane` checkout, enroll the account using the target for the requested environment:
+>
+> - **Integration** — `make int-post-account-shell ACCOUNT_ID="$ACCOUNT_ID"`
+> - **Staging** — `make stage-post-account-shell ACCOUNT_ID="$ACCOUNT_ID"`
+>
+> Grant the caller account-scoped access to manage clusters and machine pools, including `ClusterAuthenticate` for login. For approved account administrators only, the following targets also grant `PolicyAdmin`:
+>
+> - **Integration** — `make int-seed-authz-shell ACCOUNT_ID="$ACCOUNT_ID" CALLER_ARN="$CALLER_ARN"`
+> - **Staging** — `make stage-seed-authz-shell ACCOUNT_ID="$ACCOUNT_ID" CALLER_ARN="$CALLER_ARN"`
+>
+> Use the approved caller ARN in either environment. An IAM role ARN covers sessions of that role.
+>
+> For a new worker account that needs candidate releases, open `make int-shell` or `make stage-shell` and run:
+>
+> ```bash
+> ACCOUNT_ID="<worker-account-id>"
+> awscurl --fail-with-body --service execute-api --region "$AWS_REGION" \
+>   -X POST -H 'Content-Type: application/json' \
+>   -d '{"metadata":{"name":"features"},"spec":{"featureSet":"Default","featureGates":{"PrivateUpgradeChannels":true}}}' \
+>   "$API_URL/api/v0/account_feature_gates/$ACCOUNT_ID"
+> ```
+>
+> </details>
+>
+> </td></tr></table>
 
 ## Create a cluster
 
+Set `API_URL` for the environment where the IC enrolled your account. Then use the same commands for either environment.
+
+| Environment | Run this assignment                                    |
+| ----------- | ------------------------------------------------------ |
+| Integration | `API_URL=https://api.us-east-1.int0.rosa.devshift.org` |
+| Staging     | `API_URL=https://api.us-east-1.stg0.rosa.devshift.org` |
+
 ```bash
-API_URL=https://api.us-east-1.stg0.rosa.devshift.org
 REGION=us-east-1
 
 # 18 characters or fewer. The control-plane namespace is
 # cluster-<uuid>-<name> and must fit in 63 characters.
-CLUSTER_NAME=<pick-a-name>
+CLUSTER_NAME=my-cluster
 
-./bin/rosa login --seaplane-url "$API_URL"
-./bin/rosa whoami
-./bin/rosa list clusters
+./rosa login --seaplane-url "$API_URL"
+./rosa whoami
+./rosa list clusters
 ```
 
-`whoami` must show the enrolled account and caller ARN.
+Check that `whoami` shows the enrolled account and the IAM user or assumed role you requested.
+
+List the channels available to your account with the same AWS credentials:
 
 ```bash
-./bin/rosa create oidc-config --managed --mode auto
-./bin/rosa list oidc-config
+awscurl --fail-with-body --service execute-api --region "$REGION" -X GET "$API_URL/api/v0/channels" |
+  jq -r '.items[].name'
+```
+
+Choose a release channel from the list and copy its name into `CHANNEL`.
+
+```bash
+CHANNEL="<channel-from-list>"
+
+./rosa create oidc-config --managed --mode auto
+./rosa list oidc-config
 ```
 
 Copy the OIDC config ID from that list.
 
 ```bash
-OIDC_ID=<oidc-config-id>
+OIDC_ID="<oidc-config-id>"
 
-./bin/rosa create operator-roles --hosted-cp --oidc-config-id "$OIDC_ID" --mode auto --prefix "$CLUSTER_NAME"
+./rosa create operator-roles --hosted-cp --oidc-config-id "$OIDC_ID" --mode auto --prefix "$CLUSTER_NAME"
 
-./bin/rosa create network \
+./rosa create network \
   --mode auto \
   --param ClusterName="$CLUSTER_NAME" \
   --param Name="$CLUSTER_NAME-vpc" \
@@ -102,7 +128,7 @@ SUBNETS=$(aws cloudformation describe-stacks \
   --region "$REGION" \
   | jq -r '[ .[] | select(.OutputKey | contains("Subnets")).OutputValue ] | join(",")')
 
-./bin/rosa create cluster \
+./rosa create cluster \
   --cluster-name="$CLUSTER_NAME" -y \
   --region "$REGION" \
   --operator-roles-prefix "$CLUSTER_NAME" \
@@ -110,54 +136,56 @@ SUBNETS=$(aws cloudformation describe-stacks \
   --hosted-cp \
   --compute-machine-type m5.xlarge \
   --oidc-config-id "$OIDC_ID" \
-  --version quay.io/openshift-release-dev/ocp-release:5.0.0-multi
+  --channel "$CHANNEL"
 ```
 
-If create rejects that release image, ask in [Where to get help](#where-to-get-help) for the payload staging accepts. `$SUBNETS` is a comma-separated list. Pass one of those subnet IDs to the machine pool:
+`$SUBNETS` is a comma-separated list. Pass one of those subnet IDs to the machine pool:
 
 ```bash
 echo "$SUBNETS"
+SUBNET_ID="<one-subnet-id>"
 
-./bin/rosa create machinepool \
+./rosa create machinepool \
   --cluster="$CLUSTER_NAME" \
   --name=workers \
   --replicas=2 \
   --instance-type=m5.xlarge \
-  --subnet <one-subnet-id> \
+  --subnet "$SUBNET_ID" \
   --region "$REGION"
 
-./bin/rosa list clusters
-./bin/rosa list machinepool -c "$CLUSTER_NAME"
+./rosa list clusters
+./rosa list machinepool -c "$CLUSTER_NAME"
 ```
 
-Wait until the cluster `STATE` is `Ready`. The `ID` column is the cluster UUID. Creating more than five hosted clusters in one account needs NAT gateway quota above the default of five.
+Wait until the cluster `STATE` is `Ready`. The `ID` column shows the cluster UUID.
 
 ## Kube-apiserver access
 
-`rosa` does not return a kubeconfig for this API. When the cluster is `Ready` and you need the kube-apiserver, ask in `#team-rosa-seaplane` with the cluster name and cluster ID. Do not paste a kubeconfig into the channel.
+Once the cluster is `Ready`, use the same AWS identity that created it. In regions with an AWS IAM login issuer, the creator has `cluster-admin` access.
 
-Operators fulfill that request with the management-cluster trusted action `get_hosted_kubeconfig` (ROSAENG-76828) from a ZOA session. Creators do not install ZOA or request app-interface access. See the [ZOA operator workflow](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/guides/operator-workflow.md).
+```bash
+./rosa create kubeconfig --cluster "$CLUSTER_NAME" > kubeconfig
+oc --kubeconfig kubeconfig get nodes
+```
 
 ## Cleanup
 
-Clusters are deleted after **24 hours** by a platform cleanup job. To delete one sooner:
+The platform deletes a cluster at its expiration timestamp. Both environments default to **24 hours** after creation when you omit the expiration. To delete one sooner:
 
 ```bash
-./bin/rosa delete cluster -c "$CLUSTER_NAME"
+./rosa delete cluster -c "$CLUSTER_NAME"
 ```
 
-The CloudFormation stacks in your account are not deleted by that job or by `rosa delete cluster`. Wait until the cluster is gone, then remove the operator roles, the OIDC provider, and the network stack. Skip the stack delete to reuse the network for the next cluster with the same name.
+Customer AWS resources persist after cluster deletion. Wait until the cluster is gone, then remove the operator roles, the OIDC provider, and the network stack. Skip the stack delete to reuse the network for the next cluster with the same name.
 
 ```bash
-./bin/rosa delete operator-roles --prefix "$CLUSTER_NAME"
-./bin/rosa delete oidc-provider --oidc-config-id "$OIDC_ID"
+./rosa delete operator-roles --prefix "$CLUSTER_NAME"
+./rosa delete oidc-provider --oidc-config-id "$OIDC_ID"
 aws cloudformation delete-stack --stack-name "$CLUSTER_NAME-vpc" --region "$REGION"
 ```
 
-Admin force-cleanup is [Hosted Cluster Teardown](hostedcluster-teardown.md).
-
 ## Where to get help
 
-`#team-rosa-seaplane`, mentioning `@rrp-team-ic`.
+`#team-rosa-seaplane`, mentioning `@rosa-seaplane-team-ic`.
 
-Include the environment (`stage`), region, AWS account ID, cluster name, cluster ID, the command, and the error text. Do not include kubeconfig contents, tokens, or cloud credentials.
+Include the environment (integration or staging), region, AWS account ID, cluster name, cluster ID, the command, and the error text. Do not include kubeconfig contents, tokens, or cloud credentials.

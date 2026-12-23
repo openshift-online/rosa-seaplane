@@ -276,8 +276,8 @@ ephemeral-post-account-shell: ## Allowlist a customer AWS account with the platf
 ephemeral-delete-account-shell: ## Revoke an allowlisted customer AWS account (ACCOUNT_ID=<12-digit-id> required)
 	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh delete-account
 
-ephemeral-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID required; optional ROLE_NAME or USER_NAME)
-	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ROLE_NAME="$(ROLE_NAME)" USER_NAME="$(USER_NAME)" ./scripts/dev/ephemeral-env.sh seed-authz
+ephemeral-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID required; optional CALLER_ARN)
+	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh seed-authz
 
 ephemeral-seed-platform-feature-gate-shell: ## Grant platform account feature-gate management (ACCOUNT_ID=<12-digit-id> required)
 	@ID="$(ID)" ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/ephemeral-env.sh seed-platform-feature-gate
@@ -342,8 +342,8 @@ int-shell: ## Interactive shell for Platform API access (int)
 int-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh post-account
 
-int-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> [ROLE_NAME=...|USER_NAME=...])
-	@ACCOUNT_ID="$(ACCOUNT_ID)" ROLE_NAME="$(ROLE_NAME)" USER_NAME="$(USER_NAME)" ./scripts/dev/int-env.sh seed-authz
+int-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> [CALLER_ARN=<arn>])
+	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/int-env.sh seed-authz
 
 int-bastion-rc: ## Connect to RC bastion in int env
 	@./scripts/dev/int-env.sh bastion --cluster-type regional
@@ -381,7 +381,7 @@ stage-shell: ## Interactive shell for Platform API access (stage)
 stage-post-account-shell: ## Allowlist a customer AWS account with the platform API (ACCOUNT_ID=<12-digit-id> required)
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh post-account
 
-stage-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> required)
+stage-seed-authz-shell: ## Seed an enrolled account's first authz grants (ACCOUNT_ID=<12-digit-id> [CALLER_ARN=<arn>])
 	@ACCOUNT_ID="$(ACCOUNT_ID)" ./scripts/dev/stage-env.sh seed-authz
 
 stage-bastion-rc: ## Connect to RC bastion in stage env

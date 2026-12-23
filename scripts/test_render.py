@@ -1639,6 +1639,11 @@ class TestMainIntegration:
                     "cost_center": "000",
                     "enable_bastion": False,
                 },
+                "regional_cluster": {
+                    "eks_addon_versions": {
+                        "metrics_server": "v0.9.1-eksbuild.3",
+                    },
+                },
             },
             environments={
                 "staging": {
@@ -1665,6 +1670,9 @@ class TestMainIntegration:
         assert data["region"] == "us-east-1"
         assert data["enable_sso_api"] is False
         assert data["sso_environment"] == "production"
+        assert data["eks_addon_versions"] == {
+            "metrics_server": "v0.9.1-eksbuild.3",
+        }
         assert data["_generated"].startswith("DO NOT EDIT")
 
     def test_pipeline_regional_cluster_inputs_can_enable_sso_api(self, tmp_path):
@@ -1801,8 +1809,8 @@ class TestMainIntegration:
     def test_pinned_revision_per_region(self, tmp_path):
         """git.revision set per region (config/<env>/<region>.yaml) pins each
         region independently: every region's terraform.json gets its own
-        pinned_revision and its rendered applicationset hard-bakes that
-        region's SHA as the app targetRevision."""
+        pinned_revision, which the pipeline writes to that region's cluster
+        secret. The applicationset reads it back from the annotation."""
         sha_east = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2"
         sha_west = "b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3"
         deploy_dir = self._run_main(
@@ -1847,18 +1855,22 @@ class TestMainIntegration:
             assert tf_file.exists(), region
             assert json.loads(tf_file.read_text())["pinned_revision"] == sha, region
 
-            appset = yaml.safe_load(
-                (
-                    deploy_dir
-                    / "prod"
-                    / region
-                    / "argocd-bootstrap-regional-cluster"
-                    / "applicationset.yaml"
-                ).read_text()
-            )
+            appset_text = (
+                deploy_dir
+                / "prod"
+                / region
+                / "argocd-bootstrap-regional-cluster"
+                / "applicationset.yaml"
+            ).read_text()
+            appset = yaml.safe_load(appset_text)
             sources = appset["spec"]["template"]["spec"]["sources"]
-            assert sources[0]["targetRevision"] == sha, region
-            assert sources[1]["targetRevision"] == sha, region
+            annotation = "{{ .metadata.annotations.git_revision }}"
+            assert sources[0]["targetRevision"] == annotation, region
+            assert sources[1]["targetRevision"] == annotation, region
+            # The SHA must never be baked in: this file is read from the very
+            # commit it pins, so a literal would always be one promotion stale.
+            assert sha not in appset_text, region
+
     def test_installer_poc_renders_shared_location_and_configured_service_account(self, tmp_path):
         deploy_dir = self._run_main(
             tmp_path,
@@ -1967,7 +1979,11 @@ class TestMainIntegration:
                     "regions": {
                         "us-east-1": {
                             "provision_mcs": {
-                                "mc01": {},
+                                "mc01": {
+                                    "eks_addon_versions": {
+                                        "coredns": "v1.14.7-eksbuild.41",
+                                    },
+                                },
                             },
                         },
                     },
@@ -1988,6 +2004,9 @@ class TestMainIntegration:
         assert data["account_id"] == "111111111111"
         assert data["regional_aws_account_id"] == "999999999999"
         assert data["app_code"] == "infra"
+        assert data["eks_addon_versions"] == {
+            "coredns": "v1.14.7-eksbuild.41",
+        }
 
     def test_mc_only_profile_inherits_and_pipeline_inputs(self, tmp_path):
         """config/mc-only (inherits: ephemeral) layers its flags over the ephemeral
@@ -2560,9 +2579,9 @@ class TestMainIntegration:
             sources = spec["sources"]
             assert len(sources) == 3
             assert sum("helm" in source for source in sources) == 1
-            expected_revision = (
-                "{{ .metadata.annotations.git_revision }}" if revision == "main" else revision
-            )
+            # Every source resolves the revision from the cluster secret
+            # annotation, whether git.revision is a branch or a pinned SHA.
+            expected_revision = "{{ .metadata.annotations.git_revision }}"
             assert sources[0]["targetRevision"] == expected_revision
             assert sources[1] == {
                 "path": '{{ if or (eq .path.basename "cert-manager") (eq .path.basename "loki") (eq .path.basename "argocd") (eq .path.basename "monitoring") }}{{ .path.path }}{{ end }}',
@@ -2940,7 +2959,10 @@ class TestMainIntegration:
             / "applicationset.yaml"
         )
         content = appset_file.read_text()
-        assert "abc1234d" in content  # truncated hash in header
+        # A pinned SHA reaches the cluster via terraform.json -> the pipeline ->
+        # the cluster secret, never baked into the applicationset itself.
+        assert "abc1234def5678901234567890abcdef12345678" not in content
+        assert "{{ .metadata.annotations.git_revision }}" in content
 
     def test_argocd_bootstrap_main_revision_not_pinned(self, tmp_path):
         deploy_dir = self._run_main(

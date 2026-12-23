@@ -19,7 +19,7 @@ Empty environment variables are skipped. Local Make wrappers pass the selected
 token into containers as `SEAPLANE_CI_GITHUB_TOKEN`; if no token variable is set,
 they fetch `/ephemeral-provider/github-token` from SSM Parameter Store.
 
-The provider also expects AWS CLI profiles `rrp-central`, `rrp-rc`, and `rrp-mc` to be available via `AWS_CONFIG_FILE`. See the [AWS Profiles](../README.md#aws-profiles) section in the CI README for details.
+The provider also expects AWS CLI profiles `rrp-central`, `rrp-rc`, and `rrp-mc` to be available via `AWS_CONFIG_FILE`. For local setup, see [AWS account setup](../../docs/development-environment.md#aws-account-setup).
 
 ## Direct Usage
 
@@ -83,7 +83,7 @@ Can be specified multiple times. Format is `<target-path>:<override-file>` where
 - Lists of dicts are matched by `name` key (matched items are merged, unmatched are appended)
 - Scalars and plain lists are replaced
 
-When the merged file lives in a wrapper chart vendored from the component PR (`Chart.sources.yaml`), the provider rebuilds that chart from the PR before render. Git sources are re-packaged into `charts/<name>-<version>.tgz` and `Chart.sources.sha256` is rewritten. OCI sources (`oci://`) are pointed at `oci://<image repository>` tagged with the image tag. The PR identity comes from `PULL_PULL_SHA` plus `REPO_OWNER`/`REPO_NAME`, or from `COMPONENT_PR_SHA` and `COMPONENT_PR_REPOSITORY` for a local run. See [Cross-Component E2E Testing](../../docs/adding-component-pre-merge.md#vendored-helm-chart-override).
+When the merged file lives in a wrapper chart vendored from the component PR (`Chart.sources.yaml`), the provider rebuilds that chart from the PR before render. Git sources are re-packaged into `charts/<name>-<version>.tgz` and `Chart.sources.sha256` is rewritten. OCI sources (`oci://`) are pointed at `oci://<image repository>` tagged with the image tag. The PR identity comes from `PULL_PULL_SHA` plus `REPO_OWNER`/`REPO_NAME`, or from `COMPONENT_PR_SHA` and `COMPONENT_PR_REPOSITORY` for a local run. See [Test a component PR in Seaplane](../adding-component-pre-merge.md#vendored-helm-chart).
 
 ## Modules
 

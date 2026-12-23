@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes an account's first grants straight into the authz tables, in the API storage
 # contract format: by default the account-admin role may manage authz and run every
-# resource action except on deny-probe-tagged resources. ROLE_NAME or USER_NAME can
+# resource action except on deny-probe-tagged resources. CALLER_ARN can
 # target another principal in the account. All tables live in the RC account, so
 # rrp-rc writes every account's rows. Each record (a policy, or the two rows for an
 # attachment) is written conditionally, matching what the management API deletes,
@@ -9,7 +9,7 @@
 # shortcut: pre-prod seeding until SSO org-admin linking replaces it.
 #
 # Usage: seed-authz-grants.sh <account-id> <table-prefix> [aws-profile]
-# Optional: ROLE_NAME=<role-name> or USER_NAME=<user-name> to seed that principal.
+# Optional: CALLER_ARN=<principal-arn>.
 # The table prefix is the RC deployment_name: the region outside ephemeral.
 # aws-profile defaults to rrp-rc (the RC identity that owns the authz tables).
 set -euo pipefail
@@ -17,41 +17,46 @@ set -euo pipefail
 [[ $# -ge 2 && $# -le 3 && "$1" =~ ^[0-9]{12}$ && -n "$2" ]] || { echo "usage: $0 <12-digit-account-id> <table-prefix> [aws-profile]" >&2; exit 2; }
 account=$1 prefix=$2 profile="${3:-rrp-rc}"
 
-principal_data=$(python3 - "$account" "${ROLE_NAME:-}" "${USER_NAME:-}" <<'PY'
+principal_data=$(python3 - "$account" "${CALLER_ARN:-}" <<'PY'
 import hashlib
 import json
 import re
 import sys
 
-account, role_name, user_name = sys.argv[1:]
+account, caller_arn = sys.argv[1:]
 name_pattern = re.compile(r"^[A-Za-z0-9+=,.@_-]{1,64}$")
 
 def fail(message):
     print(f"ERROR: {message}", file=sys.stderr)
     raise SystemExit(2)
 
-if role_name and user_name:
-    fail("set only one of ROLE_NAME or USER_NAME")
-
-if user_name:
-    if not name_pattern.fullmatch(user_name) or user_name in (".", ".."):
-        fail("USER_NAME must be a valid IAM user name (without a path)")
-    principal_arn = f"arn:aws:iam::{account}:user/{user_name}"
-    lookup_key = f"ACCOUNT#{account}#EXACT#{principal_arn}"
-    explicit = True
-elif role_name:
-    if not name_pattern.fullmatch(role_name) or role_name in (".", ".."):
-        fail("ROLE_NAME must be a valid IAM role name (without a path)")
-    principal_arn = f"arn:aws:iam::{account}:role/{role_name}"
-    lookup_key = f"ACCOUNT#{account}#ROLE#aws/{account}/{role_name}"
-    explicit = role_name != "rosa-seaplane-account-admin"
+default_arn = f"arn:aws:iam::{account}:role/rosa-seaplane-account-admin"
+role_name = ""
+if caller_arn:
+    match = re.fullmatch(rf"arn:aws:(iam|sts)::{account}:([^:]+)", caller_arn)
+    if not match:
+        fail("CALLER_ARN must identify a principal in ACCOUNT_ID")
+    service, resource = match.groups()
+    kind, *parts = resource.split("/")
+    if not parts or any(not name_pattern.fullmatch(p) or p in (".", "..") for p in parts):
+        fail("CALLER_ARN has an invalid principal name or path")
+    iam = service == "iam" and kind in ("role", "user") and len(resource) <= 512
+    session = service == "sts" and kind == "assumed-role" and len(parts) == 2
+    if not (iam or session):
+        fail("CALLER_ARN must be an IAM user, IAM role, or STS assumed-role ARN")
+    principal_arn = caller_arn
+    if kind == "role":
+        role_name = parts[-1]
 else:
     role_name = "rosa-seaplane-account-admin"
-    principal_arn = f"arn:aws:iam::{account}:role/{role_name}"
-    lookup_key = f"ACCOUNT#{account}#ROLE#aws/{account}/{role_name}"
-    explicit = False
+    principal_arn = default_arn
 
-if explicit:
+if role_name:
+    lookup_key = f"ACCOUNT#{account}#ROLE#aws/{account}/{role_name}"
+else:
+    lookup_key = f"ACCOUNT#{account}#EXACT#{principal_arn}"
+
+if principal_arn != default_arn:
     suffix = hashlib.sha256(principal_arn.encode()).hexdigest()
     all_actions_id = f"e2e-all-actions-{suffix}"
     policy_admin_id = f"e2e-policy-admin-{suffix}"

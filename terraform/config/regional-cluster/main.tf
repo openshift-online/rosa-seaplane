@@ -307,6 +307,7 @@ module "regional_cluster" {
 
   worker_node_ami_id           = var.worker_node_ami_id
   worker_node_root_volume_size = var.worker_node_root_volume_size
+  eks_addon_versions           = var.eks_addon_versions
 }
 
 # =============================================================================

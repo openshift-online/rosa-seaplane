@@ -26,7 +26,6 @@ ARG KUBECTL_VERSION=v1.36.2
 # the hc-* steps also get the payload's own oc via `cli: latest`, like the HyperShift
 # AKS/GKE jobs. Independent of terraform/modules/platform-image/Dockerfile's oc.
 ARG OC_VERSION=5.0.6
-ARG K6_VERSION=0.55.0
 ARG PROMETHEUS_VERSION=3.4.1
 ARG LEAKTK_VERSION=0.3.3
 ARG TFLINT_VERSION=0.64.0
@@ -219,25 +218,6 @@ RUN arch=$(uname -m) && \
     chmod 0755 /usr/local/bin/oc && \
     rm -f "${OC_TARBALL}" sha256sum.txt && \
     oc version --client
-
-# k6 (load testing, checksum-verified)
-ARG CURL_RETRY
-ARG CURL_RETRY_DELAY
-ARG CURL_MAX_TIME
-RUN arch=$(uname -m) && \
-    case "${arch}" in \
-        x86_64)  K6_ARCH="amd64" ;; \
-        aarch64) K6_ARCH="arm64" ;; \
-    esac && \
-    K6_BASE="https://github.com/grafana/k6/releases/download/v${K6_VERSION}" && \
-    K6_TAR="k6-v${K6_VERSION}-linux-${K6_ARCH}.tar.gz" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/${K6_TAR}" && \
-    curl --retry ${CURL_RETRY} --retry-delay ${CURL_RETRY_DELAY} --retry-all-errors --max-time ${CURL_MAX_TIME} -fsSLO "${K6_BASE}/k6-v${K6_VERSION}-checksums.txt" && \
-    grep "${K6_TAR}" "k6-v${K6_VERSION}-checksums.txt" | sha256sum -c - && \
-    tar -xzf "${K6_TAR}" --strip-components=1 -C /usr/local/bin "k6-v${K6_VERSION}-linux-${K6_ARCH}/k6" && \
-    chmod +x /usr/local/bin/k6 && \
-    rm -f "${K6_TAR}" "k6-v${K6_VERSION}-checksums.txt" && \
-    k6 version
 
 # promtool (Prometheus rule validation and testing)
 ARG CURL_RETRY

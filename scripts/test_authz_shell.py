@@ -30,7 +30,15 @@ class ShellTests(unittest.TestCase):
   printf 'seed %s %s\\n' "$AWS_PROFILE" "$(jq -c . <<<"$4")" >> "$LOG"
   {transact}
 }}
-awscurl() {{ printf 'enroll %s\\n' "$*" >> "$LOG"; }}
+awscurl() {{
+  if [[ "$*" == *"/api/v0/feature_gate" ]]; then
+    account=111111111111
+    if [[ "$AWS_PROFILE" == rrp-customer ]]; then account=222222222222; fi
+    printf '{{"metadata":{{"name":"features","namespace":"account-%s"}},"spec":{{"featureSet":"Default","featureGates":{{"PrivateUpgradeChannels":true}}}}}}\\n' "$account"
+    return
+  fi
+  printf 'enroll %s\\n' "$*" >> "$LOG"
+}}
 export -f aws awscurl
 """ + self.ci_block() + '\necho suite >> "$LOG"\n'
         env = {"E2E_CUSTOMER_ACCOUNT_ID": "", "E2E_ACCOUNT_ID": "", "ZOA_DEPLOYMENT_NAME": "", **env}
@@ -38,8 +46,9 @@ export -f aws awscurl
                                 LOG=str(log), REPO_ROOT=str(ROOT), **env)
         return result, log.read_text().splitlines() if log.exists() else []
 
-    def test_candidate_grant_only_for_disposable_accounts(self):
+    def test_candidate_grant_for_customer_account(self):
         script = """aws() {
+  if [[ "$1" == configure ]]; then [[ -z "${NO_CUSTOMER:-}" ]]; return; fi
   if [[ "$*" == *rrp-customer* ]]; then echo 222222222222; else echo 111111111111; fi
 }
 awscurl() {
@@ -58,42 +67,25 @@ ci/e2e-hooks/seed-upgrade-channels.sh
             tmp = Path(directory)
             log = tmp / "grants"
             endpoint = "https://example.test"
-            (tmp / "eph-prefix").write_text("eph-abcxyz")
-            (tmp / "regional-terraform-outputs.json").write_text(json.dumps({
-                "deployment_name": {"value": "us-east-1-eph-abcxyz"},
-                "api_gateway_invoke_url": {"value": endpoint},
-            }))
-            env = dict(SHARED_DIR=directory, CREDS_DIR=directory, LOG=str(log), RC_AWS_PROFILE="rrp-rc",
-                       AWS_DEFAULT_REGION="us-east-1", BASE_URL=endpoint, E2E_ACCOUNT_ID="111111111111",
-                       E2E_CUSTOMER_ACCOUNT_ID="222222222222",
+            env = dict(LOG=str(log), RC_AWS_PROFILE="rrp-rc", CUSTOMER_AWS_PROFILE="rrp-customer",
+                       AWS_DEFAULT_REGION="us-east-1", BASE_URL=endpoint,
                        GATE='{"metadata":{"name":"features"},"spec":{"featureSet":"Default"}}')
             result = self.run_shell(script, **env)
             self.assertEqual(result.returncode, 0, result.stderr)
             grants = log.read_text().splitlines()
-            self.assertEqual(len(grants), 2)
-            for request, account in zip(grants, ("111111111111", "222222222222")):
-                self.assertTrue(request.startswith("rrp-rc "))
-                self.assertTrue(request.endswith("/account_feature_gates/" + account))
-                self.assertIn("-X POST", request)
-                self.assertIn('"featureGates":{"PrivateUpgradeChannels":true}', request)
+            self.assertEqual(len(grants), 1)
+            self.assertTrue(grants[0].startswith("rrp-rc "))
+            self.assertTrue(grants[0].endswith("/account_feature_gates/222222222222"))
+            self.assertIn('"featureGates":{"PrivateUpgradeChannels":true}', grants[0])
+
+            # An existing gate is never overwritten.
             log.unlink()
-            for overrides, success in [
-                ({"BASE_URL": "https://standing.test"}, True),
-                ({"E2E_ACCOUNT_ID": "333333333333"}, False),
-                ({"GATE": '{"metadata":{"namespace":"account-999999999999"},"spec":{"featureSet":"Default"}}'}, False),
-                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":true}}}'}, True),
-                ({"GATE": '{"spec":{"featureGates":{"PrivateUpgradeChannels":false}}}'}, False),
-                ({"GATE": '{"metadata":{"uid":"exists"},"spec":{"featureGates":{"Other":true}}}'}, False),
-            ]:
-                result = self.run_shell(script, **{**env, **overrides})
-                self.assertEqual(result.returncode == 0, success, result.stderr)
-                self.assertFalse(log.exists(), overrides)
-            (tmp / "api_url").write_text(endpoint)
-            result = self.run_shell(script, **env)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            existing = '{"metadata":{"uid":"exists"},"spec":{"featureGates":{"Other":true}}}'
+            result = self.run_shell(script, **{**env, "GATE": existing})
+            self.assertNotEqual(result.returncode, 0)
             self.assertFalse(log.exists())
 
-    def run_seed_script(self, directory, role_name=None, user_name=None):
+    def run_seed_script(self, directory, caller_arn=None):
         """Run the direct seed script against a fake AWS CLI and return its write payloads."""
         directory = Path(directory)
         fake_bin = directory / "bin"
@@ -108,12 +100,9 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
 """)
         fake_aws.chmod(0o755)
         env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "SEED_LOG": str(log)}
-        env.pop("ROLE_NAME", None)
-        env.pop("USER_NAME", None)
-        if role_name is not None:
-            env["ROLE_NAME"] = role_name
-        if user_name is not None:
-            env["USER_NAME"] = user_name
+        env.pop("CALLER_ARN", None)
+        if caller_arn is not None:
+            env["CALLER_ARN"] = caller_arn
         result = subprocess.run(
             [ROOT / "scripts/dev/seed-authz-grants.sh", "111111111111", "us-east-1-test"],
             cwd=ROOT, capture_output=True, text=True, env=env,
@@ -305,50 +294,42 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
             ids = (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}")
         self.assert_principal_seed(calls, principal_arn, lookup_key, ids)
 
-    def test_seed_script_targets_exact_user_name(self):
-        account = "111111111111"
-        user_name = "gbranco"
-        principal_arn = f"arn:aws:iam::{account}:user/{user_name}"
-        lookup_key = f"ACCOUNT#{account}#EXACT#{principal_arn}"
-        suffix = hashlib.sha256(principal_arn.encode()).hexdigest()
-        ids = (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}")
-        with tempfile.TemporaryDirectory() as directory:
-            result, calls = self.run_seed_script(directory, user_name=user_name)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assert_principal_seed(calls, principal_arn, lookup_key, ids)
-
     def test_seed_script_targets_named_role_with_stable_ids(self):
         role_name = "rosa-test-developer"
+        role_arn = f"arn:aws:iam::111111111111:role/{role_name}"
         with tempfile.TemporaryDirectory() as directory:
-            result, calls = self.run_seed_script(directory, role_name)
+            result, calls = self.run_seed_script(directory, caller_arn=role_arn)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assert_role_seed(calls, role_name)
             first_ids = [json.loads(call.split(" ", 1)[1])["TransactItems"][0]["Put"]["Item"]["sk"]["S"]
                          for call in calls]
-            result, rerun_calls = self.run_seed_script(directory, role_name)
+            result, rerun_calls = self.run_seed_script(directory, caller_arn=role_arn)
             self.assertEqual(result.returncode, 0, result.stderr)
             rerun_ids = [json.loads(call.split(" ", 1)[1])["TransactItems"][0]["Put"]["Item"]["sk"]["S"]
                          for call in rerun_calls]
             self.assertEqual(rerun_ids, first_ids)
 
-    def test_seed_script_rejects_invalid_role_name(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result, calls = self.run_seed_script(directory, "team/developer")
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("ROLE_NAME must be a valid IAM role name", result.stderr)
-            self.assertEqual(calls, [])
+    def test_seed_script_targets_caller_arn(self):
+        account = "111111111111"
+        for resource, role in [("iam:user/gbranco", False), ("iam:role/dev", True),
+                               ("iam:user/team/dev", False), ("iam:role/team/dev", True),
+                               ("sts:assumed-role/dev/session", False)]:
+            service, path = resource.split(":")
+            arn = f"arn:aws:{service}::{account}:{path}"
+            key = f"ACCOUNT#{account}#" + (f"ROLE#aws/{account}/dev" if role else f"EXACT#{arn}")
+            suffix = hashlib.sha256(arn.encode()).hexdigest()
+            with self.subTest(arn=arn), tempfile.TemporaryDirectory() as directory:
+                result, calls = self.run_seed_script(directory, caller_arn=arn)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assert_principal_seed(calls, arn, key, (f"e2e-all-actions-{suffix}", f"e2e-policy-admin-{suffix}"))
 
-    def test_seed_script_rejects_invalid_user_name_and_two_targets(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result, calls = self.run_seed_script(directory, user_name="bad/name")
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("USER_NAME must be a valid IAM user name", result.stderr)
-            self.assertEqual(calls, [])
-
-            result, calls = self.run_seed_script(directory, role_name="developer", user_name="gbranco")
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn("set only one of ROLE_NAME or USER_NAME", result.stderr)
-            self.assertEqual(calls, [])
+    def test_seed_script_rejects_invalid_caller_arn_before_writing(self):
+        for arn in ["arn:aws:iam::222222222222:role/dev", "arn:aws:iam::111111111111:root",
+                    "arn:aws:iam::111111111111:user/*", "dev"]:
+            with self.subTest(arn=arn), tempfile.TemporaryDirectory() as directory:
+                result, calls = self.run_seed_script(directory, caller_arn=arn)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertEqual(calls, [])
 
     def test_ci_rejects_customer_account_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -356,22 +356,22 @@ output "sre_domain" {
 
 output "zoa_table_name" {
   description = "DynamoDB table name for ZOA executions"
-  value       = one(module.zoa[*].table_name)
+  value       = var.enable_regional_platform ? module.zoa[0].table_name : null
 }
 
 output "zoa_audit_table_name" {
   description = "DynamoDB table name for ZOA audit log"
-  value       = one(module.zoa[*].audit_table_name)
+  value       = var.enable_regional_platform ? module.zoa[0].audit_table_name : null
 }
 
 output "zoa_sessions_table_name" {
   description = "DynamoDB table name for ZOA boundary sessions (single table in RC, all clusters)"
-  value       = one(module.zoa[*].sessions_table_name)
+  value       = var.enable_regional_platform ? module.zoa[0].sessions_table_name : null
 }
 
 output "zoa_breakglass_table_name" {
   description = "DynamoDB table name for ZOA break-glass requests (single table in RC, all clusters)"
-  value       = one(module.zoa[*].breakglass_table_name)
+  value       = var.enable_regional_platform ? module.zoa[0].breakglass_table_name : null
 }
 
 output "zoa_bucket_name" {
@@ -381,32 +381,32 @@ output "zoa_bucket_name" {
 
 output "zoa_bucket_arn" {
   description = "S3 bucket ARN for ZOA outputs (used by MC Pod Identity)"
-  value       = one(module.zoa[*].bucket_arn)
+  value       = var.enable_regional_platform ? module.zoa[0].bucket_arn : null
 }
 
 output "zoa_kms_key_arn" {
   description = "KMS key ARN for ZOA encryption (used by MC Pod Identity for S3 SSE-KMS)"
-  value       = one(module.zoa[*].kms_key_arn)
+  value       = var.enable_regional_platform ? module.zoa[0].kms_key_arn : null
 }
 
 output "zoa_uploader_role_arn" {
   description = "ARN of the ZOA uploader role (MC Lambdas assume this for scoped S3 creds)"
-  value       = one(module.zoa[*].uploader_role_arn)
+  value       = var.enable_regional_platform ? module.zoa[0].uploader_role_arn : null
 }
 
 output "zoa_data_access_role_arn" {
   description = "ARN of the ZOA data-access role (MC Lambdas assume this for cross-account DynamoDB+S3)"
-  value       = one(module.zoa[*].data_access_role_arn)
+  value       = var.enable_regional_platform ? module.zoa[0].data_access_role_arn : null
 }
 
 output "zoa_lambda_ecr_url" {
   description = "ECR repository URL for ZOA Lambda (MC appends tag for cross-account pull)"
-  value       = one(module.zoa[*].lambda_ecr_url)
+  value       = var.enable_regional_platform ? module.zoa[0].lambda_ecr_url : null
 }
 
 output "zoa_access_lambda_role_arn" {
   description = "ARN of the ZOA Access Lambda execution role (MC boundary IAM trusts this for cross-account ECS)"
-  value       = one(module.zoa_lambda[*].access_lambda_role_arn)
+  value       = var.enable_regional_platform ? module.zoa_lambda[0].access_lambda_role_arn : null
 }
 
 output "zoa_api_function_url" {
