@@ -4168,9 +4168,6 @@ aws() {
             i=$((i + 1))
         done
         case "$name" in
-            /infra/zoa/approval-directory/bucket) echo "test-approval-bucket" ;;
-            /infra/zoa/approval-directory/key) echo "directory.json" ;;
-            /infra/zoa/approval-directory/region) echo "us-east-1" ;;
             /infra/zoa/approval-directory/root_approver_uids) echo "test-root" ;;
             *) return 1 ;;
         esac

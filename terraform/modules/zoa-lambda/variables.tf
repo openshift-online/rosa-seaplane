@@ -329,33 +329,17 @@ variable "claude_code_bedrock_primary_model" {
   default     = "us.anthropic.claude-sonnet-5"
 }
 
-# --- ZOA approval directory (pipeline central SSM; all four set together on apply) ---
+# --- ZOA approval directory (bucket name derived; root UIDs from central SSM) ---
 
-variable "zoa_approval_directory_bucket" {
-  description = "Central S3 bucket for the team approval directory JSON (/infra/zoa/approval-directory/bucket)."
+variable "zoa_approval_directory_central_account_id" {
+  description = "Central AWS account ID (RC: data.aws_caller_identity.central; MC: pipeline CENTRAL_ACCOUNT_ID). Bucket name derived in approval-directory.tf."
   type        = string
   default     = ""
 
   validation {
-    condition = var.zoa_approval_directory_bucket == "" || (
-      var.zoa_approval_directory_key != "" &&
-      var.zoa_approval_directory_region != "" &&
-      var.zoa_approval_root_approver_uids != ""
-    )
-    error_message = "When zoa_approval_directory_bucket is set, key, region, and root_approver_uids must also be set."
+    condition     = var.zoa_approval_directory_central_account_id == "" || var.zoa_approval_root_approver_uids != ""
+    error_message = "When zoa_approval_directory_central_account_id is set, root_approver_uids must also be set."
   }
-}
-
-variable "zoa_approval_directory_key" {
-  description = "S3 object key for directory.json (/infra/zoa/approval-directory/key)."
-  type        = string
-  default     = ""
-}
-
-variable "zoa_approval_directory_region" {
-  description = "AWS region of the central approval-directory bucket (/infra/zoa/approval-directory/region)."
-  type        = string
-  default     = ""
 }
 
 variable "zoa_approval_root_approver_uids" {

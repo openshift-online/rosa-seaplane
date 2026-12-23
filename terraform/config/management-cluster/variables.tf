@@ -310,26 +310,14 @@ variable "zoa_access_lambda_role_arn" {
   }
 }
 
-variable "zoa_approval_directory_bucket" {
-  description = "Central approval-directory S3 bucket (pipeline central SSM /infra/zoa/approval-directory/bucket). Required when enable_zoa is true."
-  type        = string
-  default     = ""
-}
-
-variable "zoa_approval_directory_key" {
-  description = "Central approval-directory S3 object key (pipeline central SSM). Required when enable_zoa is true."
-  type        = string
-  default     = ""
-}
-
-variable "zoa_approval_directory_region" {
-  description = "AWS region of the central approval-directory bucket (pipeline central SSM). Required when enable_zoa is true."
+variable "zoa_approval_directory_central_account_id" {
+  description = "Central account ID for approval-directory bucket name (MC pipeline: CENTRAL_ACCOUNT_ID)."
   type        = string
   default     = ""
 }
 
 variable "zoa_approval_root_approver_uids" {
-  description = "Comma-separated root approver UIDs from central SSM. Required when enable_zoa is true."
+  description = "Comma-separated root approver UIDs from central SSM /infra/zoa/approval-directory/root_approver_uids."
   type        = string
   default     = ""
   sensitive   = true

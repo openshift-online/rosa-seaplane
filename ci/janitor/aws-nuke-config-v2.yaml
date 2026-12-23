@@ -121,10 +121,19 @@ presets:
         - property: Name
           type: glob
           value: "terraform-*"
+        # ZOA approval directory (control account). Bucket is aws-nuke=skip via __global__;
+        # account-regional name: rosa-seaplane-zoa-approval-directory-<account>-<region>-an
+        - property: Name
+          type: glob
+          value: "rosa-seaplane-zoa-approval-directory-*"
       S3Object:
         - property: Bucket
           type: glob
           value: "terraform-*"
+        # Objects carry no tags even when the bucket is tag-kept.
+        - property: Bucket
+          type: glob
+          value: "rosa-seaplane-zoa-approval-directory-*"
 
       # Janitor's own schedule, target, log group and build history. The rule is
       # matched by name because aws-nuke does not expose tags for this type.

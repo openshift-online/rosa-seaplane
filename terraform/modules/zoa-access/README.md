@@ -30,13 +30,12 @@ MC stacks do **not** call this module; MC boundary trust uses **`zoa_access_lamb
 
 ## Approval directory env (Access Lambda)
 
-Same central SSM handoff and Lambda env names as [`../zoa-lambda/approval-directory.tf`](../zoa-lambda/approval-directory.tf) (API env merge in `zoa-lambda`; Access here). Set all four module inputs together from RC `TF_VAR_zoa_approval_*` (pipeline central SSM).
+Same bucket convention and env names as [`../zoa-lambda/approval-directory.tf`](../zoa-lambda/approval-directory.tf). Root UIDs from pipeline central SSM.
 
-| Module input                      | Access Lambda env                 |
+| Module input / local              | Access Lambda env                 |
 | --------------------------------- | --------------------------------- |
-| `zoa_approval_directory_bucket`   | `ZOA_APPROVAL_DIRECTORY_BUCKET`   |
-| `zoa_approval_directory_key`      | `ZOA_APPROVAL_DIRECTORY_KEY`      |
-| `zoa_approval_directory_region`   | `ZOA_APPROVAL_DIRECTORY_REGION`   |
+| `central_account_id` (+ fixed `us-east-1` in module bucket name) | `ZOA_APPROVAL_DIRECTORY_BUCKET`   |
+| _(fixed)_                         | `ZOA_APPROVAL_DIRECTORY_KEY`      |
 | `zoa_approval_root_approver_uids` | `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
 
 See also [`../zoa-lambda/README.md`](../zoa-lambda/README.md).

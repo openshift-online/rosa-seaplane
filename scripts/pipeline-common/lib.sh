@@ -14,9 +14,9 @@
 #   use_central_account      Restore central account credentials
 #   get_rc_account_id        Return resolved RC account ID
 #   get_central_ssm_parameter Read /infra/* SSM from the central (pipeline) account
+#   get_zoa_approval_root_approver_uids_from_central  ZOA approval SSM (central, us-east-1 only)
 #   resolve_management_cluster_account_id  MC account_id from deploy JSON → 12-digit ID
 #   build_management_clusters_tf_var       management_clusters_info JSON → TF_VAR string
-#   load_zoa_approval_directory_tf_vars_from_central  Central /infra/zoa/approval-directory/* → TF_VAR_*
 #   terraform_init_backend   Init terraform with S3 backend
 #   bootstrap_argocd         Run ArgoCD bootstrap via ECS task
 #   import_if_needed         Idempotent terraform import
@@ -169,42 +169,17 @@ get_central_ssm_parameter() {
             --region "${TARGET_REGION}"
 }
 
-# ZOA approval directory coordinates in the central (pipeline) account.
-# Call while central CodeBuild credentials are active (before use_mc_account).
-# SSM API region matches zoa_central_deployments_primary_region (RC Terraform default)
-# and rosa-seaplane-internal control-account apply region — not TARGET_REGION.
-load_zoa_approval_directory_tf_vars_from_central() {
-    local central_ssm_region="us-east-1"
-    local prefix param_suffix
-
-    prefix="/infra/zoa/approval-directory"
-
-    _zoa_approval_central_ssm() {
-        param_suffix="$1"
-        AWS_ACCESS_KEY_ID="$_CENTRAL_AWS_ACCESS_KEY_ID" \
-            AWS_SECRET_ACCESS_KEY="$_CENTRAL_AWS_SECRET_ACCESS_KEY" \
-            AWS_SESSION_TOKEN="$_CENTRAL_AWS_SESSION_TOKEN" \
-            aws ssm get-parameter \
-                --name "${prefix}/${param_suffix}" \
-                --with-decryption \
-                --query 'Parameter.Value' \
-                --output text \
-                --region "${central_ssm_region}" || {
-            echo "ERROR: ZOA approval directory SSM not found: ${prefix}/${param_suffix} (central account, region ${central_ssm_region})" >&2
-            echo "Apply rosa-seaplane-internal control-account with enable_zoa_approval_directory before provisioning." >&2
-            return 1
-        }
-    }
-
-    TF_VAR_zoa_approval_directory_bucket=$(_zoa_approval_central_ssm bucket)
-    TF_VAR_zoa_approval_directory_key=$(_zoa_approval_central_ssm key)
-    TF_VAR_zoa_approval_directory_region=$(_zoa_approval_central_ssm region)
-    TF_VAR_zoa_approval_root_approver_uids=$(_zoa_approval_central_ssm root_approver_uids)
-    export TF_VAR_zoa_approval_directory_bucket TF_VAR_zoa_approval_directory_key \
-        TF_VAR_zoa_approval_directory_region TF_VAR_zoa_approval_root_approver_uids
-    require_nonempty_vars "ZOA approval directory (central SSM)" \
-        TF_VAR_zoa_approval_directory_bucket TF_VAR_zoa_approval_directory_key \
-        TF_VAR_zoa_approval_directory_region TF_VAR_zoa_approval_root_approver_uids
+# ZOA approval directory: internal control-account writes root_approver_uids in us-east-1.
+get_zoa_approval_root_approver_uids_from_central() {
+    AWS_ACCESS_KEY_ID="$_CENTRAL_AWS_ACCESS_KEY_ID" \
+        AWS_SECRET_ACCESS_KEY="$_CENTRAL_AWS_SECRET_ACCESS_KEY" \
+        AWS_SESSION_TOKEN="$_CENTRAL_AWS_SESSION_TOKEN" \
+        aws ssm get-parameter \
+            --name "/infra/zoa/approval-directory/root_approver_uids" \
+            --with-decryption \
+            --query 'Parameter.Value' \
+            --output text \
+            --region us-east-1
 }
 
 # Read one ECR mirror SSM parameter from the target account. Empty output when
