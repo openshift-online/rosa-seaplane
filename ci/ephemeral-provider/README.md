@@ -87,13 +87,13 @@ When the merged file lives in a wrapper chart vendored from the component PR (`C
 
 ## Modules
 
-| Module              | Description                                                                  |
-| ------------------- | ---------------------------------------------------------------------------- |
-| `main.py`           | CLI entrypoint — parses args, runs provision, resume, teardown, or resync    |
-| `orchestrator.py`   | Top-level orchestration logic for provision, resume, and teardown workflows  |
-| `aws.py`            | AWS credential management and session helpers                                |
-| `git.py`            | Git operations for ephemeral branch creation, rendering, and resync (rebase) |
-| `codepipeline.py`   | CodePipeline execution monitoring and underlying CodeBuild status validation |
-| `codebuild_logs.py` | CloudWatch log fetching and formatting for CodeBuild projects                |
-| `yaml_utils.py`     | YAML deep-merge utilities for applying provision overrides                   |
+| Module              | Description                                                                     |
+| ------------------- | ------------------------------------------------------------------------------- |
+| `main.py`           | CLI entrypoint — parses args, runs provision, resume, teardown, or resync       |
+| `orchestrator.py`   | Top-level orchestration logic for provision, resume, and teardown workflows     |
+| `aws.py`            | AWS credential management and session helpers                                   |
+| `git.py`            | Git operations for ephemeral branch creation, rendering, and resync (rebase)    |
+| `codepipeline.py`   | CodePipeline execution monitoring and underlying CodeBuild status validation    |
+| `codebuild_logs.py` | CloudWatch log fetching and formatting for CodeBuild projects                   |
+| `yaml_utils.py`     | YAML deep-merge utilities for applying provision overrides                      |
 | `chart_override.py` | Rebuilds vendored Helm charts (or retargets OCI chart refs) from a component PR |
