@@ -331,12 +331,7 @@ resource "aws_iam_role_policy" "aws_lbc" {
           "elasticloadbalancing:RegisterTargets",
           "elasticloadbalancing:DeregisterTargets",
         ]
-        Resource = "arn:${data.aws_partition.current.partition}:elasticloadbalancing:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:targetgroup/*/*"
-        Condition = {
-          StringEquals = {
-            "aws:ResourceTag/rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
-          }
-        }
+        Resource = var.target_group_arns
       },
       {
         Sid    = "ELBMutateAttributes"

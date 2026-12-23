@@ -49,9 +49,8 @@ resource "aws_lb_target_group" "platform" {
   }
 
   tags = merge(local.common_tags, {
-    Name                                       = "${var.regional_id}-api"
-    "eks:eks-cluster-name"                     = var.cluster_name
-    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
+    Name                   = "${var.regional_id}-api"
+    "eks:eks-cluster-name" = var.cluster_name
   })
 }
 
@@ -70,3 +69,4 @@ resource "aws_lb_listener" "platform" {
     target_group_arn = aws_lb_target_group.platform.arn
   }
 }
+

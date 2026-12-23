@@ -6,17 +6,16 @@ Tag-aware IAM permissions are restricted to resources tagged
 `elbv2.k8s.aws/cluster = <cluster_name>`. The expected value comes from the EKS
 cluster name passed to this module.
 
-Target registration for `TargetGroupBinding` is separately restricted to target
-groups tagged `rosa-seaplane:targetgroupbinding-cluster = <cluster_name>`. The
-Regional Cluster Terraform modules add this marker to target groups referenced
-by its bindings, without granting those target groups the controller's broader
-load-balancer mutation permissions.
+Target registration for `TargetGroupBinding` is restricted to the explicit
+`target_group_arns` list. The Regional Cluster config builds this list from the
+API Gateway, RHOBS, and optional SRE target-group outputs used by its bindings.
 
 ## Usage
 
 ```hcl
 module "aws_load_balancer_controller" {
-  source       = "../../modules/aws-load-balancer-controller"
-  cluster_name = module.regional_cluster.cluster_name
+  source            = "../../modules/aws-load-balancer-controller"
+  cluster_name      = module.regional_cluster.cluster_name
+  target_group_arns = var.target_group_arns
 }
 ```

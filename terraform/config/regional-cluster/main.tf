@@ -1062,9 +1062,26 @@ module "cloudwatch_exporter" {
 # =============================================================================
 
 module "aws_load_balancer_controller" {
-  count        = var.enable_regional_platform ? 1 : 0
-  source       = "../../modules/aws-load-balancer-controller"
-  cluster_name = module.regional_cluster[0].cluster_name
+  count             = var.enable_regional_platform ? 1 : 0
+  source            = "../../modules/aws-load-balancer-controller"
+  cluster_name      = module.regional_cluster[0].cluster_name
+
+  # Only allow target registration for groups referenced by Regional Cluster TGBs.
+  target_group_arns = concat(
+    [
+      module.api_gateway[0].target_group_arn,
+      module.rhobs_api_gateway[0].thanos_receive_target_group_arn,
+      module.rhobs_api_gateway[0].thanos_query_target_group_arn,
+      module.rhobs_api_gateway[0].loki_distributor_target_group_arn,
+      module.rhobs_api_gateway[0].loki_query_frontend_target_group_arn,
+    ],
+    var.enable_sre_tools_gateway ? [
+      module.sre_ui_alb[0].grafana_target_group_arn,
+      module.sre_ui_alb[0].argocd_target_group_arn,
+      module.sre_ui_alb[0].prometheus_target_group_arn,
+      module.sre_ui_alb[0].thanos_target_group_arn,
+    ] : []
+  )
 }
 
 # =============================================================================

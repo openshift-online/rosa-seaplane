@@ -54,9 +54,8 @@ resource "aws_lb_target_group" "thanos_receive" {
   }
 
   tags = merge(local.common_tags, {
-    Name                                       = "${var.regional_id}-th-recv"
-    "eks:eks-cluster-name"                     = var.cluster_name
-    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
+    Name                   = "${var.regional_id}-th-recv"
+    "eks:eks-cluster-name" = var.cluster_name
   })
 }
 
@@ -134,9 +133,8 @@ resource "aws_lb_target_group" "thanos_query" {
   }
 
   tags = merge(local.common_tags, {
-    Name                                       = "${var.regional_id}-th-query"
-    "eks:eks-cluster-name"                     = var.cluster_name
-    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
+    Name                   = "${var.regional_id}-th-query"
+    "eks:eks-cluster-name" = var.cluster_name
   })
 }
 
@@ -201,9 +199,8 @@ resource "aws_lb_target_group" "loki_distributor" {
   }
 
   tags = merge(local.common_tags, {
-    Name                                       = "${var.regional_id}-loki-dist"
-    "eks:eks-cluster-name"                     = var.cluster_name
-    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
+    Name                   = "${var.regional_id}-loki-dist"
+    "eks:eks-cluster-name" = var.cluster_name
   })
 }
 
@@ -251,9 +248,8 @@ resource "aws_lb_target_group" "loki_query_frontend" {
   }
 
   tags = merge(local.common_tags, {
-    Name                                       = "${var.regional_id}-loki-qfe"
-    "eks:eks-cluster-name"                     = var.cluster_name
-    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
+    Name                   = "${var.regional_id}-loki-qfe"
+    "eks:eks-cluster-name" = var.cluster_name
   })
 }
 
