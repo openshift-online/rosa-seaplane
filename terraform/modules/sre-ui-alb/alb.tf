@@ -131,8 +131,9 @@ resource "aws_lb_target_group" "services" {
   }
 
   tags = merge(local.common_tags, {
-    Name                   = "${var.regional_id}-sre-${each.key}"
-    "eks:eks-cluster-name" = var.cluster_name
+    Name                                       = "${var.regional_id}-sre-${each.key}"
+    "eks:eks-cluster-name"                     = var.cluster_name
+    "rosa-seaplane:targetgroupbinding-cluster" = var.cluster_name
   })
 }
 
