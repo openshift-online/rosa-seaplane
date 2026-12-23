@@ -105,7 +105,9 @@ If Prow tools don't return historical build data directly, use `fetch_web_conten
 
 - **Header row**: Dates in MonDD format (e.g., Jun10, Jun11, Jun12, ...), newest = today in the rightmost column
 - **Job rows**: Job name followed by ✅ or ❌ for each run, then the pass count (e.g. `9/10`)
-- **OCP nightly rows** go in the same table. Today's cell is a real pass/fail once the run has finished, or `:loader:` while it is still running (see the Step 2 exception); the pass count ignores a `:loader:` cell
+- **Today's cell (rosa-seaplane nightly rows and `ocp-conformance`)**: a real ✅/❌ only if today's run has finished. If it is still running or scheduled after the retries, show `:loader:`. If no run was triggered today, show `➖`
+- **OCP nightly rows** go in the same table. Today's cell is a real pass/fail once the run has finished, or `:loader:` while it is still running (see the Step 2 exception)
+- **Pass count**: count only finished runs. `:loader:` and `➖` cells are excluded from both the numerator and the denominator (e.g. `9/9`)
 - Order: oldest run first (leftmost) → newest run last (rightmost)
 - Use monospace formatting for alignment; pad all labels to the longest
 
@@ -142,7 +144,7 @@ Evaluate status in this order:
 
 Post a concise summary as your channel response. Use concise job names: "ephemeral", "integration", "stage", and "ocp-conformance" (in that order).
 
-**Emoji key:** :large_green_circle: passing, :red_circle: failing, :large_yellow_circle: mixed, :hourglass_flowing_sand: running/scheduled, :white_circle: no run today. In the trend table, a `:loader:` cell means that OCP nightly run is still running (or hasn't started).
+**Emoji key:** :large_green_circle: passing, :red_circle: failing, :large_yellow_circle: mixed, :hourglass_flowing_sand: running/scheduled, :white_circle: no run today. In the trend table, a `:loader:` cell means that run is still running (or, for OCP nightly rows, hasn't started), and `➖` means no run was triggered today.
 
 ```text
 %OVERALL_EMOJI% *CI Daily — %DATE%*
@@ -158,7 +160,7 @@ hypershift-ocp-5.0-nightly:  ✅    ✅    ✅    ✅    ✅    ✅    ✅    �
 hypershift-ocp-5.1-nightly:  ✅    ❌    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  8/9
 ```
 
-**One merged table; the last column is today.** The rosa-seaplane nightly jobs (04:00 UTC) and `ocp-conformance` (02:00 UTC) have finished by report time, so their today cell is a real ✅/❌. For the OCP nightly periodics, the today cell is a real ✅/❌ if that run has finished, or `:loader:` while it is still running (or hasn't started). The pass count ignores a `:loader:` cell, so an in-progress day reads e.g. `9/9`.
+**One merged table; the last column is today.** The rosa-seaplane nightly jobs (04:00 UTC) and `ocp-conformance` (02:00 UTC) have normally finished by report time, so their today cell is usually a real ✅/❌. If one is still running after the retries, its cell shows `:loader:`; if it had no run today, `➖`. For the OCP nightly periodics, the today cell is a real ✅/❌ if that run has finished, or `:loader:` while it is still running (or hasn't started). The pass count ignores `:loader:` and `➖` cells, so an in-progress day reads e.g. `9/9`.
 
 **Header line:** lead with a single `%JOB_EMOJI%` for the combined OCP nightly status (red if either version failed, green if both are passing/in progress, otherwise the mixed/pending dot — same rules as individual job health). Then, for each version, show the shorthand (`5.0`, `5.1`), the status in plain words, and a link to that version's latest run `(<%URL%|run>)`. Link to the run the status describes (the finished run, or today's in-progress build).
 
