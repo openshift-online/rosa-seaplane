@@ -3843,9 +3843,9 @@ class TestSeaplaneOperatorChart:
         assert catalog["allowMissingCIEvidence"] is True
         assert not catalog.get("evidenceURL")
         assert catalog["minimumReleaseVersion"] == "5.1.0-ec.2"
-        assert catalog["discoveryChannels"] == ["candidate-5.1"]
+        assert catalog["discoveryChannels"] == ["candidate-5.1", "candidate-5.2", "candidate-5.3"]
         # Graph membership can discover more channels than the initial query.
-        assert catalog["rules"] == [{"match": r"candidate-5\.1", "zOffset": 0}]
+        assert catalog["rules"] == [{"match": r"candidate-5\.[123]", "zOffset": 0}]
         assert catalog["regionalDayOffset"] == 0
         statefulset = _resource(resources, "StatefulSet", "seaplane-operator")
         container = statefulset["spec"]["template"]["spec"]["containers"][0]
