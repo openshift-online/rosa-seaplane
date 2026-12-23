@@ -44,7 +44,7 @@ To add a new machine type, create a YAML file in `ci/nightly-overrides/machine-t
 
 ## Cross-Component E2E Testing
 
-Component repos (e.g., `rosa-seaplane-api`) can run the e2e test suite against an ephemeral environment with their PR-built image deployed. See [Enabling Pre-Merge E2E for Component Repos](../docs/adding-component-pre-merge.md) for the full workflow, architecture, and SOP for onboarding new repos.
+Component repos (e.g., `rosa-seaplane-api`) can run the e2e test suite against an ephemeral environment with their PR-built image deployed. When that image override targets a wrapper chart vendored from the same repo, provision also rebuilds the chart `.tgz` and checksum from the PR head, or points an OCI chart ref at the PR-built chart. See [Enabling Pre-Merge E2E for Component Repos](../docs/adding-component-pre-merge.md).
 
 ## Build Image
 

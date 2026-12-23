@@ -1,6 +1,6 @@
 # Cross-Component E2E Testing
 
-Component repositories (e.g., `rosa-platform-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment with their PR-built image deployed.
+Component repositories (e.g., `rosa-seaplane-api`) can run the rosa-seaplane e2e test suite against a full ephemeral environment that deploys the PR's container image and, when the chart is vendored from that repository, the PR's helm chart.
 
 ## Overview
 
@@ -9,8 +9,8 @@ A reusable [step-registry workflow](https://github.com/openshift/release/tree/ma
 1. **Image build** — ci-operator builds the component's Docker image from the PR source
 2. **Resolve OCP image** — Optionally resolves `OCP_RELEASE_STREAM` to the latest accepted OCP payload for the e2e HCP cluster (skipped when unset; see [OCP release image selection](#ocp-release-image-selection))
 3. **Image push** — The image is copied to `quay.io/rrp-dev-ci/` using `oc image mirror` from the OCP `cli` image (public, so EKS can pull it without credentials), tagged `ci-<PR>-<BUILD_ID>`
-4. **Provision** — Ephemeral environment provisioned from `rosa-seaplane` main, with the component's Helm values deep-merged with an inline YAML override
-5. **E2E tests** — The Seaplane testing suite (`./ci/e2e-tests.sh`) from rosa-seaplane runs against the environment
+4. **Provision** — Ephemeral environment provisioned from `rosa-seaplane` main, with the component image deep-merged into its values file and its vendored helm chart rebuilt from the PR
+5. **E2E tests** — `rosa-seaplane-e2e-env` writes `e2e.env`, then `rosa-seaplane-e2e-run` runs the selected suites
 6. **Teardown** — Ephemeral environment torn down (fire-and-forget)
 
 ## Workflow Steps
@@ -19,8 +19,9 @@ A reusable [step-registry workflow](https://github.com/openshift/release/tree/ma
 | --------------------------------- | ------------------ | --------------------------------------------------------------------------- |
 | `rosa-seaplane-resolve-ocp-image` | `rosa-seaplane-ci` | Resolves `OCP_RELEASE_STREAM` to an OCP release pullspec (no-op when unset) |
 | `rosa-seaplane-image-push`        | `ocp/4.21:cli`     | Copies CI-built image to quay.io using `oc image mirror`                    |
-| `rosa-seaplane-provision`         | `rosa-seaplane-ci` | Calls ephemeral provider with YAML overrides, provisions environment        |
-| `rosa-seaplane-e2e`               | `rosa-seaplane-ci` | Clones this repo, runs `./ci/e2e-tests.sh`                                  |
+| `rosa-seaplane-provision`         | `rosa-seaplane-ci` | Applies image overrides, rebuilds vendored charts, provisions environment   |
+| `rosa-seaplane-e2e-env`           | `rosa-seaplane-ci` | Resolves endpoints and suite pins into `e2e.env`                            |
+| `rosa-seaplane-e2e-run`           | `rosa-seaplane-ci` | Runs the selected suites against the environment                            |
 | `rosa-seaplane-teardown`          | `rosa-seaplane-ci` | Clones this repo, runs teardown                                             |
 
 The `rosa-seaplane-ci` image is built from `ci/Containerfile` and promoted to the CI registry on every merge to `main` of `openshift-online/rosa-seaplane`.
@@ -36,16 +37,7 @@ Managed in [Vault](https://vault.ci.openshift.org/ui/vault/secrets/kv/kv/list/se
 
 ## Override Mechanism
 
-The provision step deep-merges a YAML fragment into a target file in the rosa-seaplane repo before the ephemeral provider commits and pushes the CI branch. This is used to inject PR-built component images into Helm values files.
-
-The override is configured via env vars in the CI config:
-
-| Variable                           | Description                                                                                                                                                                             |
-| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ROSA_REGIONAL_COMPONENT_NAME`     | Component name for logging (e.g., `seaplane-api`).                                                                                                                                      |
-| `ROSA_REGIONAL_HELM_VALUES_FILE`   | Path to the target file in this repo (e.g., `argocd/config/regional-cluster/seaplane-api/values.yaml`).                                                                                 |
-| `ROSA_REGIONAL_HELM_OVERRIDE_YAML` | Inline YAML fragment to deep-merge into the target file. Use `IMAGE_REPO` and `IMAGE_TAG` as placeholders — they are replaced with the actual image reference from the image-push step. |
-| `ROSA_REGIONAL_QUAY_DEST_REPO`     | Public quay.io repository for the CI-built image.                                                                                                                                       |
+`rosa-seaplane-provision` deep-merges `ROSA_REGIONAL_COMPONENTS` into the rosa-seaplane checkout before the ephemeral provider commits and pushes the CI branch. Each entry names a CI image, the Quay repository it was pushed to, the file to patch, and the YAML fragment to merge. `IMAGE_REPO` and `IMAGE_TAG` in that fragment are replaced with the image-push result (`quay.io/rrp-dev-ci/<component>:ci-<PR>-<BUILD_ID>`).
 
 The deep merge works as follows:
 
@@ -55,47 +47,37 @@ The deep merge works as follows:
 
 ### Image override example
 
-For a values file with this structure:
-
 ```yaml
-seaplane-api:
-  app:
-    image:
-      repository: quay.io/rrp/platform-api
-      tag: latest
+ROSA_REGIONAL_COMPONENTS: |
+  - image: CI_IMAGE_1
+    repo: quay.io/rrp-dev-ci/seaplane-operator
+    target: argocd/config/regional-cluster/seaplane-operator/values.yaml
+    override:
+      seaplane-operator:
+        image:
+          repository: IMAGE_REPO
+          tag: IMAGE_TAG
 ```
 
-The inline override YAML would be:
+`image:` must be `CI_IMAGE_1` … `CI_IMAGE_8`, mapped to a pipeline image under `steps.dependencies`. For charts that split registry and repository, a legacy full `IMAGE_REPO` (such as `quay.io/rrp-dev-ci/platform-api`) is split by the chart helper. A short repository name with an empty registry uses the SSM-selected ECR registry.
 
-```yaml
-ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-  seaplane-api:
-    app:
-      image:
-        repository: IMAGE_REPO
-        tag: IMAGE_TAG
-```
+### Vendored helm chart override
 
-`IMAGE_REPO` and `IMAGE_TAG` are replaced at runtime with the actual image pushed by the image-push step.
-For image charts using separate registry and repository values, a legacy full
-`IMAGE_REPO` (such as `quay.io/rrp-dev-ci/platform-api`) is split into those
-fields by the chart helper. A short repository name with an empty registry uses
-the SSM-selected ECR registry. This keeps current pre-merge Quay overrides
-working while allowing CI jobs to migrate to explicit fields independently.
+Wrapper charts deploy a vendored `charts/<name>-<version>.tgz`. The git commit that produced it is pinned in `Chart.sources.yaml`, and `Chart.sources.sha256` is the checksum of that archive. Changing the image tag does not change the archive, so a PR that edits the chart still deploys the pinned copy.
 
-### Chart version override example
+When an image override's `target` sits in a wrapper chart (the directory that contains `Chart.sources.yaml`) and a source `repository` is the component repo under test, provision refreshes that chart from the PR head (`PULL_PULL_SHA`) before render:
 
-For overriding a Helm chart dependency version in `Chart.yaml`:
+1. Sets the source `revision` to that commit.
+2. If the PR chart's `version` changed, updates the wrapper dependency to match.
+3. Rebuilds the `.tgz` and rewrites `Chart.sources.sha256`.
 
-```yaml
-ROSA_REGIONAL_HELM_VALUES_FILE: argocd/config/shared/karpenter/Chart.yaml
-ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-  dependencies:
-    - name: karpenter
-      version: 1.15.1
-```
+No extra job keys are required. The `rosa-seaplane-api` on-demand job overrides both the platform-api and seaplane-operator images, so both vendored charts are rebuilt from that PR and deployed together with the PR images.
 
-The `name: karpenter` entry is matched against the existing dependencies list, and only the `version` field is updated. No placeholders needed since this isn't an image override.
+`targetRevision` / `PR_SOURCE_SHA` does not rebuild a vendored archive. Leave it unset for charts that use `Chart.sources.yaml`.
+
+An OCI source (`repository: oci://...`) uses the same trigger. Provision points the ref at `oci://<IMAGE_REPO>` with tag `IMAGE_TAG` — the PR-built chart published next to the component image — and updates the matching `Chart.yaml` / `Chart.lock` dependency. The previous vendored `.tgz` is removed so Helm pulls that OCI ref.
+
+A local provision can pass the same identity explicitly with `COMPONENT_PR_REPOSITORY` (`owner/name` or a GitHub URL) and `COMPONENT_PR_SHA` (full commit SHA). Without a full SHA, pinned charts are left as they are.
 
 ## OCP release image selection
 
@@ -129,24 +111,30 @@ images:
 tests:
   # ... existing tests ...
   - always_run: false
-    as: rosa-seaplane-compatibility-e2e
+    as: on-demand-e2e
     steps:
       dependencies:
-        CI_COMPONENT_IMAGE: <pipeline-image-name>
+        CI_IMAGE_1: <pipeline-image-name>
       env:
-        ROSA_REGIONAL_COMPONENT_NAME: "<component-name>"
-        ROSA_REGIONAL_HELM_OVERRIDE_YAML: |
-          <yaml-fragment-with-IMAGE_REPO-and-IMAGE_TAG-placeholders>
-        ROSA_REGIONAL_HELM_VALUES_FILE: "argocd/config/regional-cluster/<component-name>/values.yaml"
-        ROSA_REGIONAL_QUAY_DEST_REPO: "quay.io/rrp-dev-ci/<component>"
+        ROSA_REGIONAL_COMPONENTS: |
+          - image: CI_IMAGE_1
+            repo: quay.io/rrp-dev-ci/<component>
+            target: argocd/config/regional-cluster/<component-name>/values.yaml
+            override:
+              <component-key>:
+                image:
+                  repository: IMAGE_REPO
+                  tag: IMAGE_TAG
       workflow: rosa-seaplane-ephemeral-e2e
 ```
 
 Where:
 
-- `<pipeline-image-name>` — the `to` field from your `images` section (used as the dependency name)
-- `<component-name>` — the component's directory name under `argocd/config/<regional|management>-cluster/` in this repo (e.g., `seaplane-api`)
-- `ROSA_REGIONAL_QUAY_DEST_REPO` — the public quay.io repo from step 1
+- `<pipeline-image-name>` — the `to` field from your `images` section
+- `<component-name>` — the wrapper chart directory under `argocd/config/<regional|management>-cluster/` (e.g., `seaplane-operator`)
+- `repo` — the public quay.io repository from step 1
+
+If that wrapper chart vendors its chart from this component repo, the `.tgz` and checksum are rebuilt from the PR as part of the same override. Do not add a separate chart-revision override.
 
 ### Step 3: Regenerate and submit
 
@@ -162,14 +150,14 @@ make checkconfig
 On any PR in the component repo:
 
 ```
-/test rosa-seaplane-compatibility-e2e
+/test on-demand-e2e
 ```
 
 ## Examples
 
 Consumers of the `rosa-seaplane-ephemeral-e2e` workflow, from simplest to most involved:
 
-- **Single-image Helm component** — one image deep-merged into an ArgoCD values file. The canonical example is [`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api), covered step by step in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
+- **Helm component** — the PR image is deep-merged into the ArgoCD values file, and a chart vendored from that repo is rebuilt from the PR. The canonical example is [`rosa-seaplane-api`](https://github.com/openshift-online/rosa-seaplane-api), covered in [the onboarding SOP above](#sop-onboarding-a-new-component-repository).
 - **Multi-image / Terraform component (ZOA)** — multiple images injected into a Terraform defaults file.
 - **HyperShift (pre-merge + nightly)** — two images, plus an OCP payload matrix across presubmit and periodic flows.
 

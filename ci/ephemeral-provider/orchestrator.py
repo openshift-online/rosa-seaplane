@@ -20,6 +20,7 @@ from aws import AWSCredentials
 from codebuild import BuildMonitor, BuildResult
 from codebuild_logs import download_codebuild_logs
 from codepipeline import PipelineMonitor
+from chart_override import refresh_component_charts
 from git import GitManager
 from yaml_utils import deep_merge, load_and_merge
 
@@ -642,6 +643,10 @@ class EphemeralEnvOrchestrator:
         YAML fragment. The fragment is deep-merged into the target file —
         dict keys are merged recursively, and list items are matched by 'name'
         field when present.
+
+        When the override lands in a wrapper chart vendored from the component
+        PR, the chart archive (or OCI ref) is refreshed from that PR before
+        the ephemeral branch is rendered and pushed.
         """
         if not self.provision_overrides:
             return
@@ -649,8 +654,8 @@ class EphemeralEnvOrchestrator:
         log.info("")
         log.info("Applying %d provision override(s):", len(self.provision_overrides))
 
+        root = git.work_dir.resolve()
         for target_path, override_file in self.provision_overrides:
-            root = git.work_dir.resolve()
             target = (root / target_path).resolve()
             if not target.is_relative_to(root):
                 raise ValueError(
@@ -664,6 +669,8 @@ class EphemeralEnvOrchestrator:
 
             log.info("  %s <- %s", target_path, override_file)
             load_and_merge(target, override_file)
+
+        refresh_component_charts(root, self.provision_overrides, os.environ)
 
     def _bootstrap_provisioner(self, git: GitManager):
         """Bootstrap the provisioner (terraform + provision-cluster-resources.sh creates RC/MC resources).
