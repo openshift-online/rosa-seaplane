@@ -507,7 +507,7 @@ class EphemeralEnvOrchestrator:
         This collects the RC must-gather (pod logs, ArgoCD apps, DB/DynamoDB
         state) via the log-collector ECS task so there is something to inspect.
 
-        Mirrors the e2e failure hook in ci/e2e-tests.sh: the dump is left in S3
+        Like ci/e2e-hooks/after-suites.sh, this leaves the dump in S3
         (S3_ONLY=true) rather than published to public Prow artifacts, because it
         may contain sensitive data that cannot be reliably redacted. The S3
         retrieval command is printed to the logs by dump-env.sh.

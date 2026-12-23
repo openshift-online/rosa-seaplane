@@ -96,4 +96,4 @@ Open the job’s [Prow history](#nightly-coverage) to follow the run. For API ac
 
 ## Running locally
 
-Use `make ephemeral-e2e`, `make int-e2e`, or `make stage-e2e` for a local run. These targets use the [local test script](e2e-tests.sh). Set `E2E_REF` to choose a `rosa-seaplane-api` branch or tag. See [Run E2E Tests](../docs/development-environment.md#run-e2e-tests) for examples.
+Run `make ephemeral-e2e`, `make int-e2e`, or `make stage-e2e` against an existing environment. At the start of each run, the [local launcher](../scripts/dev/run-ci-e2e.sh) resolves the latest commit on `openshift/release` main and uses it for both Prow steps and their defaults. See [Run E2E Tests](../docs/development-environment.md#run-e2e-tests) for suite selection, source overrides, and artifacts.

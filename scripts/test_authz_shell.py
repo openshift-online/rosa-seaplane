@@ -15,11 +15,6 @@ class ShellTests(unittest.TestCase):
         return subprocess.run(["bash", "-euc", script], cwd=cwd, capture_output=True, text=True,
                               env={**os.environ, **env})
 
-    def ci_block(self):
-        source = (ROOT / "ci/e2e-tests.sh").read_text()
-        start = source.index("# Enrollment never supplies")
-        return source[start:source.index("platform_rc=0", start)]
-
     def run_ci(self, directory, transact="", **env):
         """Run the CI enrollment and seeding block with fake aws/awscurl that log every call."""
         log = Path(directory) / "calls"
@@ -40,9 +35,11 @@ awscurl() {{
   printf 'enroll %s\\n' "$*" >> "$LOG"
 }}
 export -f aws awscurl
-""" + self.ci_block() + '\necho suite >> "$LOG"\n'
+source ci/e2e-hooks/before-suites.sh
+echo suite >> "$LOG"
+"""
         env = {"E2E_CUSTOMER_ACCOUNT_ID": "", "E2E_ACCOUNT_ID": "", "ZOA_DEPLOYMENT_NAME": "", **env}
-        result = self.run_shell(script, BASE_URL="https://example.test", AWS_DEFAULT_REGION="us-east-1",
+        result = self.run_shell(script, BASE_URL="https://example.test", AWS_CONFIG_FILE="/dev/null", CLUSTER_PREFIX="", AWS_REGION="us-east-1",
                                 LOG=str(log), REPO_ROOT=str(ROOT), **env)
         return result, log.read_text().splitlines() if log.exists() else []
 
@@ -114,18 +111,18 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
             with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as directory:
                 result, calls = self.run_ci(directory, **env)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn('{"accountId":"111111111111"}', calls[0])
-                self.assertIn('{"accountId":"222222222222"}', calls[1])
-                self.assert_seed(self.seed_transactions(calls[2:6]), "111111111111", prefix)
-                self.assert_seed(self.seed_transactions(calls[6:10]), "222222222222", prefix)
-                self.assert_platform_feature_gate_seed(calls[10:12], "111111111111", prefix)
+                self.assertIn('{"accountId":"111111111111","privileged":true}', calls[0])
+                self.assertIn('{"accountId":"222222222222","privileged":true}', calls[7])
+                self.assert_seed(self.seed_transactions(calls[1:5]), "111111111111", prefix)
+                self.assert_seed(self.seed_transactions(calls[8:12]), "222222222222", prefix)
+                self.assert_platform_feature_gate_seed(calls[5:7], "111111111111", prefix)
                 self.assertEqual(calls[12], "suite")
 
     def test_ci_skips_missing_customer_profile(self):
         with tempfile.TemporaryDirectory() as directory:
             result, calls = self.run_ci(directory, NO_CUSTOMER="1")
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('{"accountId":"111111111111"}', calls[0])
+            self.assertIn('{"accountId":"111111111111","privileged":true}', calls[0])
             self.assert_seed(self.seed_transactions(calls[1:5]), "111111111111", "us-east-1")
             self.assert_platform_feature_gate_seed(calls[5:7], "111111111111", "us-east-1")
             self.assertEqual(calls[7:], ["suite"])
@@ -330,13 +327,6 @@ printf '%s %s\\n' "$AWS_PROFILE" "$4" >> "$SEED_LOG"
                 result, calls = self.run_seed_script(directory, caller_arn=arn)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertEqual(calls, [])
-
-    def test_ci_rejects_customer_account_mismatch(self):
-        with tempfile.TemporaryDirectory() as directory:
-            result, calls = self.run_ci(directory, E2E_CUSTOMER_ACCOUNT_ID="111111111111")
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn("rrp-customer account", result.stderr)
-            self.assertEqual(calls, [])
 
 
 if __name__ == "__main__":

@@ -296,14 +296,14 @@ The key question is: **did anything change between the last passing and current 
 ```
 # Map failure to relevant source paths:
 # Provision failure → terraform/, scripts/buildspec/, ci/ephemeral-provider/
-# E2E test failure → ci/e2e-tests.sh
+# E2E test failure → ci/e2e-hooks/ and ci/e2e/<suite>/run in the suite repo
 # ArgoCD sync failure → argocd/
 # Seaplane operator failure → argocd/config/regional-cluster/seaplane*
 # kube-applier failure → argocd/config/management-cluster/kube-applier*
 # Platform API failure → (check rosa-seaplane-api repo)
 ```
 
-**Cross-repo:** the git commands above cover `rosa-seaplane` only. For API/seaplane-operator failures, also check recent `rosa-seaplane-api` commits via `gh api`. Only check `rosa-seaplane-cli` if e2e tests invoke CLI commands.
+**Cross-repo:** the git commands above cover `rosa-seaplane` only. For API/seaplane-operator failures, also check recent `rosa-seaplane-api` commits via `gh api`. For ROSA CLI suite failures, check the tested revision of `openshift/rosa`.
 
 If a commit strongly correlates with the failure, this is strong evidence for a Genuine classification even on first occurrence.
 
@@ -315,7 +315,7 @@ Use `git show <commit>:<path>` (or Read for nightly/main) to understand the fail
 | ----------------------------------------- | --------------------------------------------- |
 | `ci/check-docs.sh`                        | Checks markdown formatting with Prettier      |
 | `ci/ephemeral-provider/main.py`           | Orchestrates ephemeral provision and teardown |
-| `ci/e2e-tests.sh`                         | Runs the e2e test suite                       |
+| `ci/e2e-hooks/`                           | Shared suite setup and failure log collection |
 | `ci/ephemeral-provider/orchestrator.py`   | Ephemeral environment lifecycle               |
 | `ci/ephemeral-provider/codepipeline.py`   | CodePipeline execution management             |
 | `ci/ephemeral-provider/codebuild_logs.py` | CodeBuild log collection                      |

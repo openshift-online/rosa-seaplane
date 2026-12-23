@@ -385,49 +385,41 @@ Prerequisites: `aws`, `fzf`, and `lsof` must be in `PATH`.
 
 ## Run E2E Tests
 
-Run the end-to-end test suite against one of your development environments:
+Use the environment’s Make target to run the Prow suites against an existing deployment:
 
 ```bash
-# Interactive — fzf picker for environment selection
-make ephemeral-e2e
-
-# Explicit
-make ephemeral-e2e ID=6bd2d3d7
+make ephemeral-e2e ID=6bd2d3d7  # omit ID for the interactive picker
+make int-e2e
+make stage-e2e
 ```
 
-By default, tests are cloned from the `main` branch of `rosa-seaplane-api`. Use `E2E_REF` and `E2E_REPO` to run against a different branch or fork:
+The local CI container runs the same `rosa-seaplane-e2e-env` and `rosa-seaplane-e2e-run` commands as Prow. Integration tracks main and stage follows the promoted commit. For an ephemeral environment the launcher uses the regional pipeline’s deployed commit and the endpoints recorded at provision time. Integration and stage use the configured platform API URL (`API_URL` overrides it) and read the monitoring and ZOA endpoints from Terraform state. The runner executes hooks and suites from the selected deployment or fork with the local RC, MC, and customer profiles.
+
+By default the runner executes `api zoa rosa-cli monitoring lifecycle` in parallel. The lifecycle and ROSA CLI suites create real resources in the selected environment. Use `E2E_SUITES` to select which ones run:
 
 ```bash
-# Run tests from a feature branch
-make ephemeral-e2e ID=6bd2d3d7 E2E_REF=my-feature-branch
-
-# Run tests from a fork
-make ephemeral-e2e ID=6bd2d3d7 E2E_REPO=https://github.com/my-fork/rosa-seaplane-api.git E2E_REF=my-feature-branch
+make ephemeral-e2e ID=6bd2d3d7 E2E_SUITES="api monitoring"
+make ephemeral-e2e ID=6bd2d3d7 E2E_SUITES=zoa
+make ephemeral-e2e ID=6bd2d3d7 E2E_SUITES=zoa E2E_SUITE_ENV=ZOA_E2E_TARGET=test-e2e-smoke
 ```
 
-To keep the cluster and infrastructure alive after a test run (useful for debugging failures), set `E2E_SKIP_CLEANUP`:
+The ZOA suite tests the deployed Lambdas. See the [ZOA suite guide](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/e2e-testing.md) for coverage.
+
+To run suite code from a fork, set `E2E_SRC_<repo key>=<git URL>@<branch or commit>` inside `E2E_SUITE_ENV`. Use the key from the [suite repo registry](../ci/e2e-hooks/suite-repos.yaml). For example, `zoa` selects the ZOA repo and `api` selects the repo that owns the API, monitoring, and lifecycle suites. The override selects test code for the existing deployment.
 
 ```bash
-make ephemeral-e2e ID=6bd2d3d7 E2E_SKIP_CLEANUP=1
+make int-e2e E2E_SUITES=api \
+  E2E_SUITE_ENV='E2E_SRC_api=https://github.com/my-fork/rosa-seaplane-api.git@my-branch'
+
+make stage-e2e E2E_SUITES=zoa \
+  E2E_SUITE_ENV='E2E_SRC_zoa=https://github.com/my-fork/rosa-seaplane-zoa.git@my-branch'
 ```
 
-This skips both the cleanup-labeled ginkgo specs and the `DeferCleanup` safety net, so the HCP cluster, VPC, IAM, and OIDC resources survive for investigation. Remember to tear them down manually afterwards with `make ephemeral-teardown` or by re-running without the flag.
+`E2E_REPO` and `E2E_REF` are shortcuts for overriding the API suite repo.
 
-### ZOA testing
+On ephemeral runs the before-suites hook opens an SSM tunnel to regional Alertmanager and checks its health. Look for `ALERTMANAGER_FORWARD_OK` in the runner output. The suites reach the tunnel at `http://127.0.0.1:9093` inside the container, and the after-suites hook closes it. Integration and stage skip automatic forwarding. To enable silence assertions there, supply a container-reachable URL through `E2E_SUITE_ENV='E2E_ALERTMANAGER_URL=...'`.
 
-ZOA automated tests live in [`rosa-seaplane-zoa`](https://github.com/openshift-online/rosa-seaplane-zoa); this repo clones and runs them — it does not duplicate test logic. For laptop operator workflows, see [ZOA](#zoa).
-
-- **`make ephemeral-e2e`** — runs platform e2e plus required ZOA **smoke** unless `E2E_SKIP_ZOA=true`. `ci/e2e-tests.sh` fails if neither RC nor MC Lambda URL resolves; the local Make wrapper requires both URLs before starting tests, including when ZOA is skipped.
-- **`make ephemeral-zoa-e2e`** / **`make ephemeral-zoa-e2e-smoke`** — ZOA **full** or **smoke** only; same clone-by-ref pattern as API e2e (`ZOA_REF` / `ZOA_REPO`).
-
-```bash
-make ephemeral-zoa-e2e ID=6bd2d3d7
-make ephemeral-zoa-e2e ID=6bd2d3d7 ZOA_REF=my-branch ZOA_REPO=https://github.com/my-fork/rosa-seaplane-zoa.git
-make ephemeral-zoa-e2e-smoke ID=6bd2d3d7
-make ephemeral-zoa-e2e-smoke ID=6bd2d3d7 ZOA_REF=my-branch ZOA_REPO=https://github.com/my-fork/rosa-seaplane-zoa.git
-```
-
-These targets exercise the Lambdas already deployed in the environment; they do not rebuild or redeploy ZOA images. Test suite details: [`rosa-seaplane-zoa/docs/e2e-testing.md`](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/e2e-testing.md).
+`E2E_SUITE_ENV` accepts one `KEY=VALUE` per line. `E2E_SUITE_TIMEOUT` defaults to `1h` per suite. The wrapper prints a fresh artifact directory for each run under `.ephemeral-artifacts/`. Set `ARTIFACT_DIR` to choose its parent. Each suite writes its own `suite.log` and test artifacts there. Locally generated AWS role credentials last one hour, including setup time.
 
 ## Dump Environment
 
@@ -451,7 +443,7 @@ make ephemeral-dump-env ID=6bd2d3d7
 
 Output is written to `/tmp/<eph-prefix>-logs-<timestamp>/`. The RC output includes a `db-state/` subdirectory with the database dump. In CI, data is automatically collected with `S3_ONLY=true` — results are left in S3 (to avoid publishing sensitive data) and the S3 URIs are printed for manual retrieval — in two cases:
 
-- **e2e test failure** (`ci/e2e-tests.sh`) — dumps the RC and all MCs.
+- **e2e test failure** (`ci/e2e-hooks/after-suites.sh`) — dumps the RC and all MCs.
 - **provision failure** (`ci/ephemeral-provider`) — dumps the RC only, so an in-cluster failure (e.g. platform-api never becoming ready) can be diagnosed when the pipeline logs alone are not enough.
 
 > ⚠️ _Bastion must be enabled in your environment config (`enable_bastion: true` in `defaults.yaml`). The default ephemeral preset already has it enabled._

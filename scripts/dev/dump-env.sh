@@ -4,7 +4,7 @@
 # desire documents from the RC, all via the log-collector ECS Fargate task.
 #
 # This script is the single implementation used by both the local dev CLI
-# (ephemeral-env.sh, int-env.sh) and CI (ci/e2e-tests.sh).
+# (ephemeral-env.sh, int-env.sh) and CI (ci/e2e-hooks/after-suites.sh).
 #
 # Callers set CLUSTER_PREFIX to control cluster name resolution:
 #   - Ephemeral: CLUSTER_PREFIX="eph-a1b2c3-" → eph-a1b2c3-regional, eph-a1b2c3-mc01
