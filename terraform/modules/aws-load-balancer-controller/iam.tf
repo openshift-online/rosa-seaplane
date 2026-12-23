@@ -236,7 +236,7 @@ resource "aws_iam_role_policy" "aws_lbc" {
         ]
         Condition = {
           StringEquals = {
-            "elasticloadbalancing:CreateAction"    = [
+            "elasticloadbalancing:CreateAction" = [
               "CreateTargetGroup",
               "CreateLoadBalancer"
             ]

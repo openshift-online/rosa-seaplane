@@ -1062,9 +1062,9 @@ module "cloudwatch_exporter" {
 # =============================================================================
 
 module "aws_load_balancer_controller" {
-  count             = var.enable_regional_platform ? 1 : 0
-  source            = "../../modules/aws-load-balancer-controller"
-  cluster_name      = module.regional_cluster[0].cluster_name
+  count        = var.enable_regional_platform ? 1 : 0
+  source       = "../../modules/aws-load-balancer-controller"
+  cluster_name = module.regional_cluster[0].cluster_name
 
   # Only allow target registration for groups referenced by Regional Cluster TGBs.
   target_group_arns = concat(
