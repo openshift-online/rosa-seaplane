@@ -35,7 +35,7 @@ $(LOCALBIN)/yq: | $(LOCALBIN)
 check-session-manager-plugin: ## Verify AWS session-manager-plugin is installed (SSM port-forward)
 	@PATH="/usr/local/sessionmanagerplugin/bin:$$PATH"; \
 	command -v session-manager-plugin >/dev/null 2>&1 || { \
-	  echo "❌ session-manager-plugin not found (required for bastion port-forward and silence e2e)."; \
+	  echo "❌ session-manager-plugin not found (required for bastion port-forward)."; \
 	  echo "   Install: https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"; \
 	  exit 1; \
 	}
@@ -303,14 +303,8 @@ ephemeral-port-forward-mc-all: check-session-manager-plugin ## Port-forward all 
 ephemeral-sre-ui: check-session-manager-plugin ## Tunnel SRE UI tools (Grafana, ArgoCD, Prometheus, Thanos, Loki) through the internal ALB via bastion
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh sre-ui
 
-ephemeral-e2e: check-session-manager-plugin ## Run e2e tests against an ephemeral env
-	@ID="$(ID)" E2E_REF="$(or $(E2E_REF),main)" E2E_REPO="$(E2E_REPO)" ./scripts/dev/ephemeral-env.sh e2e
-
-ephemeral-zoa-e2e: ## Run zoa's deep e2e suite against an ephemeral env (ZOA_REF/ZOA_REPO to target a branch/fork)
-	@ID="$(ID)" ZOA_REF="$(or $(ZOA_REF),main)" ZOA_REPO="$(ZOA_REPO)" GINKGO_FLAGS="$(GINKGO_FLAGS)" ZOA_MAKE_TARGET=test-e2e ./scripts/dev/ephemeral-env.sh zoa-e2e
-
-ephemeral-zoa-e2e-smoke: ## Run zoa's smoke e2e suite (fast ~2min) against an ephemeral env
-	@ID="$(ID)" ZOA_REF="$(or $(ZOA_REF),main)" ZOA_REPO="$(ZOA_REPO)" GINKGO_FLAGS="$(GINKGO_FLAGS)" ZOA_MAKE_TARGET=test-e2e-smoke ./scripts/dev/ephemeral-env.sh zoa-e2e
+ephemeral-e2e: ## Run e2e tests against an ephemeral env
+	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh e2e
 
 ephemeral-dump-env: ## Dump EKS must-gather and DB state from an ephemeral env (CLUSTER=rc|mc)
 	@ID="$(ID)" ./scripts/dev/ephemeral-env.sh dump-env $(CLUSTER)
@@ -363,8 +357,8 @@ int-port-forward-rc-all: check-session-manager-plugin ## Port-forward all RC ser
 int-port-forward-mc-all: check-session-manager-plugin ## Port-forward all MC services in int env
 	@./scripts/dev/int-env.sh port-forward --cluster-type management --all
 
-int-e2e: check-session-manager-plugin ## Run e2e tests against int env
-	@E2E_REF="$(or $(E2E_REF),main)" E2E_REPO="$(E2E_REPO)" ./scripts/dev/int-env.sh e2e
+int-e2e: ## Run e2e tests against int env
+	@./scripts/dev/int-env.sh e2e
 
 int-dump-env: ## Dump EKS must-gather and DB state from int env (CLUSTER=rc|mc)
 	@./scripts/dev/int-env.sh dump-env $(CLUSTER)
@@ -402,8 +396,8 @@ stage-port-forward-rc-all: check-session-manager-plugin ## Port-forward all RC s
 stage-port-forward-mc-all: check-session-manager-plugin ## Port-forward all MC services in stage env
 	@./scripts/dev/stage-env.sh port-forward --cluster-type management --all
 
-stage-e2e: check-session-manager-plugin ## Run e2e tests against stage env
-	@E2E_REF="$(or $(E2E_REF),main)" E2E_REPO="$(E2E_REPO)" ./scripts/dev/stage-env.sh e2e
+stage-e2e: ## Run e2e tests against stage env
+	@./scripts/dev/stage-env.sh e2e
 
 stage-dump-env: ## Dump EKS must-gather and DB state from stage env (CLUSTER=rc|mc)
 	@./scripts/dev/stage-env.sh dump-env $(CLUSTER)

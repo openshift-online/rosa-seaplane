@@ -50,7 +50,6 @@ usage() {
     echo "  port-forward    Forward ports through RC/MC bastion in an ephemeral env"
     echo "  sre-ui          Tunnel SRE UI tools through the internal ALB via bastion"
     echo "  e2e             Run e2e tests against an ephemeral env"
-    echo "  zoa-e2e         Run rosa-seaplane-zoa's deep e2e suite against an ephemeral env"
     echo "  dump-env        Dump EKS must-gather and DB state from RC/MC in an ephemeral env"
     echo "  hc <action>     HostedCluster on a CONFIG=MC_ONLY env (create|delete|conformance)"
 }
@@ -125,6 +124,7 @@ record_ready_environment() {
     [[ -z "$zoa_rc_api_url" ]] || fields+=("ZOA_RC_API_URL=$zoa_rc_api_url")
     [[ -z "$zoa_mc_api_url" ]] || fields+=("ZOA_MC_API_URL=$zoa_mc_api_url")
     [[ -z "$zoa_deployment_name" ]] || fields+=("ZOA_DEPLOYMENT_NAME=$zoa_deployment_name")
+    [[ -z "${9:-}" ]] || fields+=("RC_CLUSTER_NAME=$9")
     fields+=("EPH_BRANCH=$eph_branch")
 
     if ! update_fields "$id" "${fields[@]}"; then
@@ -520,8 +520,9 @@ cmd_provision() {
 
     # Record results
     if [[ $rc -eq 0 ]]; then
-        local api_url="" region=""
+        local api_url="" region="" rc_cluster=""
         if [[ -f "$tmpdir/tf-outputs.json" ]] && command -v jq >/dev/null 2>&1; then
+            rc_cluster=$(jq -r '.cluster_name.value // empty' "$tmpdir/tf-outputs.json")
             api_url=$(jq -r '.api_gateway_invoke_url.value // empty' "$tmpdir/tf-outputs.json" 2>/dev/null || true)
         fi
         if [[ -f "$tmpdir/region" ]]; then
@@ -545,7 +546,7 @@ cmd_provision() {
         record_ready_environment \
             "$ID" "$region" "$api_url" "$rhobs_api_url" \
             "$zoa_rc_api_url" "$zoa_mc_api_url" "$zoa_deployment_name" \
-            "$(derive_eph_branch "$ID" "$branch")"
+            "$(derive_eph_branch "$ID" "$branch")" "$rc_cluster"
 
         echo ""
         echo "Environment recorded in $ENVS_FILE."
@@ -655,8 +656,9 @@ cmd_provision_resume() {
     echo "Total provisioning-resume command duration: $((command_elapsed / 60))m $((command_elapsed % 60))s"
 
     if [[ $rc -eq 0 ]]; then
-        local api_url="" region=""
+        local api_url="" region="" rc_cluster=""
         if [[ -f "$tmpdir/tf-outputs.json" ]] && command -v jq >/dev/null 2>&1; then
+            rc_cluster=$(jq -r '.cluster_name.value // empty' "$tmpdir/tf-outputs.json")
             api_url=$(jq -r '.api_gateway_invoke_url.value // empty' "$tmpdir/tf-outputs.json" 2>/dev/null || true)
         fi
         if [[ -f "$tmpdir/region" ]]; then
@@ -678,7 +680,7 @@ cmd_provision_resume() {
         fi
         record_ready_environment \
             "$BUILD_ID" "$region" "$api_url" "$rhobs_api_url" \
-            "$zoa_rc_api_url" "$zoa_mc_api_url" "$zoa_deployment_name" "$eph_branch"
+            "$zoa_rc_api_url" "$zoa_mc_api_url" "$zoa_deployment_name" "$eph_branch" "$rc_cluster"
         echo "Environment $BUILD_ID provisioning resumed successfully."
     else
         update_state "$BUILD_ID" "provisioning-failed"
@@ -1457,134 +1459,58 @@ cmd_bastion_port_forward() {
 }
 
 cmd_e2e() {
-    local e2e_ref="${E2E_REF:-main}"
-    local e2e_repo="${E2E_REPO:-https://github.com/openshift-online/rosa-seaplane-api.git}"
-
-    # Select environment (ready only)
-    select_env "STATE=ready" \
-        "Select environment for e2e tests:" \
-        "No ready environments found."
-
-    local api_url region zoa_rc_api_url zoa_mc_api_url zoa_deployment_name
-    api_url=$(get_field "$ENV_LINE" API_URL)
+    select_env "STATE=ready" "Select environment for e2e tests:" "No ready environments found."
+    local region
     region=$(get_field "$ENV_LINE" REGION)
-    zoa_rc_api_url=$(get_field "$ENV_LINE" ZOA_RC_API_URL)
-    zoa_mc_api_url=$(get_field "$ENV_LINE" ZOA_MC_API_URL)
-    zoa_deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
-    [[ -n "$api_url" ]] \
-        || die "No API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$zoa_rc_api_url" ]] \
-        || die "No ZOA_RC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$zoa_mc_api_url" ]] \
-        || die "No ZOA_MC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-
-    # Fetch credentials and write container config
-    setup_aws_config
-    write_eph_container_config
-
-    local rhobs_api_url
-    rhobs_api_url=$(get_field "$ENV_LINE" RHOBS_API_URL)
-    [[ -n "$rhobs_api_url" ]] \
-        || die "No RHOBS_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$zoa_deployment_name" ]] \
-        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
-
-    # Run tests
-    echo "Running e2e tests..."
-    echo "  ID:             $BUILD_ID"
-    echo "  API_URL:        $api_url"
-    echo "  RHOBS_API_URL:  $rhobs_api_url"
-    echo "  ZOA_RC_API_URL: $zoa_rc_api_url"
-    echo "  ZOA_MC_API_URL: $zoa_mc_api_url"
-    echo "  ZOA_DEPLOYMENT_NAME: $zoa_deployment_name"
-    echo "  REGION:         $region"
-    echo "  E2E_REF:        $e2e_ref"
-    echo "  E2E_REPO:       $e2e_repo"
-
-    $CONTAINER_ENGINE run --rm \
-        $_CONTAINER_AWS_FLAGS \
-        -v "${REPO_ROOT}:/workspace:ro,z" \
-        -w /workspace \
-        -e "CLUSTER_PREFIX=eph-${BUILD_ID}-" \
-        -e "BUILD_ID=$BUILD_ID" \
-        -e "BASE_URL=$api_url" \
-        -e "RHOBS_API_URL=$rhobs_api_url" \
-        -e "ZOA_RC_API_URL=$zoa_rc_api_url" \
-        -e "ZOA_MC_API_URL=$zoa_mc_api_url" \
-        -e "ZOA_DEPLOYMENT_NAME=$zoa_deployment_name" \
-        -e "AWS_DEFAULT_REGION=$region" \
-        -e "AWS_REGION=$region" \
-        -e "E2E_REF=$e2e_ref" \
-        -e "E2E_REPO=$e2e_repo" \
-        -e "CLI_REF=${CLI_REF:-main}" \
-        -e "CLI_REPO=${CLI_REPO:-}" \
-        -e "ROSA_REPO_URL=${ROSA_REPO_URL:-}" \
-        -e "ROSA_REPO_BRANCH=${ROSA_REPO_BRANCH:-}" \
-        -e "ROSA_LABEL_FILTER=${ROSA_LABEL_FILTER:-}" \
-        -e "ROSA_TEST_PROFILE=${ROSA_TEST_PROFILE:-}" \
-        -e "E2E_SKIP_CLEANUP=${E2E_SKIP_CLEANUP:-}" \
-        -e "E2E_SKIP_PLATFORM_API=${E2E_SKIP_PLATFORM_API:-}" \
-        -e "E2E_SKIP_HCP=${E2E_SKIP_HCP:-}" \
-        -e "E2E_SKIP_MONITORING=${E2E_SKIP_MONITORING:-}" \
-        -e "E2E_SKIP_ROSA_CLI=${E2E_SKIP_ROSA_CLI:-}" \
-        -e "E2E_SKIP_ZOA=${E2E_SKIP_ZOA:-}" \
-        "$CI_IMAGE" \
-        bash ci/e2e-tests.sh
-}
-
-# Runs rosa-seaplane-zoa e2e tests against an already-provisioned ephemeral
-# env's ZOA Lambda URLs. Clones ZOA_REPO@ZOA_REF inside the container and runs
-# `make $ZOA_MAKE_TARGET` (default: test-e2e; set to test-e2e-smoke for smoke).
-# Same clone-by-ref pattern cmd_e2e uses for rosa-seaplane-api. To test a
-# branch/fork, push it and set ZOA_REF/ZOA_REPO.
-cmd_zoa_e2e() {
-    local zoa_ref="${ZOA_REF:-main}"
-    local zoa_repo="${ZOA_REPO:-https://github.com/openshift-online/rosa-seaplane-zoa.git}"
-
-    select_env "STATE=ready" \
-        "Select environment for ZOA e2e tests:" \
-        "No ready environments found."
-
-    local zoa_rc_api_url zoa_mc_api_url region rhobs_api_url zoa_deployment_name
-    zoa_rc_api_url=$(get_field "$ENV_LINE" ZOA_RC_API_URL)
-    zoa_mc_api_url=$(get_field "$ENV_LINE" ZOA_MC_API_URL)
-    region=$(get_field "$ENV_LINE" REGION)
-    rhobs_api_url=$(get_field "$ENV_LINE" RHOBS_API_URL)
-    zoa_deployment_name=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)
-    [[ -n "$zoa_rc_api_url" ]] \
-        || die "No ZOA_RC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$zoa_mc_api_url" ]] \
-        || die "No ZOA_MC_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$rhobs_api_url" ]] \
-        || die "No RHOBS_API_URL found for ID $BUILD_ID. Was it captured during provision?"
-    [[ -n "$zoa_deployment_name" ]] \
-        || die "No ZOA_DEPLOYMENT_NAME found for ID $BUILD_ID. Was it captured during provision?"
+    [[ -n "$region" ]] || die "No REGION recorded for $BUILD_ID"
+    [[ -n "$(get_field "$ENV_LINE" API_URL)" ]] || die "Environment $BUILD_ID has no platform API"
 
     setup_aws_config
-    write_eph_container_config
+    # An existing environment may have been resynced since it was provisioned.
+    # Read the deployed RC revision and its source repo from CodePipeline.
+    local profile_prefix=rrp-ephemeral preset_args=()
+    if [[ -n "${RRP_AWS_PROFILES_PRESET:-}" ]]; then
+        local profiles
+        profiles=$(aws configure list-profiles)
+        if ! grep -Fxq rrp-ephemeral-central <<<"$profiles"; then
+            profile_prefix=rrp
+        fi
+        trap 'rm -f "${_CONTAINER_CONFIG:-}"' EXIT
+        preset_args=(--export-profiles)
+    fi
+    local rc_cluster pipeline execution execution_id pipeline_version PINNED_SHA repo
+    rc_cluster=$(get_field "$ENV_LINE" RC_CLUSTER_NAME)
+    pipeline="${rc_cluster:-eph-${BUILD_ID}-regional}-pipeline"
+    execution=$(aws codepipeline list-pipeline-executions --profile "${profile_prefix}-central" --region "$region" \
+        --pipeline-name "$pipeline" --output json \
+        --query "pipelineExecutionSummaries[?status=='Succeeded'] | [0]")
+    PINNED_SHA=$(jq -er '.sourceRevisions[0].revisionId' <<<"$execution") || {
+        echo "No successful current deployment for $pipeline" >&2
+        exit 1
+    }
+    execution_id=$(jq -er '.pipelineExecutionId' <<<"$execution")
+    pipeline_version=$(aws codepipeline get-pipeline-execution --profile "${profile_prefix}-central" --region "$region" \
+        --pipeline-name "$pipeline" --pipeline-execution-id "$execution_id" --query 'pipelineExecution.pipelineVersion' --output text)
+    repo=$(aws codepipeline get-pipeline --profile "${profile_prefix}-central" --region "$region" --name "$pipeline" --version "$pipeline_version" \
+        --query 'pipeline.stages[0].actions[0].configuration.FullRepositoryId' --output text)
+    [[ "$PINNED_SHA" =~ ^[0-9a-f]{40}$ && "$repo" =~ ^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$ ]] || {
+        echo "Invalid source revision or repository for $pipeline" >&2
+        exit 1
+    }
 
-    echo "Running zoa e2e suite..."
-    echo "  ID:             $BUILD_ID"
-    echo "  ZOA_RC_API_URL: $zoa_rc_api_url"
-    echo "  ZOA_MC_API_URL: $zoa_mc_api_url"
-    echo "  RHOBS_API_URL:  $rhobs_api_url"
-    echo "  ZOA_DEPLOYMENT_NAME: $zoa_deployment_name"
-    echo "  REGION:         $region"
-    echo "  ZOA_REF:        $zoa_ref"
-    echo "  ZOA_REPO:       $zoa_repo"
-
-    $CONTAINER_ENGINE run --rm \
-        $_CONTAINER_AWS_FLAGS \
-        -e "ZOA_DEPLOYMENT_NAME=$zoa_deployment_name" \
-        -e "ZOA_RC_API_URL=$zoa_rc_api_url" \
-        -e "ZOA_MC_API_URL=$zoa_mc_api_url" \
-        -e "RHOBS_API_URL=$rhobs_api_url" \
-        -e "AWS_DEFAULT_REGION=$region" \
-        -e "AWS_REGION=$region" \
-        -e "ZOA_MAKE_TARGET=${ZOA_MAKE_TARGET:-test-e2e}" \
-        -e "GINKGO_FLAGS=${GINKGO_FLAGS:-}" \
-        "$CI_IMAGE" \
-        bash -c 'git clone --depth 1 --branch "'"${zoa_ref}"'" "'"${zoa_repo}"'" /tmp/zoa-e2e && cd /tmp/zoa-e2e && make ${ZOA_MAKE_TARGET} GINKGO_FLAGS="${GINKGO_FLAGS:-}"'
+    # Only the host needs the central account to look up the deployment.
+    write_container_config ${preset_args[@]+"${preset_args[@]}"} \
+        "${profile_prefix}-rc rrp-rc $region" "${profile_prefix}-mc rrp-mc $region" \
+        "${profile_prefix}-customer rrp-customer $region"
+    local environment
+    environment=$(get_field "$ENV_LINE" CONFIG | tr 'A-Z_' 'a-z-')
+    run_ci_e2e "${environment:-ephemeral}" "$region" "eph-${BUILD_ID}-" \
+        -e "REPOSITORY_URL=https://github.com/${repo}.git" -e "PINNED_SHA=$PINNED_SHA" \
+        -e "BASE_URL=$(get_field "$ENV_LINE" API_URL)" \
+        -e "RHOBS_API_URL=$(get_field "$ENV_LINE" RHOBS_API_URL)" \
+        -e "ZOA_RC_API_URL=$(get_field "$ENV_LINE" ZOA_RC_API_URL)" \
+        -e "ZOA_MC_API_URL=$(get_field "$ENV_LINE" ZOA_MC_API_URL)" \
+        -e "ZOA_DEPLOYMENT_NAME=$(get_field "$ENV_LINE" ZOA_DEPLOYMENT_NAME)"
 }
 
 cmd_dump_env() {
@@ -1715,10 +1641,14 @@ case "${1:-help}" in
         preflight
         ensure_image
         ;;
-    shell|e2e|zoa-e2e|post-account|delete-account|hc)
+    shell|e2e|post-account|delete-account|hc)
         warn_container_engine_override
         preflight
-        ensure_image
+        if [[ "$1" == e2e ]]; then
+            ensure_image session-manager-plugin --version
+        else
+            ensure_image
+        fi
         ;;
     *)
         # Help and unknown commands retain the existing preflight behavior.
@@ -1742,7 +1672,6 @@ case "${1:-help}" in
     port-forward)   shift; cmd_bastion_port_forward "$@" ;;
     sre-ui)         cmd_sre_tunnel ;;
     e2e)            cmd_e2e ;;
-    zoa-e2e)        cmd_zoa_e2e ;;
     dump-env)       shift; cmd_dump_env "$@" ;;
     hc)             shift; cmd_hc "$@" ;;
     help|*)

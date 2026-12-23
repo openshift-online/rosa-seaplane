@@ -86,12 +86,13 @@ resolve_creds() {
     _CRED_ST=$(echo "$creds" | jq -r '.Credentials.SessionToken')
 }
 
-# Build the CI container image if not already present.
+# Rebuild a missing image or one that fails the caller's tool check.
 ensure_image() {
     [[ -n "$CONTAINER_ENGINE" ]] \
         || die "No container engine found. Install podman or docker."
 
-    if ! $CONTAINER_ENGINE image inspect "$CI_IMAGE" >/dev/null 2>&1; then
+    if ! $CONTAINER_ENGINE image inspect "$CI_IMAGE" >/dev/null 2>&1 ||
+        { [[ $# -gt 0 ]] && ! "$CONTAINER_ENGINE" run --rm --network=none "$CI_IMAGE" "$@" >/dev/null 2>&1; }; then
         echo "Building CI image..."
         local -a build_args=()
         [[ -n "${PROXY_CA_CERT:-}" ]] && build_args=("--build-arg" "PROXY_CA_CERT=${PROXY_CA_CERT}")
@@ -120,7 +121,7 @@ init_aws_config() {
     trap 'rm -rf "${_aws_config_dir:-}" "${_CONTAINER_CONFIG:-}"' EXIT
 }
 
-# Podman/Docker -e flags so in-container e2e (including ephemeral-zoa-e2e) use the
+# Podman/Docker -e flags so in-container e2e use the
 # same stable RoleSessionName as CI (source ci/setup-aws-profiles.sh).
 container_aws_role_session_name_flags() {
     local name="${AWS_CI_ROLE_SESSION_NAME:-seaplane-e2e}"
@@ -136,13 +137,23 @@ container_aws_role_session_name_flags() {
 #
 # Sets: _CONTAINER_CONFIG, _CONTAINER_AWS_FLAGS
 write_container_config() {
+    local preset=false
+    if [[ "$1" == --export-profiles ]]; then
+        preset=true
+        shift
+    fi
     _CONTAINER_CONFIG=$(mktemp)
     local first=true
 
     local spec host_profile container_profile region
     for spec in "$@"; do
         read -r host_profile container_profile region <<< "$spec"
-        resolve_creds "$host_profile"
+        if [[ "$preset" == true ]]; then
+            resolve_base_creds "$host_profile"
+            _CRED_AK="$_BASE_AK" _CRED_SK="$_BASE_SK" _CRED_ST="$_BASE_ST"
+        else
+            resolve_creds "$host_profile"
+        fi
 
         [[ "$first" == "true" ]] || echo "" >> "$_CONTAINER_CONFIG"
         first=false
@@ -157,6 +168,27 @@ EOF
     done
 
     _CONTAINER_AWS_FLAGS="-v ${_CONTAINER_CONFIG}:/tmp/aws-config:ro,z -e AWS_CONFIG_FILE=/tmp/aws-config -e AWS_SHARED_CREDENTIALS_FILE=/dev/null $(container_aws_role_session_name_flags)"
+}
+
+# Run the CI steps in the Linux test image with the selected environment's profiles.
+run_ci_e2e() {
+    local environment="$1" region="$2" prefix="$3"
+    shift 3
+    local parent="${ARTIFACT_DIR:-${REPO_ROOT}/.ephemeral-artifacts/${prefix%-}}"
+    mkdir -p "$parent"
+    local artifacts
+    artifacts=$(mktemp -d "$(cd "$parent" && pwd)/${environment}-e2e.XXXXXX") || return 1
+    echo "E2E artifacts: $artifacts"
+    "$CONTAINER_ENGINE" run --rm $_CONTAINER_AWS_FLAGS \
+        -v "${REPO_ROOT}/scripts/dev/run-ci-e2e.sh:/run-ci-e2e.sh:ro,z" \
+        -v "${artifacts}:/artifacts:z" -e ARTIFACT_DIR=/artifacts \
+        -e "E2E_ENVIRONMENT=$environment" -e "AWS_REGION=$region" -e "CLUSTER_PREFIX=$prefix" \
+        -e E2E_SUITES -e E2E_SUITE_ENV -e E2E_SUITE_TIMEOUT -e OCP_IMAGE \
+        -e E2E_REF -e E2E_REPO "$@" "$CI_IMAGE" bash /run-ci-e2e.sh || {
+        local status=$?
+        echo "E2E failed. Host artifact directory: $artifacts" >&2
+        return "$status"
+    }
 }
 
 # Core ECS bastion task launch and readiness logic.

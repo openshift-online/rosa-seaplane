@@ -541,31 +541,9 @@ cmd_port_forward() {
 }
 
 cmd_e2e() {
-    local e2e_ref="${E2E_REF:-main}"
-    local e2e_repo="${E2E_REPO:-https://github.com/openshift-online/rosa-seaplane-api.git}"
-
     setup_aws_config
     write_stage_container_config
-
-    local api_url="${API_URL:-$STAGE_API_URL}"
-
-    echo "Running e2e tests..."
-    echo "  API_URL:    $api_url"
-    echo "  REGION:     $STAGE_REGION"
-    echo "  E2E_REF:    $e2e_ref"
-    echo "  E2E_REPO:   $e2e_repo"
-
-    $CONTAINER_ENGINE run --rm \
-        $_CONTAINER_AWS_FLAGS \
-        -v "${REPO_ROOT}:/workspace:ro,z" \
-        -w /workspace \
-        -e "BASE_URL=$api_url" \
-        -e "AWS_DEFAULT_REGION=$STAGE_REGION" \
-        -e "AWS_REGION=$STAGE_REGION" \
-        -e "E2E_REF=$e2e_ref" \
-        -e "E2E_REPO=$e2e_repo" \
-        "$CI_IMAGE" \
-        bash ci/e2e-tests.sh
+    run_ci_e2e stage "$STAGE_REGION" "" -e "BASE_URL=${API_URL:-$STAGE_API_URL}"
 }
 
 cmd_dump_env() {

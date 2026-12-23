@@ -74,7 +74,7 @@ export E2E_ACCOUNT_ID
 
 # ZOA_DEPLOYMENT_NAME is the regional cluster's deployment name (ZOA was just
 # its first consumer), not ZOA-specific. Authz tables are <deployment_name>-authz-*.
-# TODO: rename to the more generic DEPLOYMENT_NAME (v1 ci/e2e-tests.sh,
+# TODO: rename to the more generic DEPLOYMENT_NAME (see
 # docs/platform-api-authorization.md, and scripts/dev/ephemeral-env.sh too).
 _authz_table_prefix="${ZOA_DEPLOYMENT_NAME:-${AWS_DEFAULT_REGION}}"
 
@@ -153,7 +153,7 @@ fi
 export _E2E_HOOKS_AM_STARTED=false
 if [[ "${E2E_SKIP_ALERTMANAGER_FORWARD:-}" != "true" ]]; then
   # Note: the -n check means standing environments (CLUSTER_PREFIX="") skip
-  # the tunnel — intentional, inherited from ci/e2e-tests.sh: standing envs
+  # the tunnel: standing envs
   # expose their own Alertmanager; only ephemeral (prefixed) envs need it.
   if [[ -z "${ALERTMANAGER_URL:-}" && -z "${E2E_ALERTMANAGER_URL:-}" && -n "${CLUSTER_PREFIX:-}" ]]; then
     echo "=== Alertmanager tunnel for silence e2e specs ==="
