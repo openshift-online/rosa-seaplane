@@ -657,6 +657,11 @@ module "zoa_lambda" {
 
   lambda_api_concurrency    = var.zoa_lambda_api_concurrency
   lambda_worker_concurrency = var.zoa_lambda_worker_concurrency
+
+  zoa_approval_directory_bucket   = var.zoa_approval_directory_bucket
+  zoa_approval_directory_key      = var.zoa_approval_directory_key
+  zoa_approval_directory_region   = var.zoa_approval_directory_region
+  zoa_approval_root_approver_uids = var.zoa_approval_root_approver_uids
 }
 
 # =============================================================================
@@ -701,6 +706,11 @@ module "zoa_access" {
   session_max_duration_hours   = var.zoa_boundary_session_max_duration_hours
 
   lambda_access_concurrency = var.zoa_lambda_access_concurrency
+
+  zoa_approval_directory_bucket   = var.zoa_approval_directory_bucket
+  zoa_approval_directory_key      = var.zoa_approval_directory_key
+  zoa_approval_directory_region   = var.zoa_approval_directory_region
+  zoa_approval_root_approver_uids = var.zoa_approval_root_approver_uids
 }
 
 # =============================================================================

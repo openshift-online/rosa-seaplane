@@ -480,7 +480,7 @@ resource "aws_lambda_function" "api" {
   }
 
   environment {
-    variables = merge(local.common_env, {
+    variables = merge(local.common_env, local.approval_directory_env, {
       HANDLER_MODE               = "api"
       EXECUTION_DEADLINE_SECONDS = tostring(var.lambda_api_timeout - 5)
     })

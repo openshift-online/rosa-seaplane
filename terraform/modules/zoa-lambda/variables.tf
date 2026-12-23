@@ -329,3 +329,39 @@ variable "claude_code_bedrock_primary_model" {
   default     = "us.anthropic.claude-sonnet-5"
 }
 
+# --- ZOA approval directory (pipeline central SSM; all four set together on apply) ---
+
+variable "zoa_approval_directory_bucket" {
+  description = "Central S3 bucket for the team approval directory JSON (/infra/zoa/approval-directory/bucket)."
+  type        = string
+  default     = ""
+
+  validation {
+    condition = var.zoa_approval_directory_bucket == "" || (
+      var.zoa_approval_directory_key != "" &&
+      var.zoa_approval_directory_region != "" &&
+      var.zoa_approval_root_approver_uids != ""
+    )
+    error_message = "When zoa_approval_directory_bucket is set, key, region, and root_approver_uids must also be set."
+  }
+}
+
+variable "zoa_approval_directory_key" {
+  description = "S3 object key for directory.json (/infra/zoa/approval-directory/key)."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_directory_region" {
+  description = "AWS region of the central approval-directory bucket (/infra/zoa/approval-directory/region)."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs (/infra/zoa/approval-directory/root_approver_uids)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+

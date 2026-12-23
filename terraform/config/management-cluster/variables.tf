@@ -310,6 +310,31 @@ variable "zoa_access_lambda_role_arn" {
   }
 }
 
+variable "zoa_approval_directory_bucket" {
+  description = "Central approval-directory S3 bucket (pipeline central SSM /infra/zoa/approval-directory/bucket). Required when enable_zoa is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_directory_key" {
+  description = "Central approval-directory S3 object key (pipeline central SSM). Required when enable_zoa is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_directory_region" {
+  description = "AWS region of the central approval-directory bucket (pipeline central SSM). Required when enable_zoa is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs from central SSM. Required when enable_zoa is true."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "oidc_bucket_name" {
   description = "S3 bucket name for regional OIDC discovery documents (read from RC terraform state)"
   type        = string

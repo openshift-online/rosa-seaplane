@@ -80,6 +80,9 @@ if [ "${DELETE_FLAG}" == "true" ]; then
     export TF_VAR_zoa_lambda_ecr_url="000000000000.dkr.ecr.us-east-1.amazonaws.com/placeholder"
     export TF_VAR_zoa_access_lambda_role_arn="arn:aws:iam::000000000000:role/destroy-placeholder"
 else
+    # Central approval-directory SSM (before RC state access; same enable_zoa gate as RC ZOA outputs below).
+    [[ "${_ENABLE_ZOA}" == "false" ]] || load_zoa_approval_directory_tf_vars_from_central
+
     # Assume child admin role in RC account to access state bucket (scoped access instead of org-wide).
     _resolve_rc_account
     RESOLVED_REGIONAL_ACCOUNT_ID="${_RESOLVED_RC_ACCOUNT_ID}"
@@ -279,6 +282,7 @@ print_provision_param_summary "MC" \
     "oidc_bucket_arn" "RC state" "${TF_VAR_oidc_bucket_arn:-}" \
     "zoa_lambda_ecr_url" "RC state" "${TF_VAR_zoa_lambda_ecr_url:-}" \
     "zoa_lambda_image_tag" "config" "${_ZOA_LAMBDA_IMAGE_TAG}" \
+    "TF_VAR_zoa_approval_directory_bucket" "central SSM" "${TF_VAR_zoa_approval_directory_bucket:-}" \
     "TF_STATE_BUCKET" "runtime" "${TF_STATE_BUCKET}" \
     "TF_STATE_KEY" "runtime" "${TF_STATE_KEY}"
 

@@ -684,6 +684,31 @@ variable "zoa_central_deployments_replica_region" {
   default     = "eu-west-1"
 }
 
+variable "zoa_approval_directory_bucket" {
+  description = "Central approval-directory S3 bucket (pipeline central SSM /infra/zoa/approval-directory/bucket). Required when enable_regional_platform is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_directory_key" {
+  description = "Central approval-directory S3 object key (pipeline central SSM /infra/zoa/approval-directory/key). Required when enable_regional_platform is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_directory_region" {
+  description = "AWS region of the central approval-directory bucket (pipeline central SSM). Required when enable_regional_platform is true."
+  type        = string
+  default     = ""
+}
+
+variable "zoa_approval_root_approver_uids" {
+  description = "Comma-separated root approver UIDs from central SSM (ZOA_APPROVAL_ROOT_APPROVER_UIDS). Required when enable_regional_platform is true."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "worker_node_ami_id" {
   description = "Custom AMI ID for the Karpenter bootstrap managed node group. Empty (default) uses the EKS-optimized AL2023 AMI. When set, the node group switches to a CUSTOM AMI and the launch template supplies nodeadm bootstrap user_data (assumes a nodeadm-compatible image, e.g. RHEL/AL2023)."
   type        = string

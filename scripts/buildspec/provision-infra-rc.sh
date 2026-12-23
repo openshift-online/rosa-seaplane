@@ -106,6 +106,9 @@ fi
 export TF_VAR_management_clusters
 TF_VAR_management_clusters=$(build_management_clusters_tf_var "$DEPLOY_CONFIG_FILE")
 
+# ZOA approval directory (central SSM; same gate as MC ZOA outputs: platform on, not destroy).
+[[ "${IS_DESTROY:-false}" == "true" || "${_REGIONAL_PLATFORM}" != "true" ]] || load_zoa_approval_directory_tf_vars_from_central
+
 use_mc_account
 
 # Configure Terraform backend (state in target account)
@@ -214,6 +217,7 @@ print_provision_param_summary "RC" \
     "PLATFORM_IMAGE" "runtime" "${PLATFORM_IMAGE}" \
     "TF_VAR_management_clusters" "derived" "${TF_VAR_management_clusters}" \
     "TF_VAR_region_ou_path" "SSM" "${TF_VAR_region_ou_path}" \
+    "TF_VAR_zoa_approval_directory_bucket" "central SSM" "${TF_VAR_zoa_approval_directory_bucket:-}" \
     "zoa_lambda_image_tag" "config" "${_ZOA_LAMBDA_IMAGE_TAG}" \
     "zoa_runner_image_tag" "config" "${_ZOA_RUNNER_IMAGE_TAG}" \
     "TF_STATE_BUCKET" "runtime" "${TF_STATE_BUCKET}" \

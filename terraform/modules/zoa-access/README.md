@@ -28,4 +28,15 @@ MC stacks do **not** call this module; MC boundary trust uses **`zoa_access_lamb
 
 **Stale `creating`** reaper tuning (`SESSION_STALE_CREATING_SECONDS`) is **Worker-only** — see [`../zoa-lambda/README.md`](../zoa-lambda/README.md#boundary-session-reaper-worker). Reaper behavior: [session reaper](https://github.com/openshift-online/rosa-seaplane-zoa/blob/main/docs/boundary/session-reaper.md).
 
+## Approval directory env (Access Lambda)
+
+Same central SSM handoff and Lambda env names as [`../zoa-lambda/approval-directory.tf`](../zoa-lambda/approval-directory.tf) (API env merge in `zoa-lambda`; Access here). Set all four module inputs together from RC `TF_VAR_zoa_approval_*` (pipeline central SSM).
+
+| Module input                      | Access Lambda env                 |
+| --------------------------------- | --------------------------------- |
+| `zoa_approval_directory_bucket`   | `ZOA_APPROVAL_DIRECTORY_BUCKET`   |
+| `zoa_approval_directory_key`      | `ZOA_APPROVAL_DIRECTORY_KEY`      |
+| `zoa_approval_directory_region`   | `ZOA_APPROVAL_DIRECTORY_REGION`   |
+| `zoa_approval_root_approver_uids` | `ZOA_APPROVAL_ROOT_APPROVER_UIDS` |
+
 See also [`../zoa-lambda/README.md`](../zoa-lambda/README.md).
