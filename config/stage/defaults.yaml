@@ -51,12 +51,12 @@ applications:
         cincinnatiURL: https://api.openshift.com
         # Managed ingress DNS and DNS01 certificates require 5.1.0-ec.2 or newer.
         minimumReleaseVersion: 5.1.0-ec.2
-        discoveryChannels: [candidate-5.1]
+        discoveryChannels: [candidate-5.1, candidate-5.2, candidate-5.3]
         # ROSAENG-75491 will supply CI results for release selection.
         allowMissingCIEvidence: true
         regionalDayOffset: 0
         rules:
-          - match: 'candidate-5\.1'
+          - match: 'candidate-5\.[123]'
             zOffset: 0
       upgrades:
         maxConcurrent: 1
