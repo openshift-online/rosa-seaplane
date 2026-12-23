@@ -40,10 +40,12 @@ seaplane-operator:
     minimumReleaseVersion: 5.1.0-ec.2
     discoveryChannels:
     - candidate-5.1
+    - candidate-5.2
+    - candidate-5.3
     allowMissingCIEvidence: true
     regionalDayOffset: 0
     rules:
-    - match: candidate-5\.1
+    - match: candidate-5\.[123]
       zOffset: 0
   upgrades:
     maxConcurrent: 1
