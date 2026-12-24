@@ -43,6 +43,22 @@ To give your component the same check, tell Prow which image to build, where Sea
 
 3. **Enable and run it.** Run `make update` and `make checkconfig` in `openshift/release`. Include the generated files in the config PR. After it merges, comment `/test on-demand-e2e` on a PR in your component repo.
 
+## Vendored helm chart
+
+When `target` sits in a wrapper chart whose `Chart.sources.yaml` repository is the component repo under test, provision refreshes that chart from the PR head (`PULL_PULL_SHA`) before the temporary branch is pushed:
+
+1. Sets the source `revision` to that commit.
+2. If the PR chart's `version` changed, updates the wrapper dependency to match.
+3. Rebuilds `charts/<name>-<version>.tgz` and rewrites `Chart.sources.sha256`.
+
+No extra job keys are required. The API on-demand job overrides both the platform-api and seaplane-operator images, so both vendored charts are rebuilt from that PR and deployed with the PR images.
+
+`PR_SOURCE_SHA` still fills a non-vendored child-chart ref. Vendored charts are updated from `Chart.sources.yaml` and the rebuilt archive.
+
+An OCI source (`repository: oci://...`) uses the same image override. Provision points the ref at `oci://<IMAGE_REPO>` with tag `IMAGE_TAG` and updates the matching `Chart.yaml` and `Chart.lock` dependency. The previous vendored `.tgz` is removed so Helm pulls that OCI ref.
+
+A local provision can pass `COMPONENT_PR_REPOSITORY` (`owner/name` or a GitHub URL) and `COMPONENT_PR_SHA` (a full commit SHA). Without a full SHA, pinned charts stay as they are.
+
 ## Working examples
 
 | Component CI config                                                                                                                                        | PR comment                | Example                                                  |

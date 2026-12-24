@@ -14,7 +14,7 @@ Prow provisions an ephemeral environment from the PR, runs the suites, and start
 
 ## E2e for component repos
 
-To test an image built from a component PR, [set up a pre-merge job in the component repo](adding-component-pre-merge.md). Prow deploys that image in a fresh Seaplane region and runs the existing suites you select.
+To test an image built from a component PR, [set up a pre-merge job in the component repo](adding-component-pre-merge.md). Prow deploys that image in a fresh Seaplane region and runs the existing suites you select. When the image override targets a wrapper chart vendored from that repo, provision also rebuilds the chart `.tgz` and checksum from the PR head, or points an OCI chart ref at the PR-built chart.
 
 If a group of tests needs its own result in Prow, [add an e2e suite in the repo that owns the tests](adding-e2e-suite.md).
 
