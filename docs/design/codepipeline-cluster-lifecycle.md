@@ -77,7 +77,11 @@ RC-side MC resources, and cleanup. New target accounts or administrator roles re
 a bootstrap rerun; creating another MC in an already authorized account does
 not require adding its project name to IAM.
 
-Each cluster CodeBuild project carries
+Each cluster CodePipeline and CodeBuild project carries
+`service-name=rosa-seaplane`. The resource provisioner includes this tag when it
+creates a pipeline and applies it to existing pipelines with
+`codepipeline:TagResource`; its execution identity needs that action on managed
+pipeline ARNs. Each CodeBuild project also carries
 `ProvisioningScope=<CodePipeline-role-ARN>`. That pipeline role can start, stop,
 and inspect builds for the exact configured projects, or dynamic projects
 carrying its scope. The lifecycle script
