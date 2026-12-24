@@ -160,8 +160,8 @@ resource "aws_iam_role_policy" "aws_lbc" {
         ]
         Resource = "*"
         Condition = {
-          Null = {
-            "aws:ResourceTag/elbv2.k8s.aws/cluster" = "false"
+          StringEquals = {
+            "aws:ResourceTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -178,10 +178,8 @@ resource "aws_iam_role_policy" "aws_lbc" {
         Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:security-group/*"
         Condition = {
           StringEquals = {
-            "ec2:CreateAction" = "CreateSecurityGroup"
-          }
-          Null = {
-            "aws:RequestTag/elbv2.k8s.aws/cluster" = "false"
+            "ec2:CreateAction"                     = "CreateSecurityGroup"
+            "aws:RequestTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -195,8 +193,10 @@ resource "aws_iam_role_policy" "aws_lbc" {
         Resource = "arn:${data.aws_partition.current.partition}:ec2:*:*:security-group/*"
         Condition = {
           Null = {
-            "aws:RequestTag/elbv2.k8s.aws/cluster"  = "true"
-            "aws:ResourceTag/elbv2.k8s.aws/cluster" = "false"
+            "aws:RequestTag/elbv2.k8s.aws/cluster" = "true"
+          }
+          StringEquals = {
+            "aws:ResourceTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -206,8 +206,8 @@ resource "aws_iam_role_policy" "aws_lbc" {
         Action   = ["ec2:DeleteSecurityGroup"]
         Resource = "*"
         Condition = {
-          Null = {
-            "aws:ResourceTag/elbv2.k8s.aws/cluster" = "false"
+          StringEquals = {
+            "aws:ResourceTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -220,8 +220,8 @@ resource "aws_iam_role_policy" "aws_lbc" {
         ]
         Resource = "*"
         Condition = {
-          Null = {
-            "aws:RequestTag/elbv2.k8s.aws/cluster" = "false"
+          StringEquals = {
+            "aws:RequestTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -240,9 +240,7 @@ resource "aws_iam_role_policy" "aws_lbc" {
               "CreateTargetGroup",
               "CreateLoadBalancer"
             ]
-          }
-          Null = {
-            "aws:RequestTag/elbv2.k8s.aws/cluster" = "false"
+            "aws:RequestTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -271,8 +269,10 @@ resource "aws_iam_role_policy" "aws_lbc" {
         ]
         Condition = {
           Null = {
-            "aws:RequestTag/elbv2.k8s.aws/cluster"  = "true"
-            "aws:ResourceTag/elbv2.k8s.aws/cluster" = "false"
+            "aws:RequestTag/elbv2.k8s.aws/cluster" = "true"
+          }
+          StringEquals = {
+            "aws:ResourceTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -308,8 +308,8 @@ resource "aws_iam_role_policy" "aws_lbc" {
         ]
         Resource = "*"
         Condition = {
-          Null = {
-            "aws:ResourceTag/elbv2.k8s.aws/cluster" = "false"
+          StringEquals = {
+            "aws:ResourceTag/elbv2.k8s.aws/cluster" = var.cluster_name
           }
         }
       },
@@ -331,7 +331,7 @@ resource "aws_iam_role_policy" "aws_lbc" {
           "elasticloadbalancing:RegisterTargets",
           "elasticloadbalancing:DeregisterTargets",
         ]
-        Resource = "arn:${data.aws_partition.current.partition}:elasticloadbalancing:*:*:targetgroup/*/*"
+        Resource = var.target_group_arns
       },
       {
         Sid    = "ELBMutateAttributes"
