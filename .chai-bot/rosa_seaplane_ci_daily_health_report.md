@@ -8,7 +8,7 @@ Check the pass/fail history (last 10 completed builds per job) for ROSA Seaplane
 
 In addition, report the **OCP nightly e2e periodics** — the HyperShift periodics that run rosa-seaplane e2e against OCP nightly release images. Report them as extra rows in the same trend table plus a condensed status line in the header. If today's run has finished, show its real pass/fail; if it is still running (or hasn't started), show `:loader:` in its today cell instead of a pass/fail.
 
-Also report the **OCP conformance periodic** (`ocp-conformance`) — the OCP conformance suite run against a HostedCluster on a Seaplane EKS management cluster. It is reported alongside the rosa-seaplane nightly jobs, right after `stage`.
+Also report the **OCP conformance periodics** — the OCP conformance suite run against a HostedCluster on a Seaplane EKS management cluster, one per OCP version. These are dynamically discovered (see Step 1); currently `ocp-conformance-5.1` and `ocp-conformance-5.2`, but new versions may appear at any time. They are reported alongside the rosa-seaplane nightly jobs, right after `stage`.
 
 - Always post the top-level status to the channel (never call `no_action_required()`)
 - If all jobs are passing: post the status summary only — no threaded replies
@@ -50,21 +50,26 @@ Their config lives in the HyperShift CI config (not the rosa-seaplane config abo
 
 For these two jobs, collect their recent completed runs (date, pass/fail, build ID). They render as two extra rows in the shared trend table (`hypershift-ocp-5.0-nightly`, `hypershift-ocp-5.1-nightly`). Today's cell shows a real pass/fail once the run has finished; while it is still running (or hasn't started) it shows `:loader:`. They also appear in a condensed header line (see Step 4).
 
-**Also track the OCP conformance periodic** (rosa-seaplane repo, `cron: 0 2 * * *`, typically ~3h long, so it has normally finished by report time):
+**Also track the OCP conformance periodics** (rosa-seaplane repo, dynamically discovered):
 
-- `periodic-ci-openshift-online-rosa-seaplane-main-periodics-e2e-aws-eks-ovn-conformance` (short name: `ocp-conformance`)
+Before generating the report, discover all versioned conformance jobs by querying the prowjob definitions database for periodic jobs matching the name pattern `rosa-seaplane.*periodics.*conformance`. Each discovered job follows the naming pattern:
 
-Its config lives in the rosa-seaplane periodics variant (not the main config above):
+- **Full Prow job name**: `periodic-ci-openshift-online-rosa-seaplane-main-periodics-<M>-<N>-e2e-aws-eks-ovn-conformance` (where `<M>-<N>` is the version with dots replaced by dashes, e.g. `5-1`)
+- **Short name**: `ocp-conformance-<version>` (e.g. `ocp-conformance-5.1`, `ocp-conformance-5.3`)
+- **Config file URL**: `https://raw.githubusercontent.com/openshift/release/refs/heads/main/ci-operator/config/openshift-online/rosa-seaplane/openshift-online-rosa-seaplane-main__periodics-<version>.yaml` (test `as: e2e-aws-eks-ovn-conformance`, workflow `rosa-seaplane-aws-eks-conformance`)
 
-- `https://raw.githubusercontent.com/openshift/release/refs/heads/main/ci-operator/config/openshift-online/rosa-seaplane/openshift-online-rosa-seaplane-main__periodics.yaml` (test `as: e2e-aws-eks-ovn-conformance`, workflow `rosa-seaplane-aws-eks-conformance`)
+Currently known versions (as examples — new versions may be added at any time):
 
-If the fetch fails, fall back to the job name above. Treat it exactly like the three rosa-seaplane nightly jobs (same-day reporting, retry rule, overall health). It renders as a row in the shared trend table and a segment in the header, both placed right after `stage` (see Step 4).
+- `ocp-conformance-5.1` (`cron: 0 21 * * *`)
+- `ocp-conformance-5.2` (`cron: 0 1 * * *`)
+
+Use **all** discovered conformance jobs in the report. If the prowjob discovery query fails, fall back to the currently known versions above. Treat every discovered conformance job exactly like the three rosa-seaplane nightly jobs (same-day reporting, retry rule, overall health). They render as rows in the shared trend table and segments in the header, both placed right after `stage` (see Step 4).
 
 ### 2. Collect build history (last 10 runs)
 
 For each job, collect the **last 10 completed job runs** for the trend table. Use Prow CI tools (`search_prow_jobs`, `query_prowjobs`, etc.) or `fetch_web_content` on the job-history page.
 
-**Same-day reporting rule (rosa-seaplane jobs):** For `ephemeral`, `integration`, `stage`, and `ocp-conformance`, the "Latest Run Status" section must report **today's run**. Do not fall back to a previous day's completed run for the latest status. The three nightly jobs run at `0 4 * * *` (04:00 UTC) and `ocp-conformance` at `0 2 * * *` (02:00 UTC), so by the time this report runs they have normally finished.
+**Same-day reporting rule (rosa-seaplane jobs):** For `ephemeral`, `integration`, `stage`, and all discovered `ocp-conformance-<version>` jobs, the "Latest Run Status" section must report **today's run**. Do not fall back to a previous day's completed run for the latest status. The three nightly jobs run at `0 4 * * *` (04:00 UTC); each conformance job has its own cron schedule (read from the prowjob definition). By the time this report runs they have normally finished.
 
 **Exception — OCP nightly e2e periodics:** Report these based on whether today's run has finished, not on the clock:
 
@@ -81,7 +86,7 @@ This exception **overrides** both the "today only" rule above and the generic "R
 - **scheduled** — today's run is queued but not yet started
 - **no run today** — no run was triggered today
 
-**Retry for in-progress jobs** (the three rosa-seaplane nightly jobs and `ocp-conformance`; the OCP nightly periodics are excepted per Step 2 above)**:** If today's run for any tracked job is in a `scheduled` or `running` state:
+**Retry for in-progress jobs** (the three rosa-seaplane nightly jobs and all discovered `ocp-conformance-<version>` jobs; the OCP nightly periodics are excepted per Step 2 above)**:** If today's run for any tracked job is in a `scheduled` or `running` state:
 
 1. Wait **10 minutes** and re-check the job status
 2. Repeat up to **3 times** (30 minutes maximum wait)
@@ -105,7 +110,7 @@ If Prow tools don't return historical build data directly, use `fetch_web_conten
 
 - **Header row**: Dates in MonDD format (e.g., Jun10, Jun11, Jun12, ...), newest = today in the rightmost column
 - **Job rows**: Job name followed by ✅ or ❌ for each run, then the pass count (e.g. `9/10`)
-- **Today's cell (rosa-seaplane nightly rows and `ocp-conformance`)**: a real ✅/❌ only if today's run has finished. If it is still running or scheduled after the retries, show `:loader:`. If no run was triggered today, show `➖`
+- **Today's cell (rosa-seaplane nightly rows and all `ocp-conformance-<version>` rows)**: a real ✅/❌ only if today's run has finished. If it is still running or scheduled after the retries, show `:loader:`. If no run was triggered today, show `➖`
 - **OCP nightly rows** go in the same table. Today's cell is a real pass/fail once the run has finished, or `:loader:` while it is still running (see the Step 2 exception)
 - **Pass count**: count only finished runs. `:loader:` and `➖` cells are excluded from both the numerator and the denominator (e.g. `9/9`)
 - Order: oldest run first (leftmost) → newest run last (rightmost)
@@ -118,10 +123,13 @@ If Prow tools don't return historical build data directly, use `fetch_web_conten
 ephemeral:                   ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   10/10
 integration:                 ✅    ✅    ❌    ✅    ✅    ✅    ✅    ✅    ❌    ❌    7/10
 stage:                       ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    ✅    9/10
-ocp-conformance:             ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.1:         ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.2:         ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    9/10
 hypershift-ocp-5.0-nightly:  ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  9/9
 hypershift-ocp-5.1-nightly:  ✅    ❌    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  8/9
 ```
+
+The `ocp-conformance-5.1` and `ocp-conformance-5.2` rows above are examples. Add one row per discovered `ocp-conformance-<version>` job — if additional versions (e.g. 5.3) exist, include them as additional rows in the same position (after `stage`, before the hypershift rows).
 
 **Overall CI health** (based on today's run status for each job):
 
@@ -129,8 +137,8 @@ Evaluate status in this order:
 
 - :white_circle: No runs today — no runs were triggered today for any job
 - :hourglass_flowing_sand: Pending — one or more jobs are still running or scheduled after retries
-- :large_green_circle: All jobs passing (4/4) — all today's runs completed successfully
-- :red_circle: All jobs failing (0/4) — all today's runs failed
+- :large_green_circle: All jobs passing (N/N) — all today's runs completed successfully (N = 3 core nightly jobs + number of discovered conformance variants)
+- :red_circle: All jobs failing (0/N) — all today's runs failed
 - :large_yellow_circle: Mixed status — all other combinations, including partial no-run states
 
 **Individual job health** (based on today's run):
@@ -142,25 +150,27 @@ Evaluate status in this order:
 
 ### 4. Channel response (top-level summary)
 
-Post a concise summary as your channel response. Use concise job names: "ephemeral", "integration", "stage", and "ocp-conformance" (in that order).
+Post a concise summary as your channel response. Use concise job names: "ephemeral", "integration", "stage", then each discovered conformance variant as "ocp-conformance-<version>" (e.g. "ocp-conformance-5.1", "ocp-conformance-5.2"), in that order.
 
 **Emoji key:** :large_green_circle: passing, :red_circle: failing, :large_yellow_circle: mixed, :hourglass_flowing_sand: running/scheduled, :white_circle: no run today. In the trend table, a `:loader:` cell means that run is still running (or, for OCP nightly rows, hasn't started), and `➖` means no run was triggered today.
 
 ```text
 %OVERALL_EMOJI% *CI Daily — %DATE%*
-%JOB_EMOJI% ephemeral: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% integration: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% stage: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% ocp-conformance: %STATUS% (<%URL%|run>)
+%JOB_EMOJI% ephemeral: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% integration: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% stage: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% ocp-conformance-5.1: %STATUS% (<%URL%|run>)  |  %JOB_EMOJI% ocp-conformance-5.2: %STATUS% (<%URL%|run>)  [... one segment per discovered version]
 %JOB_EMOJI% latest OCP nightly: 5.0 %STATUS% (<%URL%|run>)  |  5.1 %STATUS% (<%URL%|run>)
 
                             Oct01 Oct02 Oct03 Oct04 Oct05 Oct06 Oct07 Oct08 Oct09 Oct10
 ephemeral:                   ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   10/10
 integration:                 ✅    ✅    ❌    ✅    ✅    ✅    ✅    ✅    ❌    ❌    7/10
 stage:                       ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    ✅    9/10
-ocp-conformance:             ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.1:         ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.2:         ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    9/10
+[... one row per discovered ocp-conformance-<version> ...]
 hypershift-ocp-5.0-nightly:  ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  9/9
 hypershift-ocp-5.1-nightly:  ✅    ❌    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  8/9
 ```
 
-**One merged table; the last column is today.** The rosa-seaplane nightly jobs (04:00 UTC) and `ocp-conformance` (02:00 UTC) have normally finished by report time, so their today cell is usually a real ✅/❌. If one is still running after the retries, its cell shows `:loader:`; if it had no run today, `➖`. For the OCP nightly periodics, the today cell is a real ✅/❌ if that run has finished, or `:loader:` while it is still running (or hasn't started). The pass count ignores `:loader:` and `➖` cells, so an in-progress day reads e.g. `9/9`.
+**One merged table; the last column is today.** The rosa-seaplane nightly jobs (04:00 UTC) and all discovered `ocp-conformance-<version>` jobs (each with its own cron schedule) have normally finished by report time, so their today cell is usually a real ✅/❌. If one is still running after the retries, its cell shows `:loader:`; if it had no run today, `➖`. For the OCP nightly periodics, the today cell is a real ✅/❌ if that run has finished, or `:loader:` while it is still running (or hasn't started). The pass count ignores `:loader:` and `➖` cells, so an in-progress day reads e.g. `9/9`.
 
 **Header line:** lead with a single `%JOB_EMOJI%` for the combined OCP nightly status (red if either version failed, green if both are passing/in progress, otherwise the mixed/pending dot — same rules as individual job health). Then, for each version, show the shorthand (`5.0`, `5.1`), the status in plain words, and a link to that version's latest run `(<%URL%|run>)`. Link to the run the status describes (the finished run, or today's in-progress build).
 
@@ -178,7 +188,7 @@ Write the header status in plain words only — no emoji or glyphs. The `⌛` sp
 
 ### 5. Failure analysis (threaded replies — only when jobs are failing)
 
-**Skip this step entirely if all jobs are passing.** Only create threaded replies when a job has failed. This includes the two **OCP nightly e2e** periodics and `ocp-conformance` — if the latest run of any of them failed, create a threaded reply for it too.
+**Skip this step entirely if all jobs are passing.** Only create threaded replies when a job has failed. This includes the two **OCP nightly e2e** periodics and all discovered `ocp-conformance-<version>` jobs — if the latest run of any of them failed, create a threaded reply for it too.
 
 After your top-level summary (Step 4), emit `---THREAD_DETAILS---` on its own line. Everything after that delimiter becomes threaded replies (not part of the channel summary). Separate each threaded reply with `---THREAD_BREAK---` on its own line.
 
@@ -193,7 +203,7 @@ For each job whose **latest run failed**, produce a **separate threaded reply** 
      - Ephemeral jobs (`nightly-ephemeral`): `chai-rc-ci` for RC, `chai-mc-ci` for MC
      - Integration jobs (`nightly-integration`): `chai-rc-int` for RC, `chai-mc-int` for MC
      - Stage jobs (`nightly-stage`): `chai-rc-stage` for RC, `chai-mc-stage` for MC
-     - `ocp-conformance`: `chai-mc-ci` (MC-only ephemeral environment in eph-ci — no RC)
+     - All `ocp-conformance-<version>` jobs (e.g. `ocp-conformance-5.1`, `ocp-conformance-5.2`): `chai-mc-ci` (MC-only ephemeral environment in eph-ci — no RC)
    - Fetch scope based on Prow analysis: RC-only, MC + RC, or both if unclear
    - If S3 logs are inaccessible, report the specific error — classification ceiling becomes Unclear
 
@@ -235,7 +245,7 @@ Format each threaded reply like this (omit any section that doesn't apply — e.
 :link: <%JOB_RUN_URL%|Build #%NUMBER%> · %DATE%%  · failing since %SINCE_DATE% (%N% days) if streak%
 ```
 
-Use concise job names: "ephemeral", "integration", "stage", "ocp-5.x-nightly", or "ocp-conformance".
+Use concise job names: "ephemeral", "integration", "stage", "ocp-5.x-nightly", or "ocp-conformance-<version>" (e.g. "ocp-conformance-5.1").
 
 ### 5a. Classify failure — genuine first
 
@@ -269,7 +279,7 @@ Include the cross-day comparison in the threaded reply so readers understand the
 
 Follow Step 10 in `.claude/agents/ci-troubleshooter.md` for the full procedure. The action differs by classification:
 
-**Seaplane-repo-only fix constraint (applies to ALL jobs):** Only propose/raise a fix PR when the fix lands in a **seaplane repo** — `rosa-seaplane`, `rosa-seaplane-api`, `rosa-seaplane-zoa`, `rosa-seaplane-kube-applier`, `rosa-seaplane-ecr-creds-sync`, or `rosa-seaplane-compliance`. This matters most for the **OCP nightly e2e** periodics and `ocp-conformance`, whose root cause may be in HyperShift or the OCP nightly payload itself. If the fix belongs in a non-seaplane repo (e.g. `openshift/hypershift`, `openshift/release`, or an OCP component), **do not raise a PR**. Instead report the root cause in the threaded reply, state where the fix belongs, and recommend manual follow-up. Still raise a PR normally when the genuine fix is in a seaplane repo.
+**Seaplane-repo-only fix constraint (applies to ALL jobs):** Only propose/raise a fix PR when the fix lands in a **seaplane repo** — `rosa-seaplane`, `rosa-seaplane-api`, `rosa-seaplane-zoa`, `rosa-seaplane-kube-applier`, `rosa-seaplane-ecr-creds-sync`, or `rosa-seaplane-compliance`. This matters most for the **OCP nightly e2e** periodics and the `ocp-conformance-<version>` jobs, whose root cause may be in HyperShift or the OCP nightly payload itself. If the fix belongs in a non-seaplane repo (e.g. `openshift/hypershift`, `openshift/release`, or an OCP component), **do not raise a PR**. Instead report the root cause in the threaded reply, state where the fix belongs, and recommend manual follow-up. Still raise a PR normally when the genuine fix is in a seaplane repo.
 
 **🔧 Genuine — raise PR directly (only if the fix is in a seaplane repo, per the constraint above):**
 
@@ -319,14 +329,16 @@ Include the PR link, team prompt, or investigation request in the threaded reply
 
 ```text
 :large_yellow_circle: *CI Daily — Jun 30*
-:large_green_circle: ephemeral: passing (<url|run>)  |  :red_circle: integration: failing (<url|run>)  |  :large_green_circle: stage: passing (<url|run>)  |  :large_green_circle: ocp-conformance: passing (<url|run>)
+:large_green_circle: ephemeral: passing (<url|run>)  |  :red_circle: integration: failing (<url|run>)  |  :large_green_circle: stage: passing (<url|run>)  |  :large_green_circle: ocp-conformance-5.1: passing (<url|run>)  |  :large_green_circle: ocp-conformance-5.2: passing (<url|run>)  [... one segment per discovered version]
 :large_green_circle: latest OCP nightly: 5.0 in progress (last passed Jun 29) (<url|run>)  |  5.1 in progress (last passed Jun 29) (<url|run>)
 
                             Jun21 Jun22 Jun23 Jun24 Jun25 Jun26 Jun27 Jun28 Jun29 Jun30
 ephemeral:                   ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   10/10
 integration:                 ✅    ✅    ❌    ✅    ✅    ✅    ✅    ✅    ❌    ❌    7/10
 stage:                       ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    ✅    9/10
-ocp-conformance:             ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.1:         ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    9/10
+ocp-conformance-5.2:         ✅    ✅    ✅    ✅    ✅    ✅    ❌    ✅    ✅    ✅    9/10
+[... one row per discovered ocp-conformance-<version> ...]
 hypershift-ocp-5.0-nightly:  ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  9/9
 hypershift-ocp-5.1-nightly:  ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅    ✅   :loader:  9/9
 
