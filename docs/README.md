@@ -30,6 +30,7 @@ Detailed architecture and rationale for key technical decisions:
 | [ECS Fargate Bootstrap](design/fully-private-eks-bootstrap.md)                       | How fully private EKS clusters are bootstrapped via ECS                           |
 | [FIPS-Only EKS Compute](design/fips-eks-compute.md)                                  | FIPS NodeClass/NodePool strategy for FedRAMP workload nodes                       |
 | [GitOps Cluster Configuration](design/gitops-cluster-configuration.md)               | ApplicationSet pattern, progressive deployment, config modes                      |
+| [HCP Billing](hcp-billing.md)                                                        | Proposed regional payer association, usage metering, and AWS Marketplace billing  |
 | [Infrastructure Logging](design/infrastructure-logging.md)                           | AWS CloudWatch log groups, KMS encryption, Grafana access                         |
 | [Karpenter Node Provisioning](design/karpenter-node-provisioning.md)                 | Self-managed Karpenter IAM roles, Pod Identity, SQS interruption handling         |
 | [Kube-Applier Architecture](design/kube-applier-architecture.md)                     | DynamoDB-backed resource distribution to MCs via GSI polling                      |
