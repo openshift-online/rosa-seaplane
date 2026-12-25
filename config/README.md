@@ -184,14 +184,14 @@ Region with explicit account IDs:
 
 ```yaml
 aws:
-  account_id: "754250776154"
+  account_id: "<aws-account-id>"
 
 terraform_common:
   enable_bastion: true
 
 management_clusters:
   mc01:
-    account_id: "910485845704"
+    account_id: "<aws-account-id>"
 ```
 
 ### Configuring EC2 instance families
