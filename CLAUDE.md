@@ -106,6 +106,10 @@ argocd/
 ├── rosa_seaplane_docs_update.md                 # Weekly doc staleness detection & update PRs
 └── rosa_seaplane_weekly_security_report.md      # Weekly consolidated adversary scan across all repos
 
+dashboard/                        # CI health dashboard (HTML + data fetch scripts)
+
+hack/                             # Developer utility scripts (PR reports, etc.)
+
 docs/
 ├── README.md                     # Architecture overview and documentation index
 ├── FAQ.md                        # Architecture decisions Q&A

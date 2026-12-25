@@ -112,10 +112,9 @@ Each module has its own README with usage, inputs, outputs, and architecture:
 
 ### ArgoCD Helm Chart Documentation
 
-- [`seaplane`](../argocd/config/regional-cluster/seaplane/) - Seaplane Operator (postgres-based cluster lifecycle controller)
+- [`seaplane-operator`](../argocd/config/regional-cluster/seaplane-operator/) - Seaplane Operator (postgres-based cluster lifecycle controller)
 - [`seaplane-api`](../argocd/config/regional-cluster/seaplane-api/README.md) - Platform API
-- [`thanos`](../argocd/config/regional-cluster/thanos/) - Thanos platform resources (CRs, S3 secret, Pod Identity SA, ALB TargetGroupBinding) plus app-of-apps Application that installs the upstream operator
-- [`thanos-operator`](../argocd/config/regional-cluster/thanos-operator/) - Thin wrapper chart that delivers the Thanos operator via OCI-packaged Helm subchart
+- [`thanos`](../argocd/config/regional-cluster/thanos/) - Thanos platform resources and operator delivery via a vendored Helm subchart packaged from a pinned Git commit
 
 ## Scope
 
