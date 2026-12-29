@@ -15,6 +15,160 @@ class ShellTests(unittest.TestCase):
         return subprocess.run(["bash", "-euc", script], cwd=cwd, capture_output=True, text=True,
                               env={**os.environ, **env})
 
+    def openapi_ui_fixture(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name).resolve()
+        (root / "scripts").symlink_to(ROOT / "scripts")
+        (root / "Makefile").symlink_to(ROOT / "Makefile")
+        (root / "terraform/config").mkdir(parents=True)
+        (root / "terraform/config/main.tf").touch()
+        (root / "api/hack/openapi-ui").mkdir(parents=True)
+        rosa = root / "bin/rosa"
+        rosa.parent.mkdir()
+        rosa.write_text("""#!/bin/sh
+test "$*" = "create kubeconfig --seaplane-url=https://example.invalid --help" || exit 1
+test -z "$AWS_ACCESS_KEY_ID" || exit 1
+echo '  rosa create kubeconfig [flags]'
+""")
+        rosa.chmod(0o755)
+        (root / "api/Makefile").write_text("""openapi-ui:
+\t@test "$$ROSA_CLI_BIN" = "$$EXPECTED_ROSA_CLI"
+\t@test -z "$$AWS_ENDPOINT_URL" && test -z "$$AWS_ENDPOINT_URL_STS"
+\t@if test "$$AWS_PROFILE" = developer; then test "$$AWS_CONFIG_FILE" = "$$SEAPLANE_API_DIR/config"; else \\
+\t  grep -Fq "[profile $$AWS_PROFILE]" "$$AWS_CONFIG_FILE" && \\
+\t  grep -Fq "role_arn = arn:aws:iam::$$EXPECTED_ACCOUNT_ID:role/rosa-seaplane-account-admin" "$$AWS_CONFIG_FILE"; fi
+\t@echo "launch $$AWS_PROFILE $$EXPECTED_ACCOUNT_ID $$AWS_REGION $$API_URL"
+""")
+        accounts = str(root / "accounts.json")
+        env = dict(SEAPLANE_API_DIR=str(root / "api"), AWS_CONFIG_FILE=str(root / "api/config"),
+                   PATH=f"{rosa.parent}:{os.environ['PATH']}", ROSA_CLI_BIN=str(rosa),
+                   EXPECTED_ROSA_CLI=str(rosa), AWS_ACCESS_KEY_ID="test-only",
+                   RRP_ACCOUNTS_INT=accounts, RRP_ACCOUNTS_STAGE=accounts, RRP_ACCOUNTS_DEV=accounts,
+                   AWS_ENDPOINT_URL="https://other.example", AWS_ENDPOINT_URL_STS="https://other.example",
+                   RRP_AWS_PROFILES_PRESET="", CUSTOMER_PROFILE="", CUSTOMER_ACCOUNT_ID="", ID="")
+        return root, env
+
+    def test_openapi_ui_passes_the_checked_cli_to_the_console(self):
+        root, env = self.openapi_ui_fixture()
+        custom = root / "api/custom rosa"
+        custom.write_bytes(Path(env["EXPECTED_ROSA_CLI"]).read_bytes())
+        custom.chmod(0o755)
+        (root / "link").symlink_to(root / "api/hack")
+        env.update(ROSA_CLI_BIN="link/../custom rosa", EXPECTED_ROSA_CLI=str(custom),
+                   CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
+        result = self.run_shell("make stage-openapi-ui", cwd=root, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launch developer", result.stdout)
+
+    def test_openapi_ui_uses_only_the_first_rosa_on_path_when_unset(self):
+        root, env = self.openapi_ui_fixture()
+        env.update(CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
+        command = "unset ROSA_CLI_BIN; make int-openapi-ui"
+        result = self.run_shell(command, cwd=root, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launch developer", result.stdout)
+
+        # A compatible CLI later on PATH or in the API checkout must not mask a bad one.
+        old = root / "api/bin/rosa-seaplane-v2"
+        old.parent.mkdir()
+        old.symlink_to(env["EXPECTED_ROSA_CLI"])
+        first = root / "rosa"
+        first.write_text("#!/bin/sh\necho 'rosa create [command]'\n")
+        first.chmod(0o755)
+        env["PATH"] = f"{root}:{env['PATH']}"
+        result = self.run_shell(command, cwd=root, **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(first), result.stderr)
+        self.assertNotIn("launch ", result.stdout)
+
+    def test_openapi_ui_rejects_missing_or_incompatible_cli_before_account_setup(self):
+        root, env = self.openapi_ui_fixture()
+        custom = root / "rosa"
+        # A bad override must never fall back to the working rosa on PATH.
+        env["ROSA_CLI_BIN"] = str(custom)
+        for output, status, executable in [
+            (None, 0, False),
+            ("rosa create kubeconfig [flags]", 0, False),
+            ("rosa create [command]", 0, True),
+            ("rosa create kubeconfig [flags]", 1, True),
+        ]:
+            with self.subTest(output=output, status=status, executable=executable):
+                if output is not None:
+                    custom.write_text(f"#!/bin/sh\necho '{output}'\nexit {status}\n")
+                    custom.chmod(0o755 if executable else 0o644)
+                result = self.run_shell("make int-openapi-ui", cwd=root, **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ROSA_CLI_BIN", result.stderr)
+                self.assertIn("seaplane-v2", result.stderr)
+                self.assertNotIn("launch ", result.stdout)
+
+    def test_openapi_ui_targets_and_accounts(self):
+        root, env = self.openapi_ui_fixture()
+        gateway = "https://abc123.execute-api.us-west-2.amazonaws.com/prod"
+        (root / ".ephemeral-envs").write_text(f"1234 STATE=ready REGION=us-west-2 API_URL={gateway}\n")
+        targets = [
+            ("int", "", "us-east-1", "https://api.us-east-1.int0.rosa.devshift.org"),
+            ("stage", "", "us-east-1", "https://api.us-east-1.stg0.rosa.devshift.org"),
+            ("ephemeral", " ID=1234", "us-west-2", gateway),
+        ]
+        for shared in (False, True):
+            if shared:
+                record = {"rc_account_id": "111111111111", "mc_account_ids": {"mc01": "222222222222"},
+                          "hcp_account_id": "333333333333"}
+                (root / "accounts.json").write_text(json.dumps({"control_account_id": "444444444444", "us-east-1": record}))
+            for name, args, region, url in targets:
+                with self.subTest(target=name, shared=shared):
+                    command = f"make {name}-openapi-ui{args} AWS_PROFILE=other AWS_REGION=other API_URL=https://other.example"
+                    customer = f"rrp-{name}-customer 333333333333"
+                    if not shared:
+                        command += " CUSTOMER_PROFILE=developer CUSTOMER_ACCOUNT_ID=123456789012"
+                        customer = "developer 123456789012"
+                    result = self.run_shell(command, cwd=root, **env)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f"launch {customer} {region} {url}", result.stdout)
+
+    def test_openapi_ui_requires_verified_customer(self):
+        root, env = self.openapi_ui_fixture()
+        region = {"rc_account_id": "111111111111", "mc_account_ids": {"mc01": "222222222222"}}
+        (root / "accounts.json").write_text(json.dumps({"control_account_id": "444444444444", "us-east-1": region}))
+        for args in ("", "CUSTOMER_PROFILE=developer", "CUSTOMER_ACCOUNT_ID=123456789012",
+                     "CUSTOMER_PROFILE=developer CUSTOMER_ACCOUNT_ID=123"):
+            result = self.run_shell("make int-openapi-ui " + args, cwd=root, **env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Set CUSTOMER_PROFILE and", result.stderr)
+            self.assertNotIn("launch ", result.stdout)
+
+    def test_ephemeral_openapi_ui_picks_only_ready_environments(self):
+        root, env = self.openapi_ui_fixture()
+        url = "https://abc123.execute-api.us-east-1.amazonaws.com/prod"
+        picker = root / "fzf"
+        picker.write_text("#!/bin/sh\ntail -n 1\n")
+        picker.chmod(0o755)
+        env.update(PATH=f"{root}:{os.environ['PATH']}", RRP_AWS_PROFILES_PRESET="1")
+        (root / ".ephemeral-envs").write_text(
+            "one STATE=ready REGION=us-east-1 API_URL=https://other.execute-api.us-east-1.amazonaws.com/prod\n"
+            f"two STATE=ready REGION=us-east-1 API_URL={url}\n"
+            "old STATE=deprovisioned\n")
+        result = self.run_shell("make ephemeral-openapi-ui ID=two", cwd=root, **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set CUSTOMER_PROFILE and CUSTOMER_ACCOUNT_ID", result.stderr)
+        env.update(CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
+        result = self.run_shell("make ephemeral-openapi-ui", cwd=root, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"launch developer 123456789012 us-east-1 {url}", result.stdout)
+        for record, error in [
+            (f"STATE=provisioning REGION=us-east-1 API_URL={url}", "ready"),
+            (f"STATE=ready REGION=us-east-1 RHOBS_API_URL={url}", "API_URL"),
+            (f"STATE=ready API_URL={url}", "REGION"),
+            (f"STATE=ready REGION=us-west-2 API_URL={url}", "API_URL"),
+        ]:
+            (root / ".ephemeral-envs").write_text(f"test {record}\n")
+            result = self.run_shell("make ephemeral-openapi-ui ID=test", cwd=root, **env)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            self.assertNotIn("launch ", result.stdout)
+
     def run_ci(self, directory, transact="", **env):
         """Run the CI enrollment and seeding block with fake aws/awscurl that log every call."""
         log = Path(directory) / "calls"
