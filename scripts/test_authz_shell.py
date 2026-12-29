@@ -18,13 +18,22 @@ class ShellTests(unittest.TestCase):
     def openapi_ui_fixture(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
+        root = Path(temp.name).resolve()
         (root / "scripts").symlink_to(ROOT / "scripts")
         (root / "Makefile").symlink_to(ROOT / "Makefile")
         (root / "terraform/config").mkdir(parents=True)
         (root / "terraform/config/main.tf").touch()
         (root / "api/hack/openapi-ui").mkdir(parents=True)
+        rosa = root / "api/bin/rosa-seaplane-v2"
+        rosa.parent.mkdir()
+        rosa.write_text("""#!/bin/sh
+test "$*" = "create kubeconfig --seaplane-url=https://example.invalid --help" || exit 1
+test -z "$AWS_ACCESS_KEY_ID" || exit 1
+echo '  rosa create kubeconfig [flags]'
+""")
+        rosa.chmod(0o755)
         (root / "api/Makefile").write_text("""openapi-ui:
+\t@test "$$ROSA_CLI_BIN" = "$$EXPECTED_ROSA_CLI"
 \t@test -z "$$AWS_ENDPOINT_URL" && test -z "$$AWS_ENDPOINT_URL_STS"
 \t@if test "$$AWS_PROFILE" = developer; then test "$$AWS_CONFIG_FILE" = "$$SEAPLANE_API_DIR/config"; else \\
 \t  grep -Fq "[profile $$AWS_PROFILE]" "$$AWS_CONFIG_FILE" && \\
@@ -33,10 +42,43 @@ class ShellTests(unittest.TestCase):
 """)
         accounts = str(root / "accounts.json")
         env = dict(SEAPLANE_API_DIR=str(root / "api"), AWS_CONFIG_FILE=str(root / "api/config"),
+                   ROSA_CLI_BIN="", EXPECTED_ROSA_CLI=str(rosa), AWS_ACCESS_KEY_ID="test-only",
                    RRP_ACCOUNTS_INT=accounts, RRP_ACCOUNTS_STAGE=accounts, RRP_ACCOUNTS_DEV=accounts,
                    AWS_ENDPOINT_URL="https://other.example", AWS_ENDPOINT_URL_STS="https://other.example",
                    RRP_AWS_PROFILES_PRESET="", CUSTOMER_PROFILE="", CUSTOMER_ACCOUNT_ID="", ID="")
         return root, env
+
+    def test_openapi_ui_passes_the_checked_cli_to_the_console(self):
+        root, env = self.openapi_ui_fixture()
+        custom = root / "api/custom rosa"
+        Path(env["EXPECTED_ROSA_CLI"]).rename(custom)
+        (root / "link").symlink_to(root / "api/bin")
+        env.update(ROSA_CLI_BIN="link/../custom rosa", EXPECTED_ROSA_CLI=str(custom),
+                   CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
+        result = self.run_shell("make stage-openapi-ui", cwd=root, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launch developer", result.stdout)
+
+    def test_openapi_ui_rejects_missing_or_incompatible_cli_before_account_setup(self):
+        root, env = self.openapi_ui_fixture()
+        custom = root / "rosa"
+        # A bad override must never fall back to the working API checkout binary.
+        env["ROSA_CLI_BIN"] = str(custom)
+        for output, status, executable in [
+            (None, 0, False),
+            ("rosa create kubeconfig [flags]", 0, False),
+            ("rosa create [command]", 0, True),
+            ("rosa create kubeconfig [flags]", 1, True),
+        ]:
+            with self.subTest(output=output, status=status, executable=executable):
+                if output is not None:
+                    custom.write_text(f"#!/bin/sh\necho '{output}'\nexit {status}\n")
+                    custom.chmod(0o755 if executable else 0o644)
+                result = self.run_shell("make int-openapi-ui", cwd=root, **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ROSA_CLI_BIN", result.stderr)
+                self.assertIn("seaplane-v2", result.stderr)
+                self.assertNotIn("launch ", result.stdout)
 
     def test_openapi_ui_targets_and_accounts(self):
         root, env = self.openapi_ui_fixture()

@@ -131,6 +131,17 @@ run_openapi_ui() {
     [[ -d "$api_dir/hack/openapi-ui" ]] \
         || die "OpenAPI UI not found in $api_dir. Check out rosa-seaplane-api alongside this repo or set SEAPLANE_API_DIR."
 
+    # Check the same executable the console will use after make changes directory.
+    # The Seaplane flag is hidden, and an unknown subcommand can print parent help.
+    local rosa="${ROSA_CLI_BIN:-$api_dir/bin/rosa-seaplane-v2}" help
+    [[ -f "$rosa" && -x "$rosa" ]] \
+        || die "No executable ROSA CLI at $rosa. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
+    rosa=$(realpath -- "$rosa") || die "Cannot resolve ROSA_CLI_BIN."
+    if ! help=$(env -i "$rosa" create kubeconfig --seaplane-url=https://example.invalid --help 2>/dev/null) ||
+        [[ "$help" != *"rosa create kubeconfig "* ]]; then
+        die "$rosa must support 'rosa create kubeconfig' with --seaplane-url. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
+    fi
+
     if [[ -n "${CUSTOMER_PROFILE:-}" || -n "${CUSTOMER_ACCOUNT_ID:-}" ]]; then
         [[ -n "${CUSTOMER_PROFILE:-}" && "${CUSTOMER_ACCOUNT_ID:-}" =~ ^[0-9]{12}$ ]] \
             || die "Set CUSTOMER_PROFILE and a 12-digit CUSTOMER_ACCOUNT_ID together"
@@ -149,7 +160,7 @@ run_openapi_ui() {
     # Keep the temporary credential_process config alive for SDK refresh. Don't
     # pass parent make overrides for the endpoint or credentials to the child.
     unset AWS_ENDPOINT_URL AWS_ENDPOINT_URL_STS
-    MAKEFLAGS= AWS_PROFILE="$profile" AWS_REGION="$region" \
+    MAKEFLAGS= ROSA_CLI_BIN="$rosa" AWS_PROFILE="$profile" AWS_REGION="$region" \
         API_URL="$api_url" EXPECTED_ACCOUNT_ID="$expected" \
         make -C "$api_dir" openapi-ui
 }
