@@ -24,7 +24,7 @@ class ShellTests(unittest.TestCase):
         (root / "terraform/config").mkdir(parents=True)
         (root / "terraform/config/main.tf").touch()
         (root / "api/hack/openapi-ui").mkdir(parents=True)
-        rosa = root / "api/bin/rosa-seaplane-v2"
+        rosa = root / "bin/rosa"
         rosa.parent.mkdir()
         rosa.write_text("""#!/bin/sh
 test "$*" = "create kubeconfig --seaplane-url=https://example.invalid --help" || exit 1
@@ -42,7 +42,8 @@ echo '  rosa create kubeconfig [flags]'
 """)
         accounts = str(root / "accounts.json")
         env = dict(SEAPLANE_API_DIR=str(root / "api"), AWS_CONFIG_FILE=str(root / "api/config"),
-                   ROSA_CLI_BIN="", EXPECTED_ROSA_CLI=str(rosa), AWS_ACCESS_KEY_ID="test-only",
+                   PATH=f"{rosa.parent}:{os.environ['PATH']}", ROSA_CLI_BIN=str(rosa),
+                   EXPECTED_ROSA_CLI=str(rosa), AWS_ACCESS_KEY_ID="test-only",
                    RRP_ACCOUNTS_INT=accounts, RRP_ACCOUNTS_STAGE=accounts, RRP_ACCOUNTS_DEV=accounts,
                    AWS_ENDPOINT_URL="https://other.example", AWS_ENDPOINT_URL_STS="https://other.example",
                    RRP_AWS_PROFILES_PRESET="", CUSTOMER_PROFILE="", CUSTOMER_ACCOUNT_ID="", ID="")
@@ -51,18 +52,40 @@ echo '  rosa create kubeconfig [flags]'
     def test_openapi_ui_passes_the_checked_cli_to_the_console(self):
         root, env = self.openapi_ui_fixture()
         custom = root / "api/custom rosa"
-        Path(env["EXPECTED_ROSA_CLI"]).rename(custom)
-        (root / "link").symlink_to(root / "api/bin")
+        custom.write_bytes(Path(env["EXPECTED_ROSA_CLI"]).read_bytes())
+        custom.chmod(0o755)
+        (root / "link").symlink_to(root / "api/hack")
         env.update(ROSA_CLI_BIN="link/../custom rosa", EXPECTED_ROSA_CLI=str(custom),
                    CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
         result = self.run_shell("make stage-openapi-ui", cwd=root, **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("launch developer", result.stdout)
 
+    def test_openapi_ui_uses_only_the_first_rosa_on_path_when_unset(self):
+        root, env = self.openapi_ui_fixture()
+        env.update(CUSTOMER_PROFILE="developer", CUSTOMER_ACCOUNT_ID="123456789012")
+        command = "unset ROSA_CLI_BIN; make int-openapi-ui"
+        result = self.run_shell(command, cwd=root, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("launch developer", result.stdout)
+
+        # A compatible CLI later on PATH or in the API checkout must not mask a bad one.
+        old = root / "api/bin/rosa-seaplane-v2"
+        old.parent.mkdir()
+        old.symlink_to(env["EXPECTED_ROSA_CLI"])
+        first = root / "rosa"
+        first.write_text("#!/bin/sh\necho 'rosa create [command]'\n")
+        first.chmod(0o755)
+        env["PATH"] = f"{root}:{env['PATH']}"
+        result = self.run_shell(command, cwd=root, **env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(first), result.stderr)
+        self.assertNotIn("launch ", result.stdout)
+
     def test_openapi_ui_rejects_missing_or_incompatible_cli_before_account_setup(self):
         root, env = self.openapi_ui_fixture()
         custom = root / "rosa"
-        # A bad override must never fall back to the working API checkout binary.
+        # A bad override must never fall back to the working rosa on PATH.
         env["ROSA_CLI_BIN"] = str(custom)
         for output, status, executable in [
             (None, 0, False),

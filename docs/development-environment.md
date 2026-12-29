@@ -309,7 +309,7 @@ Example commands:
 
 The [local console](http://127.0.0.1:8282/) requires Go, Make and a sibling checkout of [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api). Set `SEAPLANE_API_DIR` if the API checkout is elsewhere.
 
-[Build the Seaplane CLI](../README.md#local-platform-api-console) and export `ROSA_CLI_BIN` with its absolute path, or put the executable at `bin/rosa-seaplane-v2` in the API checkout. All three launchers check that the CLI accepts `--seaplane-url` for `rosa create kubeconfig` before setting up AWS credentials. They pass that same binary to the console for infrastructure creation and terminal access.
+[Build the Seaplane CLI](../README.md#local-platform-api-console) and export `ROSA_CLI_BIN` with its absolute path, or leave it unset to use the first `rosa` on `PATH`. All three launchers check that the selected CLI accepts `--seaplane-url` for `rosa create kubeconfig` before setting up AWS credentials. If the check fails, startup stops. Otherwise the console uses that same binary for infrastructure creation and terminal access.
 
 From the root of `rosa-seaplane`, choose a target.
 

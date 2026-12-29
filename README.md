@@ -51,7 +51,7 @@ For local development and testing, use the ephemeral workflow to provision a sho
 
 Check out [rosa-seaplane-api](https://github.com/openshift-online/rosa-seaplane-api) alongside this repository, or set `SEAPLANE_API_DIR` to an API checkout containing `hack/openapi-ui`.
 
-All three launchers require a trusted ROSA CLI from the [`seaplane-v2` branch](https://github.com/openshift/rosa/tree/seaplane-v2). Set `ROSA_CLI_BIN` to the executable's absolute path. If you need a build, run these commands from the root of `rosa-seaplane` in the same shell you use to launch the console.
+All three launchers require a trusted ROSA CLI from the [`seaplane-v2` branch](https://github.com/openshift/rosa/tree/seaplane-v2). They use `ROSA_CLI_BIN` if set, otherwise the first `rosa` on `PATH`. If you need a build, run these commands from the root of `rosa-seaplane` in the same shell you use to launch the console.
 
 ```bash
 git clone --branch seaplane-v2 --single-branch https://github.com/openshift/rosa.git ../rosa
@@ -59,7 +59,7 @@ make -C ../rosa rosa
 export ROSA_CLI_BIN="$PWD/../rosa/rosa"
 ```
 
-If `ROSA_CLI_BIN` is unset, the launchers check `bin/rosa-seaplane-v2` in the API checkout. They stop before starting the console if the binary is missing or does not support `rosa create kubeconfig` with `--seaplane-url`.
+The version number alone doesn't identify a Seaplane build. Before AWS setup, the launcher runs `create kubeconfig --seaplane-url=https://example.invalid --help` with the selected CLI. It requires a successful exit and help for `rosa create kubeconfig`. If the executable is missing or the check fails, the launcher stops without trying another binary.
 
 Run `make int-openapi-ui`, `make stage-openapi-ui` or `make ephemeral-openapi-ui ID=1234` from this repository. See [Explore the Platform API locally](docs/development-environment.md#explore-the-platform-api-locally) for prerequisites, environment selection and using your own AWS account.
 

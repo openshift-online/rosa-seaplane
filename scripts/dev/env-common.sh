@@ -131,12 +131,19 @@ run_openapi_ui() {
     [[ -d "$api_dir/hack/openapi-ui" ]] \
         || die "OpenAPI UI not found in $api_dir. Check out rosa-seaplane-api alongside this repo or set SEAPLANE_API_DIR."
 
-    # Check the same executable the console will use after make changes directory.
-    # The Seaplane flag is hidden, and an unknown subcommand can print parent help.
-    local rosa="${ROSA_CLI_BIN:-$api_dir/bin/rosa-seaplane-v2}" help
+    # Resolve once so the console uses the checked binary even after make changes directory.
+    local rosa help
+    if [[ -n "${ROSA_CLI_BIN+x}" ]]; then
+        rosa="$ROSA_CLI_BIN"
+    else
+        rosa=$(type -P rosa) || die "No rosa on PATH. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
+    fi
     [[ -f "$rosa" && -x "$rosa" ]] \
-        || die "No executable ROSA CLI at $rosa. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
-    rosa=$(realpath -- "$rosa") || die "Cannot resolve ROSA_CLI_BIN."
+        || die "Cannot execute '$rosa'. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
+    rosa=$(realpath -- "$rosa") || die "Cannot resolve the ROSA CLI path."
+
+    # The version number doesn't identify Seaplane builds. Probe the hidden flag
+    # and check the subcommand because Cobra may return parent help on success.
     if ! help=$(env -i "$rosa" create kubeconfig --seaplane-url=https://example.invalid --help 2>/dev/null) ||
         [[ "$help" != *"rosa create kubeconfig "* ]]; then
         die "$rosa must support 'rosa create kubeconfig' with --seaplane-url. Set ROSA_CLI_BIN to a seaplane-v2 build (see README.md)."
