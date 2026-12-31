@@ -110,6 +110,7 @@ resource "aws_api_gateway_deployment" "main" {
       aws_api_gateway_method.root.id,
       aws_api_gateway_integration.proxy.id,
       aws_api_gateway_integration.root.id,
+      local.gateway_audit_request_parameters,
       aws_api_gateway_rest_api_policy.main.policy,
       local.sso_deployment_config,
     ]))
@@ -235,6 +236,7 @@ resource "aws_api_gateway_stage" "main" {
     destination_arn = aws_cloudwatch_log_group.api_gateway_access.arn
     format = jsonencode({
       requestId          = "$context.requestId"
+      extendedRequestId  = "$context.extendedRequestId"
       ip                 = "$context.identity.sourceIp"
       caller             = "$context.identity.caller"
       user               = "$context.identity.user"
