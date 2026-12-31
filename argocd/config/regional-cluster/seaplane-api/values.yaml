@@ -53,6 +53,11 @@ seaplane-api:
     secretName: seaplane-db-dsn
     secretKey: dsn
 
+  # Storage schema sync Job (runs storage-schema-ctl sync as a PostSync hook
+  # without sync waves; requires the chart revision from rosa-seaplane-api#750)
+  storageSchemaSync:
+    enabled: true
+
   # Deployment configuration
   deployment:
     replicas: 2
