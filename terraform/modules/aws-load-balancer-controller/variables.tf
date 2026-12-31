@@ -3,6 +3,16 @@ variable "cluster_name" {
   type        = string
 }
 
+variable "target_group_arns" {
+  description = "Target groups the controller may register targets in via TargetGroupBinding"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.target_group_arns) > 0
+    error_message = "At least one TargetGroupBinding target group ARN must be provided."
+  }
+}
+
 variable "namespace" {
   description = "Kubernetes namespace where the LBC is deployed"
   type        = string
