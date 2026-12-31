@@ -1,6 +1,6 @@
 dependencies:
 - name: prometheus-yet-another-cloudwatch-exporter
   repository: https://prometheus-community.github.io/helm-charts
-  version: 0.45.0
-digest: sha256:66728eadf9e660565a67da46bc27210dce81f04ccaa721ff1ae968c1e6d304c7
-generated: "2026-11-11T18:49:28.099417+05:30"
+  version: 0.52.0
+digest: sha256:8e97411a0c2572050c8126510fea617037724233a4d14c9e0777b9d0415f64e1
+generated: "2026-12-15T04:07:59.315614446Z"
