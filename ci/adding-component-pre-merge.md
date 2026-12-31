@@ -43,6 +43,20 @@ To give your component the same check, tell Prow which image to build, where Sea
 
 3. **Enable and run it.** Run `make update` and `make checkconfig` in `openshift/release`. Include the generated files in the config PR. After it merges, comment `/test on-demand-e2e` on a PR in your component repo.
 
+## Vendored helm chart
+
+When `target` sits in a wrapper chart whose `Chart.sources.yaml` repository is the component repo under test, provision rebuilds that chart before the temporary branch is pushed. The tree is the PR merged into its base when `PULL_BASE_SHA` is a full commit SHA, `PULL_BASE_REF` is set, and `PULL_NUMBER` is numeric. That is the same source the image build uses. If any of those are missing, the recorded commit is packaged by itself. One checkout is packaged into every matching chart:
+
+1. Sets the source `revision` to that merge commit.
+2. If the chart `version` changed, updates the wrapper dependency to match. The version has to be a Helm chart version.
+3. Rebuilds `charts/<name>-<version>.tgz` and rewrites `Chart.sources.sha256`.
+
+No extra job keys are required. The API on-demand job overrides both the platform-api and seaplane-operator images, so both vendored charts are rebuilt from that merge and deployed with the PR images. The image override stays in the wrapper values; the rebuilt archive is what carries chart edits from the PR and from base.
+
+`PR_SOURCE_SHA` still fills a non-vendored child-chart ref. Vendored charts are updated from `Chart.sources.yaml` and the rebuilt archive.
+
+A local provision can pass `COMPONENT_PR_REPOSITORY` (`owner/name` or a GitHub URL) and `COMPONENT_PR_SHA` (a full commit SHA). That commit is packaged as-is unless `PULL_BASE_SHA`, `PULL_BASE_REF`, and a numeric `PULL_NUMBER` are all set. Without a full SHA, pinned charts stay as they are.
+
 ## Working examples
 
 | Component CI config                                                                                                                                        | PR comment                | Example                                                  |

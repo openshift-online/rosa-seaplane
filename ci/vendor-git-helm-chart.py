@@ -74,6 +74,54 @@ def run(*args: str, stdout=None) -> str:
     return ""
 
 
+def _github_slug(value: str) -> str | None:
+    match = re.fullmatch(
+        r"(?:https?://github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?",
+        value.strip(),
+    )
+    if match:
+        return f"{match.group(1)}/{match.group(2)}".lower()
+    return None
+
+
+def _same_repository(origin: str, repository: str) -> bool:
+    if origin == repository:
+        return True
+    origin_slug = _github_slug(origin)
+    repository_slug = _github_slug(repository)
+    if origin_slug and origin_slug == repository_slug:
+        return True
+    origin_path = Path(origin)
+    repository_path = Path(repository)
+    return origin_path.exists() and repository_path.exists() and origin_path.resolve() == repository_path.resolve()
+
+
+def local_checkout(repository: str, revision: str) -> Path | None:
+    """Return a prepared checkout of ``repository`` at ``revision``, when one was provided.
+
+    ``HELM_VENDOR_LOCAL_CHECKOUT`` is a git worktree whose origin is the component
+    repo. A merge of the PR into its base is not on the remote, so the archive
+    has to come from that worktree. Other dependencies still fetch.
+    """
+    raw = os.environ.get("HELM_VENDOR_LOCAL_CHECKOUT", "").strip()
+    if not raw:
+        return None
+    checkout = Path(raw)
+    if not checkout.is_dir():
+        raise SystemExit(f"HELM_VENDOR_LOCAL_CHECKOUT is not a directory: {raw}")
+    origin = run("git", "-C", str(checkout), "remote", "get-url", "origin")
+    if not _same_repository(origin, repository):
+        return None
+    try:
+        resolved = run("git", "-C", str(checkout), "rev-parse", f"{revision}^{{commit}}")
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "").strip()
+        raise SystemExit(f"{checkout} does not contain {revision}: {detail}") from exc
+    if resolved != revision:
+        raise SystemExit(f"{checkout} resolved {revision} to {resolved}")
+    return checkout
+
+
 def main() -> None:
     if len(sys.argv) != 2:
         raise SystemExit("usage: vendor-git-helm-chart.py CHART_DIR")
@@ -118,14 +166,20 @@ def main() -> None:
             if chart_subpath.is_absolute() or ".." in chart_subpath.parts:
                 raise SystemExit(f"invalid chartPath for {name}: {chart_path}")
 
-            clone = temp_dir / f"{name}-repo"
-            run("git", "init", "--quiet", str(clone))
-            run("git", "-C", str(clone), "remote", "add", "origin", repository)
-            print(f"Fetching {repository} at {revision}")
-            run("git", "-C", str(clone), "fetch", "--quiet", "--depth=1", "origin", revision)
-            resolved = run("git", "-C", str(clone), "rev-parse", "FETCH_HEAD^{commit}")
-            if resolved != revision:
-                raise SystemExit(f"fetched {resolved}, expected {revision} for {name}")
+            checkout = local_checkout(repository, revision)
+            if checkout is not None:
+                clone = checkout
+                resolved = revision
+                print(f"Packaging {repository} at {revision} from {checkout}")
+            else:
+                clone = temp_dir / f"{name}-repo"
+                run("git", "init", "--quiet", str(clone))
+                run("git", "-C", str(clone), "remote", "add", "origin", repository)
+                print(f"Fetching {repository} at {revision}")
+                run("git", "-C", str(clone), "fetch", "--quiet", "--depth=1", "origin", revision)
+                resolved = run("git", "-C", str(clone), "rev-parse", "FETCH_HEAD^{commit}")
+                if resolved != revision:
+                    raise SystemExit(f"fetched {resolved}, expected {revision} for {name}")
 
             source_tar = temp_dir / f"{name}-source.tar"
             with source_tar.open("wb") as output:

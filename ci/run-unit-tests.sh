@@ -21,3 +21,7 @@ echo "=== Running promtool rule tests ==="
 echo ""
 echo "=== Running Helm lock / vendored tgz check ==="
 ./ci/check-helm-locks.sh
+
+echo ""
+echo "=== Running vendored chart PR override tests ==="
+uv run ci/ephemeral-provider/test_chart_override.py
