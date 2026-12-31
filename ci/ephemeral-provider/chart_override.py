@@ -179,9 +179,10 @@ def refresh_chart_dir(
 def merged_tree(repository: str, head: str, env: Mapping[str, str]) -> Path:
     """Check out the component tree the image was built from.
 
-    When Prow provides ``PULL_BASE_SHA``, ``PULL_BASE_REF``, and
-    ``PULL_NUMBER``, merge ``head`` into that base the same way the e2e
-    runner checks out the repo under test. Otherwise check out ``head``.
+    When ``PULL_BASE_SHA`` is a full commit SHA, ``PULL_BASE_REF`` is a
+    branch name, and ``PULL_NUMBER`` is numeric, merge ``head`` into that
+    base. The fetch uses those recorded SHAs, not the current branch or PR
+    ref. Otherwise check out ``head``.
     """
     if not _SHA.fullmatch(head):
         raise RuntimeError(f"component revision must be a full commit SHA, got {head!r}")
@@ -200,8 +201,8 @@ def merged_tree(repository: str, head: str, env: Mapping[str, str]) -> Path:
                 "--quiet",
                 "--no-tags",
                 "origin",
-                f"refs/heads/{base_ref}",
-                f"refs/pull/{number}/head",
+                base,
+                head,
             )
             _git("-C", str(dest), "checkout", "--quiet", "-b", "e2e-under-test", base)
             _git(

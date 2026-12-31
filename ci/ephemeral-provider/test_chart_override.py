@@ -231,13 +231,22 @@ def test_packages_the_pr_merged_into_base(tmp_path):
         "charts/demo/templates/pr.yaml",
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: pr\ndata:\n  value: from-pr\n",
     )
-    _git(upstream, "update-ref", "refs/pull/17/head", pr)
     _git(upstream, "checkout", "--quiet", "main")
     base = _commit_file(
         upstream,
         "charts/demo/templates/base.yaml",
         "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: base\ndata:\n  value: from-base\n",
     )
+    # The PR ref now points at a different commit. Packaging must use the
+    # recorded SHAs, which are still reachable from the base and PR branches.
+    _git(upstream, "checkout", "--quiet", "--orphan", "rewritten")
+    _commit_file(
+        upstream,
+        "charts/demo/templates/pr.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: pr\ndata:\n  value: from-replacement\n",
+    )
+    _git(upstream, "update-ref", "refs/pull/17/head", "HEAD")
+    _git(upstream, "checkout", "--quiet", "main")
 
     work = tmp_path / "platform"
     _install_vendor_tools(work)
@@ -259,11 +268,35 @@ def test_packages_the_pr_merged_into_base(tmp_path):
 
     assert "from-base" in rendered
     assert "from-pr" in rendered
+    assert "from-replacement" not in rendered
     assert "quay.io/rrp-dev-ci/demo:ci-17-99" in rendered
     recorded = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())["sources"][0]
     assert recorded["version"] == "0.1.0"
     assert recorded["revision"] != pr
     assert recorded["revision"] != base
+
+
+def test_incomplete_base_identity_packages_the_recorded_commit(tmp_path):
+    upstream = tmp_path / "upstream"
+    _git_repo(upstream)
+    _commit_chart(upstream, "initial")
+    _git(upstream, "checkout", "--quiet", "-b", "pr")
+    pr = _commit_file(upstream, "charts/demo/templates/pr.yaml", "from-pr\n")
+    _git(upstream, "checkout", "--quiet", "main")
+    base = _commit_file(upstream, "charts/demo/templates/base.yaml", "from-base\n")
+
+    checkout = chart_override.merged_tree(
+        str(upstream.resolve()),
+        pr,
+        {"PULL_BASE_SHA": base, "PULL_BASE_REF": "main"},
+    )
+    try:
+        text = (checkout / "charts" / "demo" / "templates" / "pr.yaml").read_text()
+        assert text == "from-pr\n"
+        assert not (checkout / "charts" / "demo" / "templates" / "base.yaml").exists()
+        assert _git(checkout, "rev-parse", "HEAD").strip() == pr
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
 
 
 def _wrapper(
