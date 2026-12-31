@@ -7,6 +7,7 @@ provider "aws" {
     tags = merge(
       {
         app-code      = var.app_code
+        service-name  = "rosa-seaplane"
         service-phase = var.service_phase
         cost-center   = var.cost_center
         environment   = var.environment

@@ -1,5 +1,26 @@
 provider "aws" {
   region = var.region
+
+  # These organization tags are managed outside this state. Ignore their drift
+  # while keeping the service-name default tag under Terraform control.
+  ignore_tags {
+    keys = [
+      "app",
+      "app-code",
+      "cost-center",
+      "environment",
+      "managed_by_integration",
+      "organization",
+      "owner",
+      "service-phase",
+    ]
+  }
+
+  default_tags {
+    tags = {
+      service-name = "rosa-seaplane"
+    }
+  }
 }
 
 data "aws_caller_identity" "current" {}

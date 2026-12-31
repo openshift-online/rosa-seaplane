@@ -1,6 +1,26 @@
 provider "aws" {
   region            = var.region
   use_fips_endpoint = can(regex("^(us|us-gov)-", var.region)) ? true : false
+
+  # The organization owns these tags; keep the service tag under Terraform control.
+  ignore_tags {
+    keys = [
+      "app",
+      "app-code",
+      "cost-center",
+      "environment",
+      "managed_by_integration",
+      "organization",
+      "owner",
+      "service-phase",
+    ]
+  }
+
+  default_tags {
+    tags = {
+      service-name = "rosa-seaplane"
+    }
+  }
 }
 
 data "aws_caller_identity" "current" {}

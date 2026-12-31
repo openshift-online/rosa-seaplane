@@ -51,8 +51,10 @@ provider "aws" {
   default_tags {
     tags = {
       app-code      = "APP001"        # CMDB Application ID (required)
+      service-name  = "rosa-seaplane" # Service name for resource attribution (required)
       service-phase = "development"   # development, staging, or production (required)
       cost-center   = "123"          # 3-digit cost center code (required)
+      environment   = "development"  # Environment name (required)
     }
   }
 }
