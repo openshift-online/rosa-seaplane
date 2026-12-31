@@ -56,11 +56,6 @@ def test_chart_dir_follows_the_override_target(tmp_path):
         chart_override.chart_dir_for_target(tmp_path, os_rel(tmp_path, outside))
 
 
-def test_image_ref_is_read_from_nested_override():
-    data = {"seaplane-operator": {"image": {"repository": "quay.io/rrp-dev-ci/seaplane-operator", "tag": "ci-1"}}}
-    assert chart_override.image_ref_from_override(data) == ("quay.io/rrp-dev-ci/seaplane-operator", "ci-1")
-
-
 def test_git_chart_is_rebuilt_from_the_matching_pr(tmp_path, monkeypatch):
     chart = _wrapper(tmp_path)
     other = "https://github.com/openshift-online/other.git"
@@ -90,21 +85,20 @@ def test_git_chart_is_rebuilt_from_the_matching_pr(tmp_path, monkeypatch):
             }
         )
     )
+    checkout = tmp_path / "merged"
+    _git_repo(checkout)
+    _commit_chart(checkout, "merged", version="0.2.0")
+    head = _git(checkout, "rev-parse", "HEAD").strip()
     seen = {}
 
-    def vendor(work_dir, chart_dir):
+    def vendor(work_dir, chart_dir, checkout=None):
         seen["chart"] = yaml.safe_load((chart_dir / "Chart.yaml").read_text())
         seen["sources"] = yaml.safe_load((chart_dir / "Chart.sources.yaml").read_text())
 
-    monkeypatch.setattr(
-        chart_override,
-        "_read_upstream_chart_yaml",
-        lambda repository, revision, chart_path: {"name": "demo", "version": "0.2.0"},
-    )
     monkeypatch.setattr(chart_override, "_run_vendor", vendor)
 
-    assert chart_override.refresh_chart_dir(tmp_path, chart, SLUG, PR_SHA, None) is True
-    assert seen["sources"]["sources"][0]["revision"] == PR_SHA
+    assert chart_override.refresh_chart_dir(tmp_path, chart, SLUG, checkout) is True
+    assert seen["sources"]["sources"][0]["revision"] == head
     assert seen["sources"]["sources"][0]["version"] == "0.2.0"
     assert seen["sources"]["sources"][1]["revision"] == PINNED
     assert seen["chart"]["dependencies"][0]["version"] == "0.2.0"
@@ -114,7 +108,7 @@ def test_git_chart_is_rebuilt_from_the_matching_pr(tmp_path, monkeypatch):
 def test_unrelated_chart_is_left_pinned(tmp_path, monkeypatch):
     chart = _wrapper(tmp_path, repo="https://github.com/openshift-online/other.git")
     monkeypatch.setattr(chart_override, "_run_vendor", lambda *args: pytest.fail("vendor should not run"))
-    assert chart_override.refresh_chart_dir(tmp_path, chart, SLUG, PR_SHA, None) is False
+    assert chart_override.refresh_chart_dir(tmp_path, chart, SLUG, tmp_path) is False
     loaded = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())
     assert loaded["sources"][0]["revision"] == PINNED
 
@@ -133,51 +127,49 @@ def test_missing_pr_sha_skips_refresh(tmp_path):
     assert loaded["sources"][0]["revision"] == PINNED
 
 
-def test_oci_chart_ref_follows_the_pr_image(tmp_path, monkeypatch):
-    chart = _wrapper(tmp_path, repo="oci://quay.io/rrp/demo", revision="0.1.0")
-    charts = chart / "charts"
-    charts.mkdir()
-    (charts / "demo-0.1.0.tgz").write_bytes(b"old")
-    monkeypatch.setattr(chart_override, "_sync_lock", lambda *args: None)
+def test_one_checkout_rebuilds_every_matching_chart(tmp_path, monkeypatch):
+    _wrapper(tmp_path)
+    _wrapper(tmp_path, rel="argocd/config/regional-cluster/operator")
+    checkout = tmp_path / "merged"
+    _git_repo(checkout)
+    _commit_chart(checkout, "merged", version="0.2.0")
+    seen = []
 
-    image = ("quay.io/rrp-dev-ci/demo", "ci-17-99")
-    assert chart_override.refresh_chart_dir(tmp_path, chart, SLUG, PR_SHA, image) is True
+    monkeypatch.setattr(chart_override, "merged_tree", lambda *_args: seen.append("tree") or checkout)
+    monkeypatch.setattr(chart_override, "_run_vendor", lambda *_args: seen.append("vendor"))
+    head = _git(checkout, "rev-parse", "HEAD").strip()
 
-    sources = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())["sources"][0]
-    assert sources["repository"] == "oci://quay.io/rrp-dev-ci/demo"
-    assert sources["revision"] == "ci-17-99"
-    dependency = yaml.safe_load(chart.joinpath("Chart.yaml").read_text())["dependencies"][0]
-    assert dependency["repository"] == "oci://quay.io/rrp-dev-ci/demo"
-    assert dependency["version"] == "ci-17-99"
-    assert not (charts / "demo-0.1.0.tgz").exists()
-
-
-def test_oci_chart_requires_a_resolved_image_ref(tmp_path):
-    chart = _wrapper(tmp_path, repo="oci://quay.io/rrp/demo", revision="0.1.0")
-    with pytest.raises(RuntimeError, match="OCI"):
-        chart_override.refresh_chart_dir(tmp_path, chart, SLUG, PR_SHA, None)
-    with pytest.raises(RuntimeError, match="IMAGE_TAG"):
-        chart_override.refresh_chart_dir(tmp_path, chart, SLUG, PR_SHA, ("quay.io/demo", "IMAGE_TAG"))
-
-
-def test_refresh_uses_the_override_image_and_pr_identity(tmp_path, monkeypatch):
-    _wrapper(tmp_path, repo="oci://quay.io/rrp/demo", revision="0.1.0")
     override = tmp_path / "override.yaml"
     override.write_text("demo:\n  image:\n    repository: quay.io/rrp-dev-ci/demo\n    tag: ci-9\n")
-    calls = []
-
-    def refresh(work_dir, chart_dir, slug, sha, image):
-        calls.append((slug, sha, image, chart_dir.name))
-        return True
-
-    monkeypatch.setattr(chart_override, "refresh_chart_dir", refresh)
     refreshed = chart_override.refresh_component_charts(
         tmp_path,
-        [("argocd/config/regional-cluster/demo/values.yaml", str(override))],
+        [
+            ("argocd/config/regional-cluster/demo/values.yaml", str(override)),
+            ("argocd/config/regional-cluster/operator/values.yaml", str(override)),
+        ],
         {"PULL_PULL_SHA": PR_SHA, "REPO_OWNER": "openshift-online", "REPO_NAME": "demo-api"},
     )
-    assert len(refreshed) == 1
-    assert calls == [(SLUG, PR_SHA, ("quay.io/rrp-dev-ci/demo", "ci-9"), "demo")]
+    assert seen.count("tree") == 1
+    assert seen.count("vendor") == 2
+    assert len(refreshed) == 2
+    for chart_dir in refreshed:
+        recorded = yaml.safe_load((chart_dir / "Chart.sources.yaml").read_text())["sources"][0]
+        assert recorded["revision"] == head
+        assert recorded["version"] == "0.2.0"
+
+
+def test_chart_version_must_stay_inside_the_charts_directory(tmp_path):
+    upstream = tmp_path / "upstream"
+    _git_repo(upstream)
+    _commit_chart(upstream, "bad", version="../evil")
+    work = tmp_path / "platform"
+    chart = _wrapper(work, repo=str(upstream.resolve()))
+    source = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())["sources"][0]
+    chart_meta = yaml.safe_load(chart.joinpath("Chart.yaml").read_text())
+    with pytest.raises(RuntimeError, match="Helm chart version"):
+        chart_override._retarget_git_source(chart, chart_meta, source, upstream)
+    dependency = yaml.safe_load(chart.joinpath("Chart.yaml").read_text())["dependencies"][0]
+    assert dependency["version"] == "0.1.0"
 
 
 def test_git_archive_is_rebuilt_from_the_pr_commit(tmp_path):
@@ -185,6 +177,7 @@ def test_git_archive_is_rebuilt_from_the_pr_commit(tmp_path):
     _git_repo(upstream)
     pinned = _commit_chart(upstream, "pinned contents")
     pr = _commit_chart(upstream, "pr contents", version="0.2.0")
+    _git(upstream, "remote", "add", "origin", str(upstream.resolve()))
 
     work = tmp_path / "platform"
     _install_vendor_tools(work)
@@ -192,13 +185,17 @@ def test_git_archive_is_rebuilt_from_the_pr_commit(tmp_path):
     # this drives the same retarget + package steps production runs once a
     # source has been selected, against a real git history.
     chart = _wrapper(work, repo=str(upstream.resolve()), revision=pinned, version="0.1.0")
+    chart_override._run_vendor(work, chart, upstream)
+    pinned_archive = chart / "charts" / "demo-0.1.0.tgz"
+    assert pinned_archive.is_file()
+
+    _git(upstream, "checkout", "--quiet", pr)
     source = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())["sources"][0]
     chart_meta = yaml.safe_load(chart.joinpath("Chart.yaml").read_text())
-    chart_override._retarget_git_source(chart, chart_meta, source, pr)
+    chart_override._retarget_git_source(chart, chart_meta, source, upstream)
     chart_override._dump_yaml(chart / "Chart.yaml", chart_meta)
-    meta = {"sources": [source]}
-    chart_override._dump_yaml(chart / "Chart.sources.yaml", meta)
-    chart_override._run_vendor(work, chart)
+    chart_override._dump_yaml(chart / "Chart.sources.yaml", {"sources": [source]})
+    chart_override._run_vendor(work, chart, upstream)
 
     archive = chart / "charts" / "demo-0.2.0.tgz"
     assert archive.is_file()
@@ -212,8 +209,71 @@ def test_git_archive_is_rebuilt_from_the_pr_commit(tmp_path):
     assert recorded["version"] == "0.2.0"
 
 
-def _wrapper(root: Path, repo: str = REPO, revision: str = PINNED, version: str = "0.1.0") -> Path:
-    chart = root / "argocd" / "config" / "regional-cluster" / "demo"
+def test_packages_the_pr_merged_into_base(tmp_path):
+    upstream = tmp_path / "upstream"
+    _git_repo(upstream)
+    _commit_chart(
+        upstream,
+        "\n".join(
+            [
+                "apiVersion: v1",
+                "kind: ConfigMap",
+                "metadata:",
+                "  name: image",
+                "data:",
+                '  image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"',
+            ]
+        ),
+    )
+    _git(upstream, "checkout", "--quiet", "-b", "pr")
+    pr = _commit_file(
+        upstream,
+        "charts/demo/templates/pr.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: pr\ndata:\n  value: from-pr\n",
+    )
+    _git(upstream, "update-ref", "refs/pull/17/head", pr)
+    _git(upstream, "checkout", "--quiet", "main")
+    base = _commit_file(
+        upstream,
+        "charts/demo/templates/base.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: base\ndata:\n  value: from-base\n",
+    )
+
+    work = tmp_path / "platform"
+    _install_vendor_tools(work)
+    chart = _wrapper(work, version="0.1.0")
+    (chart / "values.yaml").write_text(
+        "demo:\n  image:\n    repository: quay.io/rrp-dev-ci/demo\n    tag: ci-17-99\n"
+    )
+    checkout = chart_override.merged_tree(
+        str(upstream.resolve()),
+        pr,
+        {"PULL_BASE_SHA": base, "PULL_BASE_REF": "main", "PULL_NUMBER": "17"},
+    )
+    try:
+        _git(checkout, "remote", "set-url", "origin", REPO)
+        assert chart_override.refresh_chart_dir(work, chart, SLUG, checkout) is True
+        rendered = _helm_template(chart)
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
+
+    assert "from-base" in rendered
+    assert "from-pr" in rendered
+    assert "quay.io/rrp-dev-ci/demo:ci-17-99" in rendered
+    recorded = yaml.safe_load(chart.joinpath("Chart.sources.yaml").read_text())["sources"][0]
+    assert recorded["version"] == "0.1.0"
+    assert recorded["revision"] != pr
+    assert recorded["revision"] != base
+
+
+def _wrapper(
+    root: Path,
+    repo: str = REPO,
+    revision: str = PINNED,
+    version: str = "0.1.0",
+    rel: str = "argocd/config/regional-cluster/demo",
+) -> Path:
+    chart = root / rel
     chart.mkdir(parents=True)
     dependency_repo = repo if repo.startswith("oci://") else f"git+{repo}"
     (chart / "values.yaml").write_text("demo:\n  image:\n    repository: quay.io/demo\n    tag: pinned\n")
@@ -259,7 +319,7 @@ def _install_vendor_tools(work: Path) -> None:
 
 def _git_repo(path: Path) -> None:
     path.mkdir()
-    _git(path, "init", "--quiet")
+    _git(path, "init", "--quiet", "-b", "main")
     _git(path, "config", "user.email", "test@example.com")
     _git(path, "config", "user.name", "test")
     _git(path, "config", "uploadpack.allowAnySHA1InWant", "true")
@@ -277,6 +337,27 @@ def _commit_chart(repo: Path, contents: str, version: str = "0.1.0") -> str:
     _git(repo, "add", "-A")
     _git(repo, "commit", "--quiet", "-m", contents)
     return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _commit_file(repo: Path, relative: str, contents: str) -> str:
+    path = repo / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(contents)
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "--quiet", "-m", relative)
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _helm_template(chart: Path) -> str:
+    result = subprocess.run(
+        ["helm", "template", "demo", str(chart)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr or result.stdout)
+    return result.stdout
 
 
 def _git(repo: Path, *args: str) -> str:

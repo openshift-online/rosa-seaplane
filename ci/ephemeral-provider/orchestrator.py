@@ -645,8 +645,8 @@ class EphemeralEnvOrchestrator:
         field when present.
 
         When the override lands in a wrapper chart vendored from the component
-        PR, the chart archive (or OCI ref) is refreshed from that PR before
-        the ephemeral branch is rendered and pushed.
+        repo, the chart archive is rebuilt from the PR merged into its base
+        before the ephemeral branch is rendered and pushed.
         """
         if not self.provision_overrides:
             return

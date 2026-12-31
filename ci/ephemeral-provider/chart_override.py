@@ -5,12 +5,11 @@ matching ``charts/<name>-<version>.tgz``. An image-tag override does not
 change that archive, so a PR's chart edits never reach the ephemeral cluster.
 
 After provision overrides are merged, charts whose override target lives in
-the wrapper directory are refreshed from the component PR:
-
-- Git sources for that repo: ``revision`` becomes the PR commit, the
-  ``.tgz`` is rebuilt, and ``Chart.sources.sha256`` is rewritten.
-- OCI sources (``oci://``): the chart ref becomes ``oci://<image repo>`` at
-  the PR image tag, which is the PR-built chart published with the image.
+the wrapper directory and whose git source is the component repo are
+repackaged. The tree is the PR merged into ``PULL_BASE_SHA``, the same
+source the image build uses. One checkout is packaged into every matching
+chart. The recorded revision is that merge commit. It is not a branch on the
+remote; the ephemeral branch carries the rebuilt archive.
 """
 
 from __future__ import annotations
@@ -21,6 +20,7 @@ import importlib.util
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -34,6 +34,16 @@ log = logging.getLogger(__name__)
 _SHA = re.compile(r"[0-9a-f]{40}")
 _GITHUB_REPO = re.compile(r"(?:https?://github\.com/|git@github\.com:)([^/\s]+)/([^/\s]+?)(?:\.git)?/?$")
 _SLUG = re.compile(r"[\w.-]+/[\w.-]+")
+_PULL_NUMBER = re.compile(r"[0-9]+")
+_GIT_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+# Helm chart versions are semantic versions. Rejecting anything else also
+# keeps the archive name inside charts/.
+_CHART_VERSION = re.compile(
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+    r"(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+    r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"
+)
+_LOCAL_CHECKOUT = "HELM_VENDOR_LOCAL_CHECKOUT"
 
 
 def github_slug(value: str) -> str | None:
@@ -89,26 +99,6 @@ def chart_dir_for_target(work_dir: Path, target: str) -> Path | None:
         current = current.parent
 
 
-def image_ref_from_override(data: object) -> tuple[str, str] | None:
-    """Return the last ``image.repository`` / ``image.tag`` pair in a fragment."""
-    found: tuple[str, str] | None = None
-
-    def walk(node: object) -> None:
-        nonlocal found
-        if isinstance(node, dict):
-            image = node.get("image")
-            if isinstance(image, dict) and image.get("repository") and image.get("tag"):
-                found = (str(image["repository"]), str(image["tag"]))
-            for value in node.values():
-                walk(value)
-        elif isinstance(node, list):
-            for item in node:
-                walk(item)
-
-    walk(data)
-    return found
-
-
 def refresh_component_charts(
     work_dir: Path,
     overrides: Sequence[tuple[str, str]],
@@ -117,38 +107,45 @@ def refresh_component_charts(
     """Refresh vendored charts touched by component image overrides.
 
     ``overrides`` is the provision override list ``(repo-relative target, override file)``.
-    Returns the chart directories that were rebuilt or retargeted.
+    Returns the chart directories that were rebuilt.
     """
     if not overrides:
         return []
-    pr = component_pr(os.environ if env is None else env)
+    job = os.environ if env is None else env
+    pr = component_pr(job)
     if pr is None:
         return []
     slug, sha = pr
 
     grouped: dict[Path, list[str]] = {}
-    for target, override_file in overrides:
+    for target, _override_file in overrides:
         chart_dir = chart_dir_for_target(work_dir, target)
         if chart_dir is None:
             continue
-        grouped.setdefault(chart_dir, []).append(override_file)
+        grouped.setdefault(chart_dir, [])
 
-    refreshed: list[Path] = []
-    for chart_dir, override_files in grouped.items():
-        image = _image_from_files(override_files)
-        if refresh_chart_dir(work_dir, chart_dir, slug, sha, image):
-            refreshed.append(chart_dir)
-    return refreshed
+    charts = [chart_dir for chart_dir in grouped if _git_sources(chart_dir, slug)]
+    if not charts:
+        return []
+
+    checkout = merged_tree(f"https://github.com/{slug}.git", sha, job)
+    try:
+        refreshed: list[Path] = []
+        for chart_dir in charts:
+            if refresh_chart_dir(work_dir, chart_dir, slug, checkout):
+                refreshed.append(chart_dir)
+        return refreshed
+    finally:
+        shutil.rmtree(checkout, ignore_errors=True)
 
 
 def refresh_chart_dir(
     work_dir: Path,
     chart_dir: Path,
     slug: str,
-    sha: str,
-    image: tuple[str, str] | None,
+    checkout: Path,
 ) -> bool:
-    """Update one wrapper chart from ``slug@sha``. Returns whether it changed."""
+    """Repackage one wrapper chart from ``checkout``. Returns whether it changed."""
     source_file = chart_dir / "Chart.sources.yaml"
     meta = yaml.safe_load(source_file.read_text()) or {}
     sources = meta.get("sources") or []
@@ -160,107 +157,131 @@ def refresh_chart_dir(
             oci_hits.append(source)
         elif github_slug(repository) == slug:
             git_hits.append(source)
-    if not git_hits and not oci_hits:
-        return False
     if git_hits and oci_hits:
         raise RuntimeError(
-            f"{chart_dir} mixes git and OCI chart sources; refresh supports one distribution per chart"
+            f"{chart_dir} mixes git and OCI chart sources; refresh supports git sources only"
         )
+    if not git_hits:
+        return False
 
     chart_file = chart_dir / "Chart.yaml"
     chart_meta = yaml.safe_load(chart_file.read_text()) or {}
-    if git_hits:
-        for source in git_hits:
-            _retarget_git_source(chart_dir, chart_meta, source, sha)
-        _dump_yaml(chart_file, chart_meta)
-        _dump_yaml(source_file, meta)
-        log.info("Rebuilding vendored chart %s from %s@%s", chart_dir.name, slug, sha)
-        _run_vendor(work_dir, chart_dir)
-        return True
-
-    if image is None:
-        raise RuntimeError(
-            f"{chart_dir.name} vendors an OCI chart, but the image override has no "
-            "image.repository and image.tag to publish as the PR chart ref"
-        )
-    repository, tag = _pr_chart_ref(image)
-    for source in oci_hits:
-        _retarget_oci_source(chart_meta, source, repository, tag)
+    for source in git_hits:
+        _retarget_git_source(chart_dir, chart_meta, source, checkout)
     _dump_yaml(chart_file, chart_meta)
     _dump_yaml(source_file, meta)
-    _sync_lock(work_dir, chart_dir, chart_meta.get("dependencies") or [])
-    _prune_archives(chart_dir, chart_meta.get("dependencies") or [])
-    log.info("Pointing OCI chart %s at %s:%s", chart_dir.name, repository, tag)
+    revision = str(git_hits[0]["revision"])
+    log.info("Rebuilding vendored chart %s from %s", chart_dir.name, revision)
+    _run_vendor(work_dir, chart_dir, checkout)
     return True
 
 
-def _image_from_files(override_files: Sequence[str]) -> tuple[str, str] | None:
-    found: tuple[str, str] | None = None
-    for override_file in override_files:
-        path = Path(override_file)
-        if not path.is_file():
+def merged_tree(repository: str, head: str, env: Mapping[str, str]) -> Path:
+    """Check out the component tree the image was built from.
+
+    When Prow provides ``PULL_BASE_SHA``, ``PULL_BASE_REF``, and
+    ``PULL_NUMBER``, merge ``head`` into that base the same way the e2e
+    runner checks out the repo under test. Otherwise check out ``head``.
+    """
+    if not _SHA.fullmatch(head):
+        raise RuntimeError(f"component revision must be a full commit SHA, got {head!r}")
+    base = (env.get("PULL_BASE_SHA") or "").strip().lower()
+    base_ref = (env.get("PULL_BASE_REF") or "").strip()
+    number = (env.get("PULL_NUMBER") or "").strip()
+    dest = Path(tempfile.mkdtemp(prefix="component-chart-"))
+    try:
+        _git("init", "--quiet", str(dest))
+        _git("-C", str(dest), "remote", "add", "origin", repository)
+        if _SHA.fullmatch(base) and _PULL_NUMBER.fullmatch(number) and _safe_git_ref(base_ref):
+            _git(
+                "-C",
+                str(dest),
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "origin",
+                f"refs/heads/{base_ref}",
+                f"refs/pull/{number}/head",
+            )
+            _git("-C", str(dest), "checkout", "--quiet", "-b", "e2e-under-test", base)
+            _git(
+                "-C",
+                str(dest),
+                "-c",
+                "user.name=ci",
+                "-c",
+                "user.email=ci@example.com",
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                head,
+            )
+            log.info("Packaging charts from %s merged into %s (%s)", head, base_ref, base)
+        else:
+            _git("-C", str(dest), "fetch", "--quiet", "--depth=1", "origin", head)
+            _git("-C", str(dest), "checkout", "--quiet", "FETCH_HEAD")
+            log.info("Packaging charts from %s", head)
+        return dest
+    except Exception:
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
+
+
+def _git_sources(chart_dir: Path, slug: str) -> bool:
+    meta = yaml.safe_load((chart_dir / "Chart.sources.yaml").read_text()) or {}
+    for source in meta.get("sources") or []:
+        repository = str(source.get("repository") or "")
+        if repository.startswith("oci://"):
             continue
-        data = yaml.safe_load(path.read_text()) or {}
-        found = image_ref_from_override(data) or found
-    return found
+        if github_slug(repository) == slug:
+            return True
+    return False
 
 
-def _retarget_git_source(chart_dir: Path, chart_meta: dict, source: dict, sha: str) -> None:
-    repository = str(source["repository"])
+def _retarget_git_source(chart_dir: Path, chart_meta: dict, source: dict, checkout: Path) -> None:
     chart_path = _validate_chart_path(str(source.get("chartPath") or ""))
     name = str(source.get("name") or "")
-    upstream = _read_upstream_chart_yaml(repository, sha, chart_path)
+    upstream = _read_checkout_chart(checkout, chart_path)
     if str(upstream.get("name") or "") != name:
         raise RuntimeError(
             f"PR chart {chart_path} is {upstream.get('name')!r}, expected {name!r}"
         )
-    version = str(upstream.get("version") or "")
-    if not version:
-        raise RuntimeError(f"PR chart {chart_path} at {sha} has no version")
-    source["revision"] = sha
+    version = _require_chart_version(str(upstream.get("version") or ""), chart_path)
+    revision = _git("-C", str(checkout), "rev-parse", "HEAD").strip()
+    if not _SHA.fullmatch(revision):
+        raise RuntimeError(f"merged checkout HEAD is not a commit SHA: {revision!r}")
+    source["revision"] = revision
     source["version"] = version
     _set_dependency(chart_meta, name, version=version)
+    _require_archive_path(chart_dir, name, version)
     log.info(
         "Vendored chart %s/%s will be packaged from %s at %s",
         chart_dir.name,
         name,
-        github_slug(repository) or "git",
-        sha,
+        github_slug(str(source.get("repository") or "")) or "git",
+        revision,
     )
 
 
-def _retarget_oci_source(chart_meta: dict, source: dict, repository: str, tag: str) -> None:
-    name = str(source.get("name") or "")
-    source["repository"] = repository
-    source["revision"] = tag
-    source["version"] = tag
-    _set_dependency(chart_meta, name, version=tag, repository=repository)
+def _require_chart_version(version: str, chart_path: str) -> str:
+    if not _CHART_VERSION.fullmatch(version):
+        raise RuntimeError(f"PR chart {chart_path} version {version!r} is not a Helm chart version")
+    return version
 
 
-def _pr_chart_ref(image: tuple[str, str]) -> tuple[str, str]:
-    repository, tag = image
-    if repository in {"", "IMAGE_REPO"} or "IMAGE_REPO" in repository:
-        raise RuntimeError("image repository still contains the IMAGE_REPO placeholder")
-    if tag in {"", "IMAGE_TAG"} or "IMAGE_TAG" in tag:
-        raise RuntimeError("image tag still contains the IMAGE_TAG placeholder")
-    repository = repository.removeprefix("oci://")
-    return f"oci://{repository}", tag
+def _require_archive_path(chart_dir: Path, name: str, version: str) -> None:
+    charts = (chart_dir / "charts").resolve()
+    archive = (charts / f"{name}-{version}.tgz").resolve()
+    if not archive.is_relative_to(charts):
+        raise RuntimeError(f"chart archive {name}-{version}.tgz escapes {charts}")
 
 
-def _set_dependency(
-    chart_meta: dict,
-    name: str,
-    *,
-    version: str,
-    repository: str | None = None,
-) -> None:
+def _set_dependency(chart_meta: dict, name: str, *, version: str) -> None:
     dependencies = chart_meta.get("dependencies") or []
     match = next((item for item in dependencies if item.get("name") == name), None)
     if match is None:
         raise RuntimeError(f"Chart.yaml has no dependency named {name}")
     match["version"] = version
-    if repository is not None:
-        match["repository"] = repository
 
 
 def _validate_chart_path(chart_path: str) -> str:
@@ -275,22 +296,21 @@ def _validate_chart_path(chart_path: str) -> str:
     return chart_path.strip("/")
 
 
-def _read_upstream_chart_yaml(repository: str, revision: str, chart_path: str) -> dict:
-    with tempfile.TemporaryDirectory(prefix="chart-pr-") as tmp:
-        clone = Path(tmp) / "repo"
-        _git("init", "--quiet", str(clone))
-        _git("-C", str(clone), "remote", "add", "origin", repository)
-        _git("-C", str(clone), "fetch", "--quiet", "--depth=1", "origin", revision)
-        show = _git(
-            "-C",
-            str(clone),
-            "show",
-            f"FETCH_HEAD:{chart_path}/Chart.yaml",
-        )
-    loaded = yaml.safe_load(show)
+def _read_checkout_chart(checkout: Path, chart_path: str) -> dict:
+    root = checkout.resolve()
+    chart_yaml = (root / chart_path / "Chart.yaml").resolve()
+    if not chart_yaml.is_relative_to(root):
+        raise RuntimeError(f"chartPath escapes the component checkout: {chart_path!r}")
+    if not chart_yaml.is_file():
+        raise RuntimeError(f"component checkout has no {chart_path}/Chart.yaml")
+    loaded = yaml.safe_load(chart_yaml.read_text())
     if not isinstance(loaded, dict):
-        raise RuntimeError(f"PR chart {chart_path}/Chart.yaml at {revision} is not a mapping")
+        raise RuntimeError(f"component chart {chart_path}/Chart.yaml is not a mapping")
     return loaded
+
+
+def _safe_git_ref(value: str) -> bool:
+    return bool(value) and ".." not in value.split("/") and bool(_GIT_REF.fullmatch(value))
 
 
 def _git(*args: str) -> str:
@@ -306,9 +326,12 @@ def _git(*args: str) -> str:
     return result.stdout
 
 
-def _run_vendor(work_dir: Path, chart_dir: Path) -> None:
+def _run_vendor(work_dir: Path, chart_dir: Path, checkout: Path | None = None) -> None:
     module = _vendor_module(work_dir)
     argv = sys.argv
+    previous = os.environ.get(_LOCAL_CHECKOUT)
+    if checkout is not None:
+        os.environ[_LOCAL_CHECKOUT] = str(checkout)
     try:
         sys.argv = ["vendor-git-helm-chart.py", str(chart_dir)]
         module.main()
@@ -317,11 +340,11 @@ def _run_vendor(work_dir: Path, chart_dir: Path) -> None:
             raise RuntimeError(f"rebuilding vendored chart {chart_dir} failed: {exc.code}") from exc
     finally:
         sys.argv = argv
-
-
-def _sync_lock(work_dir: Path, chart_dir: Path, dependencies: list) -> None:
-    module = _vendor_module(work_dir)
-    module.sync_chart_lock(chart_dir, dependencies)
+        if checkout is not None:
+            if previous is None:
+                os.environ.pop(_LOCAL_CHECKOUT, None)
+            else:
+                os.environ[_LOCAL_CHECKOUT] = previous
 
 
 def _vendor_module(work_dir: Path):
@@ -334,17 +357,6 @@ def _vendor_module(work_dir: Path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-
-def _prune_archives(chart_dir: Path, dependencies: Sequence[Mapping]) -> None:
-    """Drop vendored archives that are not the chart Helm will pull by ref."""
-    expected = {f"{item['name']}-{item['version']}.tgz" for item in dependencies}
-    charts = chart_dir / "charts"
-    if not charts.is_dir():
-        return
-    for archive in charts.glob("*.tgz"):
-        if archive.name not in expected:
-            archive.unlink()
 
 
 def _dump_yaml(path: Path, data: object) -> None:
