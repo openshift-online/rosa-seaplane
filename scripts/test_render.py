@@ -2630,12 +2630,12 @@ class TestMainIntegration:
         assert operand_chart["dependencies"] == [
             {
                 "name": "cert-manager",
-                "version": "1.19.6",
+                "version": "1.20.4",
                 "repository": "oci://quay.io/jetstack/charts",
             }
         ]
         assert (shared / "jetstack-chart/Chart.lock").is_file()
-        assert (shared / "jetstack-chart/charts/cert-manager-1.19.6.tgz").is_file()
+        assert (shared / "jetstack-chart/charts/cert-manager-1.20.4.tgz").is_file()
         assert not (shared / "jetstack-chart/templates").is_symlink()
         pull_secret = load_yaml(shared / "templates/pull-secret.yaml")
         assert "argocd.argoproj.io/sync-wave" not in pull_secret["metadata"]["annotations"]

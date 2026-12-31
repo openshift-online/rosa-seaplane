@@ -16,30 +16,30 @@ cert-manager:
       - name: pull-secret
 
   # Red Hat ships controller, webhook, and cainjector in one image (no ENTRYPOINT).
-  # Pin the 1.19 stream to the RH image that matches chart v1.19.6. Digest overrides tag.
-  # Catalog: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9:v1.19.6-1
+  # Pin the 1.20 stream to the RH image that matches chart v1.20.4. Digest overrides tag.
+  # Catalog: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9:v1.20.4
   image:
     repository: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9
-    tag: v1.19.6-1
-    digest: sha256:3afda61dcc3c22373e234bccd55ac2d09dd7db86e0c90b761ed967969b47541e
+    tag: v1.20.4
+    digest: sha256:b3305a06bff4a344ba1b19c8142d7e605fc723841981c97aab2310ff8a82c66d
 
   webhook:
     image:
       repository: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9
-      tag: v1.19.6-1
-      digest: sha256:3afda61dcc3c22373e234bccd55ac2d09dd7db86e0c90b761ed967969b47541e
+      tag: v1.20.4
+      digest: sha256:b3305a06bff4a344ba1b19c8142d7e605fc723841981c97aab2310ff8a82c66d
 
   cainjector:
     image:
       repository: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9
-      tag: v1.19.6-1
-      digest: sha256:3afda61dcc3c22373e234bccd55ac2d09dd7db86e0c90b761ed967969b47541e
+      tag: v1.20.4
+      digest: sha256:b3305a06bff4a344ba1b19c8142d7e605fc723841981c97aab2310ff8a82c66d
 
   acmesolver:
     image:
       repository: registry.redhat.io/cert-manager/jetstack-cert-manager-acmesolver-rhel9
-      tag: v1.19.6-1
-      digest: sha256:309dcc51ac5c0c8651f5a14d389b16d9ea217c33fe2b15cb5bf7966f2928ff53
+      tag: v1.20.4
+      digest: sha256:8ce8e3f21e49fda94f6c984e4777637e3773a099c6d74010a26e5e2743965739
 
   # The RH operand image does not ship startupapicheck. ArgoCD already waits on
   # webhook health, so skip the Helm post-install Job.
@@ -47,8 +47,8 @@ cert-manager:
     enabled: false
     image:
       repository: registry.redhat.io/cert-manager/jetstack-cert-manager-rhel9
-      tag: v1.19.6-1
-      digest: sha256:3afda61dcc3c22373e234bccd55ac2d09dd7db86e0c90b761ed967969b47541e
+      tag: v1.20.4
+      digest: sha256:b3305a06bff4a344ba1b19c8142d7e605fc723841981c97aab2310ff8a82c66d
 
   # --- DNS01 solver tuning for Route 53 rate limits ---
   # Route 53 has a hard 5 req/s per-account limit shared across cert-manager,
@@ -58,6 +58,7 @@ cert-manager:
     - --dns01-recursive-nameservers-only=true
     - --dns01-recursive-nameservers=8.8.8.8:53,1.1.1.1:53
     - --dns01-check-retry-period=30s
+    - --certificate-request-minimum-backoff-duration=5m
 
   # Raise SDK retries to ride out transient Route 53 throttling.
   extraEnv:
