@@ -217,8 +217,9 @@ IDs must be 1–128 letters, digits, underscores, or hyphens and start with a le
 or digit. Jump-role and table ARNs must use the commercial `aws` partition.
 
 The API chart revision and built image must both contain the PoC's required
-installer-role configuration support. Their pins are in
-`argocd/config/regional-cluster/platform-api/values.yaml`.
+installer-role configuration support. The chart revision is pinned in
+`argocd/config/regional-cluster/seaplane-api/Chart.sources.yaml` and the image in
+`argocd/config/regional-cluster/seaplane-api/values.yaml`.
 
 Each deployment keeps its own workload and jump roles. Cross-account consumers
 also need both exact workload role ARNs (platform API and operator) added to the table owner's
@@ -359,7 +360,7 @@ This resolves AWS credentials, starts a bastion ECS task if none is running, wai
 
 bash-5.2# kubectl get nodes
 NAME                          STATUS   ROLES    AGE   VERSION
-ip-10-0-1-42.ec2.internal    Ready    <none>   2h    v1.31.4-eks-aeac579
+ip-<node-ip>.ec2.internal    Ready    <none>   2h    v1.31.4-eks-aeac579
 ```
 
 The bastion task stays running until explicitly stopped or until the environment is torn down (teardown automatically cleans up running bastion tasks).

@@ -288,7 +288,7 @@ awscurl -X POST $API_GATEWAY_URL/api/v0/accounts \
     -d '{"accountId": "<AWS_ACCOUNT_ID>"}'
 ```
 
-> **Note:** The `API_GATEWAY_URL` can be obtained from `terraform output -raw api_gateway_invoke_url` in the regional cluster terraform config. Enrollment grants no resource permission. See [Platform API authorization](platform-api-authorization.md#enroll-resource-accounts-separately) for explicit grants and mandatory configuration.
+> **Note:** The `API_GATEWAY_URL` can be obtained from `terraform output -raw api_gateway_invoke_url` in the regional cluster terraform config. Enrollment grants no resource permission. See [Platform API authorization](platform-api-authorization.md#enroll-aws-accounts) for explicit grants and mandatory configuration.
 
 ### Trigger pipelines via CLI
 

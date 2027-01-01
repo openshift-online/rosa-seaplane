@@ -1,6 +1,6 @@
 ### Why does cert-manager use kustomize command patches?
 
-The operand chart is the upstream cert-manager chart **1.19.6**, vendored from `oci://quay.io/jetstack/charts` by `make helm-deps` and rendered through Kustomize. It matches `jetstack-cert-manager-rhel9:v1.19.6-1`. The RH image has no ENTRYPOINT, so Kustomize patches `command`. The cert-manager operator is not installed on EKS. Drop the patches if the chart grows a command value.
+The operand chart is the upstream cert-manager chart **1.20.4**, vendored from `oci://quay.io/jetstack/charts` by `make helm-deps` and rendered through Kustomize. It matches `jetstack-cert-manager-rhel9:v1.20.4`. The RH image has no ENTRYPOINT, so Kustomize patches `command`. The cert-manager operator is not installed on EKS. Drop the patches if the chart grows a command value.
 
 ### Why is Loki on logging-loki-rhel9 and what Grafana image is used?
 
@@ -28,7 +28,7 @@ The regional architecture is designed exclusively for **ROSA HCP** (Hosted Contr
 
 ### What is the Regional Cluster and what services run on it?
 
-The Regional Cluster (RC) is an EKS-based cluster running core regional services (Platform API, seaplane-operator, kube-applier, ArgoCD, Tekton). For the complete three-layer architecture and component details, see [Architecture at a Glance](README.md#architecture-at-a-glance).
+The Regional Cluster (RC) is an EKS-based cluster running core regional services (Platform API, seaplane-operator, ArgoCD). kube-applier runs on each Management Cluster, not on the RC. For the complete three-layer architecture and component details, see [Architecture at a Glance](README.md#architecture-at-a-glance).
 
 ### What is the difference between the Regional Cluster and the Regional-Access Cluster?
 

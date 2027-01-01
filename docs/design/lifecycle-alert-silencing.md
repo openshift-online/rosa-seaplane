@@ -6,7 +6,7 @@
 
 Replace PromQL `unless` lifecycle exclusions in regional alert rules with **Alertmanager silences** managed by a **stateless Seaplane silence reconciler** that watches `Cluster` resources and writes to the **regional cluster (RC) Alertmanager** using the Alertmanager v2 silence API (`POST /api/v2/silences`, `DELETE /api/v2/silence/{silenceID}`).
 
-**Status:** The hyperfleet-operator silence reconciler is deployed ([ROSAENG-62371](https://redhat.atlassian.net/browse/ROSAENG-62371)). PromQL `unless` exclusions have been removed from the SLA burn-rate alerts ([ROSAENG-62372](https://redhat.atlassian.net/browse/ROSAENG-62372)). `hcp:lifecycle_installing` and `hcp:lifecycle_deleting` remain because `HCPInstallTimeout15m` and the MC/RC health dashboards still query them. Those series are not the silence predicate.
+**Status:** The seaplane-operator silence reconciler is deployed ([ROSAENG-62371](https://redhat.atlassian.net/browse/ROSAENG-62371)). PromQL `unless` exclusions have been removed from the SLA burn-rate alerts ([ROSAENG-62372](https://redhat.atlassian.net/browse/ROSAENG-62372)). `hcp:lifecycle_installing` and `hcp:lifecycle_deleting` remain because `HCPInstallTimeout15m` and the MC/RC health dashboards still query them. Those series are not the silence predicate.
 
 ## Context
 
@@ -55,7 +55,7 @@ Add a **dedicated, stateless silence reconciler** (controller-runtime) that:
 2. Derives desired silences from the cluster's `.Status.Phase` and conditions. **MVP:** `installing` and `deleting` only; `limited_support` and `maintenance` follow once per-state exemption policies are defined.
 3. Each reconcile:
    - **List** silences with `GET /api/v2/silences?filter=namespace="<ns>"&filter=name="<name>"`.
-   - **Filter locally** to silences where `createdBy=hyperfleet-silence-reconciler` and `status.state=active`. The comment is `lifecycle=<reason> namespace=<ns> name=<name>`.
+   - **Filter locally** to silences where `createdBy=seaplane-silence-reconciler` and `status.state=active`. The comment is `lifecycle=<reason> namespace=<ns> name=<name>`.
    - **Diff** against the desired silence, then create, replace, or expire.
    - A deleted Cluster CR is not finalized. Its silence stays until the 6h TTL. `DeletionTimestamp` while the CR still exists switches the silence to `deleting`.
 
@@ -66,7 +66,7 @@ Add a **dedicated, stateless silence reconciler** (controller-runtime) that:
 
 No third store. No persisted silence IDs, intent hashes, or `endsAt` in seaplane-db.
 
-Each desired silence is keyed by the Cluster CR `namespace` and `name` with `createdBy=hyperfleet-silence-reconciler`. If a prior `Create` succeeded but the reconciler crashed before finishing, the next reconcile's `List` sees the existing silence and skips creation.
+Each desired silence is keyed by the Cluster CR `namespace` and `name` with `createdBy=seaplane-silence-reconciler`. If a prior `Create` succeeded but the reconciler crashed before finishing, the next reconcile's `List` sees the existing silence and skips creation.
 
 **Orphan / drift handling:** On each reconcile, owned active silences for that cluster that are not the desired one are expired. There is no startup scan. A silence whose Cluster CR is already gone expires by TTL.
 
@@ -153,7 +153,7 @@ MVP implementation uses in-cluster Alertmanager v2 HTTP.
 1. Ship reconciler; dual-run PromQL `unless` + API silences for one release. **Done** ([ROSAENG-62371](https://redhat.atlassian.net/browse/ROSAENG-62371)).
 2. **Migration gates:**
    - `promtool` asserts `namespace`, `name`, and `cluster` on both burn-rate alerts, and asserts those alerts still fire while the lifecycle series are present. **Done.** PromQL tests cannot prove Alertmanager suppresses notification.
-   - hyperfleet-operator tests cover the silence API side: matcher unit tests exempt `HCPInstallTimeout15m` during install, and the integration test creates an installing silence for `Provisioning`, expires it on `Ready`, and replaces it with a deleting silence on `Deleting`. A test that posts a firing alert and asserts notify versus silence was not added. Matchers are `namespace` and `name`, the same HostedCluster identity the burn alerts carry.
+   - seaplane-operator tests cover the silence API side: matcher unit tests exempt `HCPInstallTimeout15m` during install, and the integration test creates an installing silence for `Provisioning`, expires it on `Ready`, and replaces it with a deleting silence on `Deleting`. A test that posts a firing alert and asserts notify versus silence was not added. Matchers are `namespace` and `name`, the same HostedCluster identity the burn alerts carry.
 3. Remove `unless` from SLA alert expressions. **Done** ([ROSAENG-62372](https://redhat.atlassian.net/browse/ROSAENG-62372)). Lifecycle recording rules stay: `hcp:lifecycle_installing` feeds `HCPInstallTimeout15m`, and both series feed the MC/RC health dashboards.
 4. Add `limited_support` / `maintenance` intents after exemption policies are approved.
 

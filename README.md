@@ -21,13 +21,14 @@ rendered.
 rosa-seaplane/
 ├── argocd/
 │   └── config/                       # Live Helm chart configurations
-│       ├── applicationset/           # ApplicationSet templates
 │       ├── management-cluster/       # Management cluster application templates
 │       ├── regional-cluster/         # Regional cluster application templates
 │       └── shared/                   # Shared configurations (ArgoCD, etc.)
 ├── ci/                               # CI automation (e2e tests)
-├── deploy/                           # Per-environment deployment configs
-├── docs/                             # Design documents and presentations
+├── config/                           # Environment/region config and templates (incl. ApplicationSet)
+├── dashboard/                        # PR dashboard
+├── deploy/                           # Per-environment deployment configs (rendered from config/)
+├── docs/                             # Architecture, design decisions, guides and SOPs
 ├── hack/                             # Developer utility scripts
 ├── scripts/                          # Dev and pipeline scripts
 └── terraform/

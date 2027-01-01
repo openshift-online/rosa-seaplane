@@ -35,7 +35,7 @@ they are not pulled. OpenShift operators are not installed to supply sidecars.
 | busybox                         | `docker.io/busybox:latest`                                                | `crds.upgradeJob.enabled: false`              |
 | upgrade-Job kubectl             | `registry.k8s.io/kubectl`                                                 | same upgrade Job                              |
 | Grafana k8s-sidecar / curl init | `quay.io/kiwigrid/k8s-sidecar:1.28.0`, `docker.io/curlimages/curl:7.85.0` | sidecar and curl init disabled                |
-| cert-manager startupapicheck    | `quay.io/jetstack/cert-manager-startupapicheck:v1.19.6`                   | `startupapicheck.enabled: false`              |
+| cert-manager startupapicheck    | `quay.io/jetstack/cert-manager-startupapicheck:v1.20.4`                   | `startupapicheck.enabled: false`              |
 
 Do not re-enable the certgen patch Jobs, the CRD upgrade Job, or
 startupapicheck to “use” a trusted build.

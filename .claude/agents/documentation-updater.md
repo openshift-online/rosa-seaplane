@@ -18,7 +18,7 @@ Scan the repository for all documentation files:
 - `README.md` files at any level
 - `CLAUDE.md`, `AGENTS.md` — developer tooling and security guidelines
 - `.claude/agents/` — agent prompt definitions
-- `argocd/README.md`, `terraform/README.md` — component-level docs
+- `argocd/README.md`, `terraform/config/README.md`, `terraform/modules/*/README.md` — component-level docs
 
 ## Step 2: Validate Against Current State
 

@@ -189,12 +189,12 @@ sequenceDiagram
 
 | Project                     | `concurrentBuildLimit` | Privileged | Timeout | Buildspec sequence                                                                                                                                                   |
 | --------------------------- | ---------------------- | ---------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `build-platform-image`      | 1                      | yes        | 30m     | [scripts/build-platform-image.sh](../../scripts/build-platform-image.sh)                                                                                             |
+| `build-platform-image`      | 1                      | yes        | 30m     | `scripts/build-platform-image.sh` (since removed; Konflux now builds the platform image)                                                                             |
 | `cluster-build-provisioner` | 1                      | no         | 60m     | `check-queue.sh` → SDK upsert/delete cluster projects; verify platform image tag exists                                                                              |
 | `{regional_id}` (RC)        | 1                      | no         | 90m     | `check-queue.sh` → [provision-infra-rc.sh](../../scripts/buildspec/provision-infra-rc.sh) → [bootstrap-argocd-rc.sh](../../scripts/buildspec/bootstrap-argocd-rc.sh) |
 | `{management_id}` (MC)      | 1                      | no         | 120m    | `check-queue.sh` → provision-infra-mc (CloudFront wait) → kube-applier-dynamodb → bootstrap-argocd-mc (`rhobs_api_url` wait) → register                              |
 
-Idempotency: terraform apply/destroy, ECS ArgoCD bootstrap, and Register POST are re-runnable from the start of the job. Combined specs keep today's phase-level `on-failure: RETRY-1` (already on every [buildspec](../../terraform/config/pipeline-regional-cluster/buildspec-provision-infra.yml)). Do **not** add project-level `retryLimit` that would start a new build of an already-skipped SHA.
+Idempotency: terraform apply/destroy, ECS ArgoCD bootstrap, and Register POST are re-runnable from the start of the job. Combined specs keep today's phase-level `on-failure: RETRY-1` (already on every buildspec at the time). Do **not** add project-level `retryLimit` that would start a new build of an already-skipped SHA.
 
 Source type: CodeConnections / GitHub. Artifacts: `NO_ARTIFACTS` (drop pipeline artifact buckets). Destroy override: `StartBuild` environment `IS_DESTROY=true` (replaces CodePipeline variables).
 
@@ -244,7 +244,7 @@ Instance type and other terraform/config changes are **hash2**. Cluster projects
 
 `concurrentBuildLimit: 1` is **per project** (terraform lock for one cluster), not per account. `mc01` ∥ `mc02`; RC ∥ MC. Account quota (20–60, increasable) is a ceiling to alarm on, not a second mutex.
 
-[`check-queue.sh`](../../scripts/pipeline-common/check-queue.sh) is the first command of every combined buildspec. It `StopBuild`s older **QUEUED** builds and **exit 0** if a newer SHA is pending. Winner: `git merge-base --is-ancestor` on `sourceVersion` (unrelated SHAs → higher `buildNumber`). Never stop past `pre_build`. IAM: `ListBuildsForProject` / `BatchGetBuilds` / `StopBuild` **self ARN only**. EventBridge Slack: `FAILED` only.
+`check-queue.sh` (proposed, never added) is the first command of every combined buildspec. It `StopBuild`s older **QUEUED** builds and **exit 0** if a newer SHA is pending. Winner: `git merge-base --is-ancestor` on `sourceVersion` (unrelated SHAs → higher `buildNumber`). Never stop past `pre_build`. IAM: `ListBuildsForProject` / `BatchGetBuilds` / `StopBuild` **self ARN only**. EventBridge Slack: `FAILED` only.
 
 ```mermaid
 flowchart TD
@@ -268,9 +268,9 @@ CodePipeline V2 glob `file_paths` become CodeBuild regex webhook groups (`**` �
 1. **This ADR.** Spike notes replaced by this document. Banner on [pipeline-based-lifecycle.md](pipeline-based-lifecycle.md). Index in [docs/README.md](../README.md).
 2. **Trigger spike.** One CodeBuild project on the existing CodeStar connection: `NO_ARTIFACTS`, `concurrentBuildLimit: 1`, webhook `PUSH` + branch + `FILE_PATH`, two rapid commits, in-build `StopBuild` of the queued loser. Verify regex filter groups match the intended paths. If N webhooks fail GitHub quota, use a dispatcher.
 3. **`check-queue.sh` + combined buildspecs.** Add `scripts/pipeline-common/check-queue.sh`. One RC and one MC buildspec as in the table above. Timeouts 90m / 120m. Unprivileged. Shorten MC CloudFront wait; move `rhobs_api_url` wait to bootstrap.
-4. **SDK provisioner.** Replace terraform-of-pipelines in [scripts/provision-pipelines.sh](../../scripts/provision-pipelines.sh) with idempotent `CreateProject` / `UpdateProject` / `DeleteProject` from `deploy/` JSON plus a project spec. Keep DNS zone terraform and state-bucket bootstrap.
-5. **Central Terraform.** [terraform/modules/pipeline-provisioner](../../terraform/modules/pipeline-provisioner/): delete `aws_codepipeline`; CodeBuild source → CodeConnections; `concurrent_build_limit = 1`; webhook filters. [pipeline-notifications](../../terraform/modules/pipeline-notifications/): EventBridge `aws.codebuild` `FAILED` only.
-6. **Ephemeral CI.** [ci/ephemeral-provider/pipeline.py](../../ci/ephemeral-provider/pipeline.py) / [orchestrator.py](../../ci/ephemeral-provider/orchestrator.py): wait on CodeBuild for the **desired SHA**; ignore skip `SUCCEEDED` and `STOPPED`. Teardown: infra destroy then `DeleteProject`, then bootstrap terraform destroy.
+4. **SDK provisioner.** Replace terraform-of-pipelines in `scripts/provision-pipelines.sh` (since removed) with idempotent `CreateProject` / `UpdateProject` / `DeleteProject` from `deploy/` JSON plus a project spec. Keep DNS zone terraform and state-bucket bootstrap.
+5. **Central Terraform.** `terraform/modules/pipeline-provisioner` (since removed): delete `aws_codepipeline`; CodeBuild source → CodeConnections; `concurrent_build_limit = 1`; webhook filters. `pipeline-notifications` (since replaced by `terraform/modules/codebuild-notifications`): EventBridge `aws.codebuild` `FAILED` only.
+6. **Ephemeral CI.** `ci/ephemeral-provider/pipeline.py` (since replaced by `ci/ephemeral-provider/codepipeline.py`) / [orchestrator.py](../../ci/ephemeral-provider/orchestrator.py): wait on CodeBuild for the **desired SHA**; ignore skip `SUCCEEDED` and `STOPPED`. Teardown: infra destroy then `DeleteProject`, then bootstrap terraform destroy.
 7. **Docs, SOP, cutover.** [environment-provisioning.md](../environment-provisioning.md), [nightly CI coverage](../../ci/README.md#nightly-coverage), [rebuild-integration.md](../sop/rebuild-integration.md), [FAQ.md](../FAQ.md), [terraform/config/README.md](../../terraform/config/README.md). Recreate integration. `make pre-push`.
 
 ## Future optimizations

@@ -10,8 +10,8 @@ The goal is to improve reliability, reduce dependencies on global services, and 
 
 The architecture consists of three layers within each region:
 
-1. **Regional Cluster (RC)** - EKS-based cluster running core services (Platform API, seaplane-operator, kube-applier, ArgoCD, Tekton)
-2. **Management Clusters (MC)** - EKS clusters hosting customer Hosted Control Planes via HyperShift
+1. **Regional Cluster (RC)** - EKS-based cluster running core services (Platform API, seaplane-operator, ArgoCD)
+2. **Management Clusters (MC)** - EKS clusters hosting customer Hosted Control Planes via HyperShift, with kube-applier applying desired resources from DynamoDB
 3. **Customer Hosted Clusters** - ROSA HCP clusters with control planes in MCs and workers in customer accounts
 
 ## Documentation Index
@@ -112,10 +112,9 @@ Each module has its own README with usage, inputs, outputs, and architecture:
 
 ### ArgoCD Helm Chart Documentation
 
-- [`seaplane`](../argocd/config/regional-cluster/seaplane/) - Seaplane Operator (postgres-based cluster lifecycle controller)
+- [`seaplane-operator`](../argocd/config/regional-cluster/seaplane-operator/) - Seaplane Operator (postgres-based cluster lifecycle controller), rendered from the vendored rosa-seaplane-api chart
 - [`seaplane-api`](../argocd/config/regional-cluster/seaplane-api/README.md) - Platform API
-- [`thanos`](../argocd/config/regional-cluster/thanos/) - Thanos platform resources (CRs, S3 secret, Pod Identity SA, ALB TargetGroupBinding) plus app-of-apps Application that installs the upstream operator
-- [`thanos-operator`](../argocd/config/regional-cluster/thanos-operator/) - Thin wrapper chart that delivers the Thanos operator via OCI-packaged Helm subchart
+- [`thanos`](../argocd/config/regional-cluster/thanos/) - Thanos operator (vendored Helm subchart) plus Thanos platform resources (CRs, S3 secret, Pod Identity SA, ALB TargetGroupBinding)
 
 ## Scope
 

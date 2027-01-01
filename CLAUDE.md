@@ -17,13 +17,12 @@ The **ROSA Seaplane** is a strategic redesign of Red Hat OpenShift Service on AW
 
 1. **Regional Cluster (RC)** - EKS-based cluster running core services:
    - Platform API (customer-facing with AWS IAM auth)
-   - Seaplane Operator - postgres-based cluster lifecycle controller
-   - kube-applier - DynamoDB-backed resource distribution to MCs
+   - Seaplane Operator - postgres-based cluster lifecycle controller; writes desire documents to the kube-applier DynamoDB tables in the RC account
    - ArgoCD - GitOps deployment
-   - Tekton - infrastructure provisioning pipelines
 
 2. **Management Clusters (MC)** - EKS clusters hosting customer control planes:
    - Run HyperShift operators hosting multiple customer control planes
+   - Run kube-applier, which reads desire documents from the RC account's DynamoDB tables and applies them locally
    - Dynamically provisioned and scaled per region
    - Private Kubernetes APIs with no network path to RC (ideal state)
 
@@ -36,7 +35,7 @@ The **ROSA Seaplane** is a strategic redesign of Red Hat OpenShift Service on AW
 - **Storage**: Amazon RDS (seaplane-db), Amazon ElastiCache Valkey (rate limiting), EBS volumes
 - **Identity**: AWS IAM for authentication and authorization
 - **Infrastructure**: Terraform modules with GitOps patterns
-- **CI/CD**: ArgoCD (apps), Tekton (infrastructure pipelines)
+- **CI/CD**: ArgoCD (apps), AWS CodePipeline + CodeBuild (infrastructure pipelines)
 - **Resource Distribution**: kube-applier (DynamoDB-backed controller applying resources to MCs)
 - **Languages**: Go (primary backend), Shell scripting
 - **Container Orchestration**: Kubernetes via EKS
@@ -130,9 +129,11 @@ docs/
 
 1. Update Terraform modules in `terraform/modules/`
 2. Run `make pre-push` before committing or pushing — this is the all-in-one command that runs
-   `terraform-fmt`, `check-docs`, `check-rendered-files`, `helm-lint`, and `terraform-validate`,
-   matching the full CI suite. Individual targets (e.g. `make terraform-fmt`) can still be used
-   for targeted runs.
+   `terraform-fmt`, `check-docs`, `check-rendered-files`, `helm-lint`, `terraform-validate`,
+   `promtool-test`, `check-default-tags`, `check-helm-locks`, `sso-authorizer-test`, and
+   `check-e2e-pins`. It matches CI except that `check-e2e-pins` runs with `--skip-ancestry`, so the
+   P2 pin-ancestry check only runs in CI. Individual targets (e.g. `make terraform-fmt`) can still be
+   used for targeted runs.
 3. Ensure architect agent reviews any architectural changes
 
 #### For Application Changes
@@ -205,12 +206,14 @@ See [`docs/development-environment.md`](docs/development-environment.md) for ful
 ### Testing and Validation
 
 - **Pre-push (required)**: Run `make pre-push` before committing or pushing. This single command
-  runs the full CI validation suite — `terraform-fmt`, `check-docs` (prettier markdown),
-  `check-rendered-files`, `helm-lint`, and `terraform-validate` — matching exactly what CI will
-  enforce. Skipping this step is how formatting and lint failures reach CI (e.g. PR #364).
+  runs the CI validation suite — `terraform-fmt`, `check-docs` (prettier markdown),
+  `check-rendered-files`, `helm-lint`, `terraform-validate`, `promtool-test`, `check-default-tags`,
+  `check-helm-locks`, `sso-authorizer-test`, and `check-e2e-pins`. Locally, `check-e2e-pins` runs with
+  `--skip-ancestry`; CI enforces the full P2 pin-ancestry check unless the PR has the
+  `skip-pin-ancestry` label. Skipping this step is how formatting and lint failures reach CI (e.g. PR #364).
 - **Terraform Validation**: Always run `terraform validate` and `terraform plan`
 - **Format Check**: `make terraform-fmt` (also run automatically by `make pre-push`)
-- **Alerting Rule Tests**: `make promtool-test` validates PrometheusRule syntax and runs unit tests from `ci/promtool-test/`
+- **Alerting Rule Tests**: `make promtool-test` validates PrometheusRule syntax and runs unit tests from `ci/promtool-test/` (also run by `make pre-push`)
 - **ArgoCD Health**: Verify applications sync successfully
 - **Security Review**: Use architect agent for security-sensitive changes
 
@@ -263,6 +266,6 @@ Scheduled CI/documentation tasks run via Chai Bot. Schedules are defined in `.ch
 ### Important Files and Patterns
 
 - `Makefile` - Standardized provisioning commands
-- `bootstrap-argocd.sh` - ECS Fargate bootstrap script
+- `scripts/bootstrap-argocd.sh` - ECS Fargate bootstrap script
 - `argocd/config/shared/argocd/` - ArgoCD self-management Helm chart
 - Design decisions follow ADR format in `docs/design/`
