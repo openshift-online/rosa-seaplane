@@ -203,10 +203,12 @@ Fetch logs based on the failure scope determined from Prow artifacts. Use the ap
 LOGDIR=$(mktemp -d /tmp/ci-logs-XXXXXX)
 trap 'rm -rf "$LOGDIR"' EXIT
 mkdir -p "$LOGDIR/rc" "$LOGDIR/mc"
-aws s3 cp s3://bastion-log-collection-720644165472-us-east-1-an/dump-env-<id>.tar.gz \
+RC_ACCOUNT=$(aws sts get-caller-identity --query Account --output text --profile chai-rc-ci)
+MC_ACCOUNT=$(aws sts get-caller-identity --query Account --output text --profile chai-mc-ci)
+aws s3 cp "s3://bastion-log-collection-${RC_ACCOUNT}-us-east-1-an/dump-env-<id>.tar.gz" \
   "$LOGDIR/rc/" --profile chai-rc-ci && \
   tar xzf "$LOGDIR/rc"/dump-env-*.tar.gz -C "$LOGDIR/rc"
-aws s3 cp s3://bastion-log-collection-129678139271-us-east-1-an/dump-env-<id>.tar.gz \
+aws s3 cp "s3://bastion-log-collection-${MC_ACCOUNT}-us-east-1-an/dump-env-<id>.tar.gz" \
   "$LOGDIR/mc/" --profile chai-mc-ci && \
   tar xzf "$LOGDIR/mc"/dump-env-*.tar.gz -C "$LOGDIR/mc"
 # Analyze $LOGDIR/rc/inspect-logs/ and $LOGDIR/mc/inspect-logs/

@@ -53,9 +53,8 @@ The **Change Management (KSI-CMT)** group is the one this model most directly de
   automated") — `prow -> configRepo` (gates merges) and `prow -> seaplane` (validates which OCP Z/Y
   releases are safe to adopt) model this at System Context. The deeper mechanism (continuous
   fleet-sourced upgrade testing) lives in
-  `cluster-upgrades.md` on the **`docs/cluster-upgrades-design` branch** (not yet merged — won't be
-  found under `docs/design/` on this branch or other worktrees). None of that mechanism detail
-  belongs in this model until a cluster-lifecycle Container/Component view exists.
+  [`cluster-upgrades.md`](../cluster-upgrades.md). None of that mechanism detail belongs in this
+  model until a cluster-lifecycle Container/Component view exists.
 - **KSI-CMT-LMC** / **KSI-CMT-RVP** — still Container/Component-level concerns not yet modelled.
 
 **Wording convention**: diagram descriptions state architectural facts ("redeploy, don't mutate"),
@@ -100,7 +99,7 @@ Flag and explain (then offer the correct alternative) rather than silently compl
   Central [per-environment control account: provisioning pipelines, environment DNS zone, ZOA's
   SSM discovery registry]).
 - `model/containers.dsl`: three containers inside `seaplane`. `rc` (Regional Cluster) is decomposed
-  into: `platformApi`, `operator` (Seaplane/HyperFleet Operator), `seaplaneDb` (Postgres),
+  into: `platformApi`, `operator` (Seaplane Operator), `seaplaneDb` (Postgres),
   `desireTables` (Desire DynamoDB Tables), `authzTables` (Authz DynamoDB Tables), `argoCdRc`,
   `alertmanager`, plus a ZOA slice
   (`zoaAccessLambda`/`zoaApiLambda`/`zoaWorkerLambda`/`zoaBoundary`/`zoaDataStore`/`kubeApiServer`).
@@ -181,20 +180,20 @@ assumption. Read the relevant ADR before modelling a slice:
 | Topic                                | ADR(s)                                                                                                                                                                                                     |
 | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Customer API, control plane, state   | `regional-control-plane-architecture.md`, `rate-limiting-architecture.md`                                                                                                                                  |
-| Image build, provisioning, GitOps    | `pipeline-based-lifecycle.md`, `fully-private-eks-bootstrap.md`, `gitops-cluster-configuration.md`, `codebuild-optimization.md`                                                                            |
+| Image build, provisioning, GitOps    | `codepipeline-cluster-lifecycle.md` (current), `fully-private-eks-bootstrap.md`, `gitops-cluster-configuration.md`; historical: `pipeline-based-lifecycle.md`, `codebuild-optimization.md`                 |
 | Desire distribution (operator -> MC) | `kube-applier-architecture.md`                                                                                                                                                                             |
 | Observability                        | `monitoring-platform.md`, `thanos-metrics-infrastructure.md`, `logging-platform.md`, `alerting-architecture.md`, `infrastructure-logging.md`, `mc-metrics-remote-write.md`, `lifecycle-alert-silencing.md` |
 | Networking and identity              | `dns-architecture.md`, `regional-oidc-ownership.md`, `aws-iam-hosted-cluster-authentication.md`                                                                                                            |
 | Zero Operator Access (ZOA)           | `zoa-architecture.md`, `sre-ui-access.md`                                                                                                                                                                  |
 | Account provisioning                 | `regional-account-minting.md`                                                                                                                                                                              |
 | Node/compute                         | `karpenter-node-provisioning.md`, `fips-eks-compute.md`                                                                                                                                                    |
+| Cluster upgrades                     | `cluster-upgrades.md`, `cluster-upgrades-examples.md`                                                                                                                                                      |
 
-Also useful: the top-level `/Users/jmelisba/work/git/rosa-seaplane-c4-model/CLAUDE.md` (requires the
+Also useful: the repo's top-level `CLAUDE.md` (requires the
 **architect agent** to review changes under `docs/design/`), and `docs/README.md` / `docs/FAQ.md`.
 
 **When an ADR is ambiguous or disputed, check the actual code** in the sibling repo
-`/Users/jmelisba/work/git/rosa-seaplane-api` (RC's Platform API/Operator/DB — still named
-`hyperfleet-operator`/`hyperfleet-db` internally) rather than guessing from prose. This resolved a
+`rosa-seaplane-api` (RC's Platform API, `seaplane-operator`, `seaplane-db`) rather than guessing from prose. This resolved a
 real kube-applier-placement dispute once (see below). For in-progress/unmerged ADRs on a feature
 branch not checked out locally, read via `git show <remote>/<branch>:<path>` rather than checking
 out. This avoids disturbing the working tree and reads from the remote-tracking ref even if the
@@ -210,9 +209,9 @@ local branch has diverged.
   as `mc -> rc` (Container level) / `mc -> rc.desireTables` (Component level). Transport-level
   detail for metrics/logs (two API Gateways — one for the Platform API, one for "RHOBS") stays
   deferred to a future network/observability view.
-- **No Tekton anywhere in this project.** `codebuild-optimization.md` confirms AWS CodeBuild (one
-  project per cluster) is the only provisioning engine. The top-level CLAUDE.md's Tekton mention is
-  stale.
+- **No Tekton in the provisioning path.** `codepipeline-cluster-lifecycle.md` confirms per-cluster
+  CodePipeline orchestration with CodeBuild workers is the provisioning engine; `.tekton/` only holds
+  Konflux image builds.
 - **ZOA Trusted Actions target the Kubernetes API server directly** (an impersonated, ephemeral
   ServiceAccount with scoped RBAC), not `ArgoCD (RC)` as an earlier discarded model assumed.
   The ZOA Lambdas themselves authenticate through an EKS cluster-admin access entry, which they use
@@ -220,15 +219,14 @@ local branch has diverged.
   **Central** account hosts the SSM discovery registry for ZOA and runs the environment's
   provisioning pipelines. Each RC and MC VPC has a **Boundary** ECS Fargate jump-container that
   SREs connect to via SSM before running a Trusted Action.
-- **Docs vs. code naming still doesn't agree.** `rosa-seaplane-api` uses `hyperfleet-operator`/
-  `hyperfleet-db` internally, and a separate repo (`rosa-hyperfleet-kube-applier`) holds the actual
-  kube-applier implementation. This model uses the current "Seaplane" names per the
-  don't-reintroduce-HyperFleet rule regardless of what the code calls things.
+- **Seaplane names throughout.** `rosa-seaplane-api` now uses `seaplane-operator`/`seaplane-db`,
+  and a separate repo (`rosa-seaplane-kube-applier`) holds the actual kube-applier implementation.
+  Keep the "Seaplane" names per the don't-reintroduce-HyperFleet rule.
 - **kube-applier runs only on MC**, confirmed at the code level, not just the ADR
   (`kube-applier-architecture.md` lines 68, 241-242, and the Go source). RC's side is the
-  Seaplane/HyperFleet Operator (writes desires, reads status) plus the Desire DynamoDB tables —
-  there is no separate kube-applier process on RC. Easy mistake to re-make: RC's
-  `internal/dynamo/client.go` imports a shared library from the `rosa-hyperfleet-kube-applier` repo
+  Seaplane Operator (writes desires, reads status) plus the Desire DynamoDB tables —
+  there is no separate kube-applier process on RC. Easy mistake to re-make: the operator's
+  `seaplane-operator/internal/dynamo/client.go` imports a shared library from the `rosa-seaplane-kube-applier` repo
   purely for DynamoDB schema compatibility — that import is not evidence of kube-applier running on
   RC. `mc -> rc.desireTables` is the one relationship between them; never point it at `operator`.
 - **PagerDuty and SNS share one real component (Alertmanager)**; Slack doesn't, despite looking
@@ -238,7 +236,6 @@ local branch has diverged.
 
 ## Branch / remote state
 
-This work lives on branch `docs/c4-model`, rebased onto `origin/main`
-(`git@github.com:openshift-online/rosa-seaplane.git`) and pushed to the `jmelis` remote
-(`git@github.com:jmelis/rosa-hyperfleet.git`, a personal fork — not yet opened as a PR against
-`origin`). Push follow-up commits to `jmelis`, not `origin`, unless told otherwise.
+The model is merged on `main` under `docs/design/c4/`. The `review-dashboard` workflow publishes its
+static site (built by this directory's `make static`). Change it through normal pull requests
+against `openshift-online/rosa-seaplane`.
